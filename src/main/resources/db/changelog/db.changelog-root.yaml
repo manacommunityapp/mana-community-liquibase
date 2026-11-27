@@ -73,6 +73,10 @@ databaseChangeLog:
       file: db/changelog/domains/finops/db.changelog-finops.yaml
       relativeToChangelogFile: false
 
+  - include:
+      file: db/changelog/domains/localization/db.changelog-localization.yaml
+      relativeToChangelogFile: false
+
   # ── Layer 3: Releases ────────────────────────────────────────────────────
   - include:
       file: db/changelog/releases/db.changelog-releases.yaml
