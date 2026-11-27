@@ -1,0 +1,96 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611270011-ad-creatives"
+      author: "mana-community-dev"
+      labels: "adtech,tables,v1.0"
+      context: "default"
+      comment: "Create ad_creatives table"
+      logicalFilePath: "db/changelog/domains/adtech/tables/202611270011-ad-creatives.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: adtech
+                tableName: ad_creatives
+      changes:
+        - createTable:
+            schemaName: adtech
+            tableName: ad_creatives
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ad_creatives
+              - column:
+                  name: creative_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_ad_creatives_creative_id
+              - column:
+                  name: campaign_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    references: adtech.ad_campaigns(campaign_id)
+                    foreignKeyName: fk_ad_creatives_campaign
+              - column:
+                  name: creative_type
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: asset_url
+                  type: VARCHAR(1000)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cta_url
+                  type: VARCHAR(1000)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cta_text
+                  type: VARCHAR(100)
+              - column:
+                  name: headline
+                  type: VARCHAR(300)
+              - column:
+                  name: body_text
+                  type: TEXT
+              - column:
+                  name: brand_logo_url
+                  type: VARCHAR(1000)
+              - column:
+                  name: weight
+                  type: INTEGER
+                  defaultValueNumeric: 100
+                  constraints:
+                    nullable: false
+              - column:
+                  name: width_px
+                  type: INTEGER
+              - column:
+                  name: height_px
+                  type: INTEGER
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: deleted
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: adtech
+            tableName: ad_creatives

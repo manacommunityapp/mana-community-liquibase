@@ -1,0 +1,154 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Kitty Party & Social Circles — Idempotency & Category Defaults
+  #  Source: Flyway V278, V319
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ── Changeset 1: Ensure category default 'OTHER' on kitty_circle ─────────
+  - changeSet:
+      id: "202511190070-alter-kitty-circle-category-default"
+      author: "mana-community-dev"
+      labels: "kitty-party,v2.0"
+      context: "default,dev"
+      comment: "Set default value of category to OTHER on kitty_circle"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511190070-kitty-idempotency-fixes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: kitty_circle
+      changes:
+        - sql:
+            splitStatements: true
+            sql: |
+              DO $$
+              BEGIN
+                IF EXISTS (
+                  SELECT 1 FROM information_schema.columns 
+                  WHERE table_schema = 'manacommunity' 
+                    AND table_name = 'kitty_circle' 
+                    AND column_name = 'category'
+                ) THEN
+                  ALTER TABLE manacommunity.kitty_circle ALTER COLUMN category SET DEFAULT 'OTHER';
+                ELSIF EXISTS (
+                  SELECT 1 FROM information_schema.columns 
+                  WHERE table_schema = 'manacommunity' 
+                    AND table_name = 'kitty_circle' 
+                    AND column_name = 'category_code'
+                ) THEN
+                  ALTER TABLE manacommunity.kitty_circle ALTER COLUMN category_code SET DEFAULT 'OTHER';
+                ELSE
+                  ALTER TABLE manacommunity.kitty_circle ADD COLUMN category VARCHAR(50) DEFAULT 'OTHER';
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: true
+            sql: |
+              DO $$
+              BEGIN
+                IF EXISTS (
+                  SELECT 1 FROM information_schema.columns 
+                  WHERE table_schema = 'manacommunity' 
+                    AND table_name = 'kitty_circle' 
+                    AND column_name = 'category'
+                ) THEN
+                  ALTER TABLE manacommunity.kitty_circle ALTER COLUMN category DROP DEFAULT;
+                END IF;
+              END $$;
+
+  # ── Changeset 2: Add idempotency_key to kitty_financial_audit ────────────
+  - changeSet:
+      id: "202511190070-add-idempotency-key-to-kitty-financial-audit"
+      author: "mana-community-dev"
+      labels: "kitty-party,v2.0"
+      context: "default,dev"
+      comment: "Add idempotency_key column to kitty_financial_audit"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511190070-kitty-idempotency-fixes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_financial_audit
+            - not:
+                - columnExists:
+                    schemaName: manacommunity
+                    tableName: kitty_financial_audit
+                    columnName: idempotency_key
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            columns:
+              - column:
+                  name: idempotency_key
+                  type: VARCHAR(128)
+        - createIndex:
+            indexName: uq_kitty_audit_idempotency
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            unique: true
+            columns:
+              - column:
+                  name: idempotency_key
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            indexName: uq_kitty_audit_idempotency
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            columnName: idempotency_key
+
+  # ── Changeset 3: Add idempotency_key to kitty_contribution ───────────────
+  - changeSet:
+      id: "202511190070-add-idempotency-key-to-kitty-contribution"
+      author: "mana-community-dev"
+      labels: "kitty-party,v2.0"
+      context: "default,dev"
+      comment: "Add idempotency_key column to kitty_contribution"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511190070-kitty-idempotency-fixes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_contribution
+            - not:
+                - columnExists:
+                    schemaName: manacommunity
+                    tableName: kitty_contribution
+                    columnName: idempotency_key
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columns:
+              - column:
+                  name: idempotency_key
+                  type: VARCHAR(128)
+        - createIndex:
+            indexName: idx_kitty_contribution_idempotency
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columns:
+              - column:
+                  name: idempotency_key
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            indexName: idx_kitty_contribution_idempotency
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columnName: idempotency_key

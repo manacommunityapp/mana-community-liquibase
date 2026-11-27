@@ -1,0 +1,21 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments & Unified Checkout
+  #  Schema: manacommunity
+  #  Context: default
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/payments/tables/202511190020-payment-enums-order.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/payments/tables/202511190022-platform-payment-config.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/payments/tables/202511190023-bbps-bill-tracking.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/payments/tables/202511190024-payment-enhancements.yaml
+      relativeToChangelogFile: false

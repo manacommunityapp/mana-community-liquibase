@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/adtech/schema/202611270001-adtech-schema.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/adtech/tables/202611270010-ad-campaigns.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/adtech/tables/202611270011-ad-creatives.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/adtech/tables/202611270012-ad-impressions.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/adtech/tables/202611270013-sample-vouchers.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/adtech/indexes/202611270030-adtech-indexes.yaml
+      relativeToChangelogFile: false

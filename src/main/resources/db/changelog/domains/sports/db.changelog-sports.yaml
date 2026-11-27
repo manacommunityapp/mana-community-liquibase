@@ -35,3 +35,36 @@ databaseChangeLog:
       file: db/changelog/domains/sports/views/202503010040-sports-views.yaml
   - include:
       file: db/changelog/domains/sports/seed/202503010050-sports-seed.yaml
+  - include:
+      file: db/changelog/domains/sports/tables/202511120001-sports-trainers.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120002-sports-insurance.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120003-tournament-match-winner.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120004-sports-meta-icon-index.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120005-sports-venue-vendor-cols.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511190060-sports-feed-visibility.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202511190062-sports-streams-budgets.yaml
+      relativeToChangelogFile: false

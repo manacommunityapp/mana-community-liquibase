@@ -1,0 +1,508 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_event
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120025-create-kitty-event"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_event table for circle party events"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_event
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_event
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_event
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_event_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: event_name
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: event_type
+                  type: VARCHAR(50)
+                  defaultValue: "KITTY_MONTHLY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: timezone
+                  type: VARCHAR(50)
+                  defaultValue: "Asia/Kolkata"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: venue_type
+                  type: VARCHAR(30)
+                  defaultValue: "HOST_HOME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: venue_address
+                  type: TEXT
+              - column:
+                  name: host_user_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_event_host
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: max_attendees
+                  type: INTEGER
+              - column:
+                  name: recurrence_rule
+                  type: VARCHAR(30)
+                  defaultValue: "NONE"
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "SCHEDULED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_event_creator
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_event_circle
+            schemaName: manacommunity
+            tableName: kitty_event
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_kitty_event_start
+            schemaName: manacommunity
+            tableName: kitty_event
+            columns:
+              - column:
+                  name: start_time
+        - createIndex:
+            indexName: idx_kitty_event_host
+            schemaName: manacommunity
+            tableName: kitty_event
+            columns:
+              - column:
+                  name: host_user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_event
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_event_rsvp
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120025-create-kitty-event-rsvp"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_event_rsvp table for RSVP tracking and gate passes"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_event_rsvp
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_event_rsvp
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_event_rsvp
+              - column:
+                  name: event_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_rsvp_event
+                    references: manacommunity.kitty_event(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_rsvp_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: response
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: guest_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: gate_pass_code
+                  type: VARCHAR(20)
+              - column:
+                  name: gate_pass_generated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_event_rsvp
+            columnNames: event_id, user_id
+            constraintName: uk_kitty_event_rsvp
+        - createIndex:
+            indexName: idx_kitty_rsvp_event
+            schemaName: manacommunity
+            tableName: kitty_event_rsvp
+            columns:
+              - column:
+                  name: event_id
+              - column:
+                  name: response
+        - createIndex:
+            indexName: idx_kitty_rsvp_user
+            schemaName: manacommunity
+            tableName: kitty_event_rsvp
+            columns:
+              - column:
+                  name: user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_event_rsvp
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_event_attendance
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120025-create-kitty-event-attendance"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_event_attendance table for actual attendance logs"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_event_attendance
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_event_attendance
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_event_attendance
+              - column:
+                  name: event_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_att_event
+                    references: manacommunity.kitty_event(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_att_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: attendance_status
+                  type: VARCHAR(20)
+                  defaultValue: "PRESENT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: marked_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_att_marker
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: marked_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_event_attendance
+            columnNames: event_id, user_id
+            constraintName: uk_kitty_event_attendance
+        - createIndex:
+            indexName: idx_kitty_att_event
+            schemaName: manacommunity
+            tableName: kitty_event_attendance
+            columns:
+              - column:
+                  name: event_id
+              - column:
+                  name: attendance_status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_event_attendance
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_post
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120025-create-kitty-post"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_post table for circle feed"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_post
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_post
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_post
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_post_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: author_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_post_author
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: post_type
+                  type: VARCHAR(30)
+                  defaultValue: "TEXT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(200)
+              - column:
+                  name: content
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: attachment_url
+                  type: TEXT
+              - column:
+                  name: is_pinned
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PUBLISHED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - sql:
+            splitStatements: true
+            sql: |
+              CREATE INDEX idx_kitty_post_circle ON manacommunity.kitty_post(circle_id, is_pinned, created_at DESC);
+        - createIndex:
+            indexName: idx_kitty_post_author
+            schemaName: manacommunity
+            tableName: kitty_post
+            columns:
+              - column:
+                  name: author_user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_post
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_post_comment
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120025-create-kitty-post-comment"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_post_comment table for feed post comments"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_post_comment
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_post_comment
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_post_comment
+              - column:
+                  name: post_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_comment_post
+                    references: manacommunity.kitty_post(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_comment_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: comment_text
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_comment_post
+            schemaName: manacommunity
+            tableName: kitty_post_comment
+            columns:
+              - column:
+                  name: post_id
+              - column:
+                  name: created_at
+        - createIndex:
+            indexName: idx_kitty_comment_user
+            schemaName: manacommunity
+            tableName: kitty_post_comment
+            columns:
+              - column:
+                  name: user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_post_comment
+            cascadeConstraints: true

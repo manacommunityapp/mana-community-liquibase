@@ -1,0 +1,30 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Kitty Party & Social Circles (develop branch — V272–V277)
+  #  Schema: manacommunity (coexists with Flyway migrations)
+  #  Context: default,dev  (not yet merged to main)
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120021-kitty-core-tables.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120022-kitty-cycle-ledger.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120024-kitty-audit-disputes.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120025-kitty-events-feed.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120026-kitty-polls-vendor.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511120027-kitty-external-guest.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/kitty/tables/202511190070-kitty-idempotency-fixes.yaml
+      relativeToChangelogFile: false

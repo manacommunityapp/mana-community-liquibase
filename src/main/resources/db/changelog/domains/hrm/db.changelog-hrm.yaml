@@ -1,0 +1,11 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: HRM — Human Resource Management & Multi-Tenant Workforce
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/hrm/tables/202511190050-hrm-core-employees.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml
+      relativeToChangelogFile: false

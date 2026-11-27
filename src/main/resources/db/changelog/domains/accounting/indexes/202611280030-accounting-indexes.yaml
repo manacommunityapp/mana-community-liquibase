@@ -1,0 +1,60 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280030-accounting-indexes"
+      author: "mana-community-dev"
+      labels: "accounting,index,v1.0"
+      context: "default"
+      comment: "Create indexes for statutory tax lookup, audit chain traversal, and Tally sync queues"
+      logicalFilePath: "db/changelog/domains/accounting/indexes/202611280030-accounting-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_tax_rule_lookup
+      changes:
+        - createIndex:
+            indexName: idx_tax_rule_lookup
+            schemaName: accounting
+            tableName: tax_rule_versions
+            columns:
+              - column: { name: rule_family }
+              - column: { name: fy_code }
+              - column: { name: effective_from }
+              - column: { name: effective_to }
+        - createIndex:
+            indexName: idx_tax_snap_society_date
+            schemaName: accounting
+            tableName: tax_calculation_snapshots
+            columns:
+              - column: { name: society_id }
+              - column: { name: fy_code }
+              - column: { name: supply_date }
+        - createIndex:
+            indexName: idx_audit_ledger_society_date
+            schemaName: accounting
+            tableName: audit_ledger_entries
+            columns:
+              - column: { name: society_id }
+              - column: { name: posting_date }
+              - column: { name: seq_no }
+        - createIndex:
+            indexName: idx_tally_sync_status
+            schemaName: accounting
+            tableName: tally_sync_map
+            columns:
+              - column: { name: society_id }
+              - column: { name: sync_status }
+        - createIndex:
+            indexName: idx_tally_conflicts_open
+            schemaName: accounting
+            tableName: tally_sync_conflicts
+            columns:
+              - column: { name: society_id }
+              - column: { name: resolution_status }
+      rollback:
+        - dropIndex: { indexName: idx_tally_conflicts_open, schemaName: accounting, tableName: tally_sync_conflicts }
+        - dropIndex: { indexName: idx_tally_sync_status, schemaName: accounting, tableName: tally_sync_map }
+        - dropIndex: { indexName: idx_audit_ledger_society_date, schemaName: accounting, tableName: audit_ledger_entries }
+        - dropIndex: { indexName: idx_tax_snap_society_date, schemaName: accounting, tableName: tax_calculation_snapshots }
+        - dropIndex: { indexName: idx_tax_rule_lookup, schemaName: accounting, tableName: tax_rule_versions }

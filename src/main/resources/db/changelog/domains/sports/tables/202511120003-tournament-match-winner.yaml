@@ -1,0 +1,63 @@
+databaseChangeLog:
+
+  # ── Changeset 1: Add winner_name to sports_tournament_match ───────────────
+  - changeSet:
+      id: "202511120003-add-winner-name-to-tournament-match"
+      author: "mana-community-dev"
+      labels: "sports,tournament,v2.0"
+      context: "default"
+      comment: "Add winner_name column to sports_tournament_match"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120003-tournament-match-winner.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_match
+                columnName: winner_name
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: winner_name
+                  type: VARCHAR(255)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: winner_name
+
+  # ── Changeset 2: Add winner_side to sports_tournament_match ───────────────
+  - changeSet:
+      id: "202511120003-add-winner-side-to-tournament-match"
+      author: "mana-community-dev"
+      labels: "sports,tournament,v2.0"
+      context: "default"
+      comment: "Add winner_side column to sports_tournament_match"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120003-tournament-match-winner.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_match
+                columnName: winner_side
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: winner_side
+                  type: VARCHAR(10)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: winner_side

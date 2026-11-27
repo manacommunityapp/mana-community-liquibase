@@ -6,7 +6,8 @@ databaseChangeLog:
   #
   #  Execution order MUST be maintained:
   #    1. Platform Layer  → shared infra, schemas, master data, audit
-  #    2. Domain Layer    → auth, sports, events (independent microservices)
+  #    2. Domain Layer    → auth, sports, events, kitty, payments, maintenance,
+  #                         interiors, commute, governance, hrm
   #    3. Release Layer   → versioned bundling, rollups, performance patches
   #
   #  Usage:
@@ -30,6 +31,46 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/domains/events/db.changelog-events.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/kitty/db.changelog-kitty.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/payments/db.changelog-payments.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/maintenance/db.changelog-maintenance.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/interiors/db.changelog-interiors.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/commute/db.changelog-commute.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/governance/db.changelog-governance.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/hrm/db.changelog-hrm.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/adtech/db.changelog-adtech.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/accounting/db.changelog-accounting.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/finops/db.changelog-finops.yaml
       relativeToChangelogFile: false
 
   # ── Layer 3: Releases ────────────────────────────────────────────────────

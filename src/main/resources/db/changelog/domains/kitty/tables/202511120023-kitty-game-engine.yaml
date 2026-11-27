@@ -1,0 +1,401 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_game_room
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120023-create-kitty-game-room"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_game_room table for Housie/Tambola game sessions"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_game_room
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_game_room
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_game_room
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_room_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: room_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: game_type
+                  type: VARCHAR(30)
+                  defaultValue: "TAMBOLA_90"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "WAITING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ticket_price
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 0.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_players
+                  type: INTEGER
+                  defaultValueNumeric: 50
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_room_creator
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: started_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: room_code
+                  type: VARCHAR(10)
+              - column:
+                  name: allow_guest_players
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_game_room_circle
+            schemaName: manacommunity
+            tableName: kitty_game_room
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_game_room
+                ADD CONSTRAINT chk_kitty_game_room_status CHECK (status IN ('WAITING', 'IN_PROGRESS', 'PAUSED', 'COMPLETED', 'CANCELLED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_game_room
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_game_player
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120023-create-kitty-game-player"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_game_player table for game participants"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_game_player
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_game_player
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_game_player
+              - column:
+                  name: room_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_player_room
+                    references: manacommunity.kitty_game_room(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_player_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: joined_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_game_player
+            columnNames: room_id, user_id
+            constraintName: uk_kitty_game_player
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_game_player
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_game_ticket
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120023-create-kitty-game-ticket"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_game_ticket table for player Housie tickets"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_game_ticket
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_game_ticket
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_game_ticket
+              - column:
+                  name: room_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_ticket_room
+                    references: manacommunity.kitty_game_room(id)
+                    deleteCascade: true
+              - column:
+                  name: player_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_ticket_player
+                    references: manacommunity.kitty_game_player(id)
+                    deleteCascade: true
+              - column:
+                  name: ticket_matrix
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ticket_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: generated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_game_ticket
+            columnNames: room_id, ticket_hash
+            constraintName: uk_kitty_game_ticket_hash
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_game_ticket
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_game_number_call
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120023-create-kitty-game-number-call"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_game_number_call table for drawn game numbers"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_game_number_call
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_game_number_call
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_game_number_call
+              - column:
+                  name: room_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_call_room
+                    references: manacommunity.kitty_game_room(id)
+                    deleteCascade: true
+              - column:
+                  name: sequence_num
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: called_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: called_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_game_number_call
+            columnNames: room_id, sequence_num
+            constraintName: uk_kitty_game_call_seq
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_game_number_call
+            columnNames: room_id, called_number
+            constraintName: uk_kitty_game_call_num
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_game_number_call
+                ADD CONSTRAINT chk_kitty_game_called_number CHECK (called_number BETWEEN 1 AND 90);
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_game_number_call
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_game_winner
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120023-create-kitty-game-winner"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_game_winner table for validated game prize claims"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120023-kitty-game-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_game_winner
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_game_winner
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_game_winner
+              - column:
+                  name: room_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_winner_room
+                    references: manacommunity.kitty_game_room(id)
+                    deleteCascade: true
+              - column:
+                  name: ticket_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_winner_ticket
+                    references: manacommunity.kitty_game_ticket(id)
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_game_winner_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: claim_type
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: claim_status
+                  type: VARCHAR(30)
+                  defaultValue: "VALIDATED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: claimed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: validated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_game_winner
+            columnNames: room_id, claim_type
+            constraintName: uk_kitty_game_prize_claim
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_game_winner
+            cascadeConstraints: true

@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/finops/schema/202611280101-finops-schema.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/finops/tables/202611280110-finops-tables.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/finops/indexes/202611280130-finops-indexes.yaml
+      relativeToChangelogFile: false
