@@ -1,0 +1,89 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280411-worm-admin-audit"
+      author: "mana-community-dev"
+      labels: "forensics,tables,audit,worm,v1.0"
+      context: "default"
+      comment: "Create WORM immutable admin/guard audit log, external Merkle anchors, and DB mutation-prevention trigger"
+      logicalFilePath: "db/changelog/domains/forensics/tables/202611280411-worm-admin-audit.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: forensics
+                tableName: worm_audit_events
+      changes:
+        - createTable:
+            schemaName: forensics
+            tableName: worm_audit_events
+            columns:
+              - column: { name: audit_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_forensics_worm_audit_events } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: seq_no, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: action_type, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: risk_tier, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: resource_type, type: VARCHAR(50), constraints: { nullable: false } }
+              - column: { name: resource_id, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: actor_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: actor_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: checker_id, type: BIGINT }
+              - column: { name: checker_name, type: VARCHAR(120) }
+              - column: { name: reason, type: VARCHAR(300), constraints: { nullable: false } }
+              - column: { name: old_value_json, type: TEXT, constraints: { nullable: false } }
+              - column: { name: new_value_json, type: TEXT, constraints: { nullable: false } }
+              - column: { name: tombstoned, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: ip_address, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: correlation_id, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: prev_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: record_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: ecdsa_signature, type: VARCHAR(256), constraints: { nullable: false } }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: forensics
+            tableName: external_merkle_anchors
+            columns:
+              - column: { name: anchor_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_forensics_merkle_anchors } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: seq_from, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: seq_to, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: event_count, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: head_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: merkle_root, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: ecdsa_signature, type: VARCHAR(256), constraints: { nullable: false } }
+              - column: { name: worm_bucket_uri, type: VARCHAR(240), constraints: { nullable: false } }
+              - column: { name: object_lock_mode, type: VARCHAR(30), defaultValue: "COMPLIANCE", constraints: { nullable: false } }
+              - column: { name: retention_until, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: anchored_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE forensics.worm_audit_events
+              ADD CONSTRAINT uq_forensics_worm_seq UNIQUE (society_id, seq_no);
+              ALTER TABLE forensics.external_merkle_anchors
+              ADD CONSTRAINT uq_forensics_anchor_range UNIQUE (society_id, seq_from, seq_to);
+
+              CREATE OR REPLACE FUNCTION forensics.prevent_immutable_mutation()
+              RETURNS TRIGGER AS $$
+              BEGIN
+                  RAISE EXCEPTION 'IMMUTABLE_FORENSICS_LOG: UPDATE or DELETE prohibited on %', TG_TABLE_NAME;
+              END;
+              $$ LANGUAGE plpgsql;
+
+              CREATE TRIGGER trg_forensics_ledger_immutable
+              BEFORE UPDATE OR DELETE ON forensics.bitemporal_ledger_events
+              FOR EACH ROW EXECUTE FUNCTION forensics.prevent_immutable_mutation();
+
+              CREATE TRIGGER trg_forensics_worm_audit_immutable
+              BEFORE UPDATE OR DELETE ON forensics.worm_audit_events
+              FOR EACH ROW EXECUTE FUNCTION forensics.prevent_immutable_mutation();
+      rollback:
+        - sql:
+            sql: >
+              DROP TRIGGER IF EXISTS trg_forensics_worm_audit_immutable ON forensics.worm_audit_events;
+              DROP TRIGGER IF EXISTS trg_forensics_ledger_immutable ON forensics.bitemporal_ledger_events;
+              DROP FUNCTION IF EXISTS forensics.prevent_immutable_mutation();
+        - dropTable: { schemaName: forensics, tableName: external_merkle_anchors }
+        - dropTable: { schemaName: forensics, tableName: worm_audit_events }

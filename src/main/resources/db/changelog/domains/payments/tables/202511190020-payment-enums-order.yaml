@@ -1,0 +1,294 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments & Unified Checkout
+  #  Enums: payment_gateway, payment_order_status, payment_reference_type
+  #  Table: payment_order
+  #  FK: sports_tournament_player_payment -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  1. Create PostgreSQL ENUM types for payment domain
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190020-create-payment-enums"
+      author: "mana-community-dev"
+      labels: "payments,enums,v2.0"
+      context: "default"
+      comment: "Create payment_gateway, payment_order_status, payment_reference_type enums"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190020-payment-enums-order.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_gateway') THEN
+                      CREATE TYPE manacommunity.payment_gateway AS ENUM (
+                          'CASHFREE', 'RAZORPAY', 'UPI_DIRECT', 'WALLET', 'MANUAL'
+                      );
+                  END IF;
+
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_order_status') THEN
+                      CREATE TYPE manacommunity.payment_order_status AS ENUM (
+                          'INITIATED', 'PENDING', 'SUCCESS', 'FAILED',
+                          'REFUND_PENDING', 'REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED', 'EXPIRED'
+                      );
+                  END IF;
+
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'payment_reference_type') THEN
+                      CREATE TYPE manacommunity.payment_reference_type AS ENUM (
+                          'MAINTENANCE_BILL', 'EVENT_REGISTRATION', 'POOJA_BOOKING',
+                          'SPORTS_REGISTRATION', 'FOOD_ORDER', 'MARKETPLACE_ORDER',
+                          'HEALTH_BOOKING', 'AMENITY_BOOKING', 'TRIP_SETTLEMENT',
+                          'BBPS_BILL', 'MANUAL'
+                      );
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: true
+            sql: |
+              DROP TYPE IF EXISTS manacommunity.payment_reference_type;
+              DROP TYPE IF EXISTS manacommunity.payment_order_status;
+              DROP TYPE IF EXISTS manacommunity.payment_gateway;
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  2. Create payment_order table
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190020-create-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,tables,v2.0"
+      context: "default"
+      comment: "Create unified payment_order table as single source of truth for payments"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190020-payment-enums-order.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: payment_order
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_payment_order
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: idempotency_key
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_payment_order_idempotency
+              - column:
+                  name: gateway
+                  type: manacommunity.payment_gateway
+                  constraints:
+                    nullable: false
+              - column:
+                  name: gateway_order_id
+                  type: VARCHAR(128)
+              - column:
+                  name: gateway_payment_id
+                  type: VARCHAR(128)
+              - column:
+                  name: reference_type
+                  type: manacommunity.payment_reference_type
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reference_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payer_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amount
+                  type: NUMERIC(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: currency
+                  type: VARCHAR(3)
+                  defaultValue: "INR"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: manacommunity.payment_order_status
+                  defaultValue: "INITIATED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: failure_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: refunded_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ledger_entry_id
+                  type: BIGINT
+              - column:
+                  name: receipt_number
+                  type: VARCHAR(100)
+              - column:
+                  name: webhook_received_at
+                  type: TIMESTAMPTZ
+              - column:
+                  name: created_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: version
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnNames: gateway, gateway_order_id
+            constraintName: uq_payment_order_gateway
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.payment_order
+                ADD CONSTRAINT chk_refunded_amount CHECK (refunded_amount <= amount),
+                ADD CONSTRAINT chk_amount_positive CHECK (amount > 0);
+        - createIndex:
+            indexName: idx_payment_order_community
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_payment_order_reference
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: reference_type
+              - column:
+                  name: reference_id
+        - createIndex:
+            indexName: idx_payment_order_status
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_payment_order_payer
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: payer_user_id
+        - createIndex:
+            indexName: idx_payment_order_created
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: created_at
+                  descending: true
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: payment_order
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  3. Link sports tournament payments to unified payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190020-alter-sports-tournament-player-payment"
+      author: "mana-community-dev"
+      labels: "payments,sports,foreign-key,v2.0"
+      context: "default"
+      comment: "Link sports_tournament_player_payment to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190020-payment-enums-order.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: sports_tournament_player_payment
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_player_payment
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_player_payment
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_player_payment
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_sports_tourn_player_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_sports_tourn_payment_order
+            schemaName: manacommunity
+            tableName: sports_tournament_player_payment
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_player_payment
+            constraintName: fk_sports_tourn_player_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_tournament_player_payment
+            indexName: idx_sports_tourn_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_player_payment
+            columnName: payment_order_id

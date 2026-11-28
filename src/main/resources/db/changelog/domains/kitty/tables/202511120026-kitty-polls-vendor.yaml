@@ -1,0 +1,261 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_poll_option
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120026-create-kitty-poll-option"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_poll_option table for poll choices on posts"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120026-kitty-polls-vendor.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_poll_option
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_poll_option
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_poll_option
+              - column:
+                  name: post_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_poll_opt_post
+                    references: manacommunity.kitty_post(id)
+                    deleteCascade: true
+              - column:
+                  name: option_text
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sort_order
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_poll_opt_post
+            schemaName: manacommunity
+            tableName: kitty_poll_option
+            columns:
+              - column:
+                  name: post_id
+              - column:
+                  name: sort_order
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_poll_option
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_poll_vote
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120026-create-kitty-poll-vote"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_poll_vote table for poll responses"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120026-kitty-polls-vendor.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_poll_vote
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_poll_vote
+              - column:
+                  name: post_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_poll_vote_post
+                    references: manacommunity.kitty_post(id)
+                    deleteCascade: true
+              - column:
+                  name: option_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_poll_vote_opt
+                    references: manacommunity.kitty_poll_option(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_poll_vote_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: voted_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            columnNames: post_id, user_id
+            constraintName: uq_kitty_poll_user_post
+        - createIndex:
+            indexName: idx_kitty_poll_vote_post
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            columns:
+              - column:
+                  name: post_id
+        - createIndex:
+            indexName: idx_kitty_poll_vote_opt
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            columns:
+              - column:
+                  name: option_id
+        - createIndex:
+            indexName: idx_kitty_poll_vote_user
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            columns:
+              - column:
+                  name: user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_poll_vote
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_vendor_package
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120026-create-kitty-vendor-package"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_vendor_package table for curated party vendor packages"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120026-kitty-polls-vendor.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_vendor_package
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_vendor_package
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_vendor_package
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_vendor_pkg_comm
+                    references: manacommunity.community(id)
+              - column:
+                  name: vendor_id
+                  type: BIGINT
+              - column:
+                  name: category
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: package_name
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: price_range
+                  type: VARCHAR(100)
+              - column:
+                  name: contact_person
+                  type: VARCHAR(100)
+              - column:
+                  name: contact_phone
+                  type: VARCHAR(30)
+              - column:
+                  name: sample_menu
+                  type: TEXT
+              - column:
+                  name: rating
+                  type: NUMERIC(3,2)
+                  defaultValueNumeric: 4.80
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_vendor_pkg_comm
+            schemaName: manacommunity
+            tableName: kitty_vendor_package
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: category
+        - createIndex:
+            indexName: idx_kitty_vendor_pkg_active
+            schemaName: manacommunity
+            tableName: kitty_vendor_package
+            columns:
+              - column:
+                  name: is_active
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_vendor_package
+            cascadeConstraints: true

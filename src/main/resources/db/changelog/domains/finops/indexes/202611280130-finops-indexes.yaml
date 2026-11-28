@@ -1,0 +1,33 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280130-finops-indexes"
+      author: "mana-community-dev"
+      labels: "finops,index,v1.0"
+      context: "default"
+      comment: "Create indexes for finops delivery routing and compression telemetry"
+      logicalFilePath: "db/changelog/domains/finops/indexes/202611280130-finops-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_finops_routing_society_created
+      changes:
+        - createIndex:
+            indexName: idx_finops_routing_society_created
+            schemaName: finops
+            tableName: delivery_routing_events
+            columns:
+              - column: { name: society_id }
+              - column: { name: created_at }
+        - createIndex:
+            indexName: idx_finops_media_society_class
+            schemaName: finops
+            tableName: media_compression_audit
+            columns:
+              - column: { name: society_id }
+              - column: { name: asset_class }
+              - column: { name: created_at }
+      rollback:
+        - dropIndex: { indexName: idx_finops_media_society_class, schemaName: finops, tableName: media_compression_audit }
+        - dropIndex: { indexName: idx_finops_routing_society_created, schemaName: finops, tableName: delivery_routing_events }

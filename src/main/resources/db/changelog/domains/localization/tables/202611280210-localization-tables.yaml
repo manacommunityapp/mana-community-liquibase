@@ -1,0 +1,80 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280210-localization-tables"
+      author: "mana-community-dev"
+      labels: "localization,tables,v1.0"
+      context: "default"
+      comment: "Create ota_translation_bundles, tts_audio_cache, and voice_gate_entries tables"
+      logicalFilePath: "db/changelog/domains/localization/tables/202611280210-localization-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: localization
+                tableName: ota_translation_bundles
+      changes:
+        - createTable:
+            schemaName: localization
+            tableName: ota_translation_bundles
+            columns:
+              - column: { name: bundle_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_ota_translation_bundles } }
+              - column: { name: locale, type: VARCHAR(15), constraints: { nullable: false } }
+              - column: { name: namespace, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: version_hash, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: direction, type: VARCHAR(3), defaultValue: "ltr", constraints: { nullable: false } }
+              - column: { name: font_family, type: VARCHAR(80), defaultValue: "NotoSans", constraints: { nullable: false } }
+              - column: { name: line_height_multiplier, type: DOUBLE PRECISION, defaultValueNumeric: 1.5, constraints: { nullable: false } }
+              - column: { name: strings_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: tts_hints_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: audio_pack_url, type: VARCHAR(1000) }
+              - column: { name: active, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: published_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            schemaName: localization
+            tableName: ota_translation_bundles
+            columnNames: locale, namespace, version_hash
+            constraintName: uq_ota_locale_ns_hash
+
+        - createTable:
+            schemaName: localization
+            tableName: tts_audio_cache
+            columns:
+              - column: { name: cache_key, type: CHAR(64), constraints: { primaryKey: true, primaryKeyName: pk_tts_audio_cache } }
+              - column: { name: locale, type: VARCHAR(15), constraints: { nullable: false } }
+              - column: { name: voice_id, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: normalized_text, type: TEXT, constraints: { nullable: false } }
+              - column: { name: audio_url, type: VARCHAR(1000), constraints: { nullable: false } }
+              - column: { name: codec, type: VARCHAR(20), defaultValue: "OPUS_16K", constraints: { nullable: false } }
+              - column: { name: duration_ms, type: INTEGER, defaultValueNumeric: 1500, constraints: { nullable: false } }
+              - column: { name: size_bytes, type: INTEGER, defaultValueNumeric: 5120, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: localization
+            tableName: voice_gate_entries
+            columns:
+              - column: { name: entry_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_voice_gate_entries } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: guard_user_id, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: flat_number, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: guard_locale, type: VARCHAR(15), defaultValue: "te", constraints: { nullable: false } }
+              - column: { name: resident_locale, type: VARCHAR(15), defaultValue: "en", constraints: { nullable: false } }
+              - column: { name: audio_url, type: VARCHAR(1000), constraints: { nullable: false } }
+              - column: { name: audio_codec, type: VARCHAR(30), defaultValue: "OPUS_16K", constraints: { nullable: false } }
+              - column: { name: duration_ms, type: INTEGER, defaultValueNumeric: 2000, constraints: { nullable: false } }
+              - column: { name: audio_size_bytes, type: INTEGER, defaultValueNumeric: 5120, constraints: { nullable: false } }
+              - column: { name: transcript_raw, type: TEXT }
+              - column: { name: transcript_translated, type: TEXT }
+              - column: { name: detected_visitor_name, type: VARCHAR(150) }
+              - column: { name: detected_org_name, type: VARCHAR(150) }
+              - column: { name: entity_confidence, type: DOUBLE PRECISION }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "DISPATCHED_AUDIO", constraints: { nullable: false } }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: transcribed_at, type: TIMESTAMP WITH TIME ZONE }
+      rollback:
+        - dropTable: { schemaName: localization, tableName: voice_gate_entries }
+        - dropTable: { schemaName: localization, tableName: tts_audio_cache }
+        - dropTable: { schemaName: localization, tableName: ota_translation_bundles }

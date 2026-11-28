@@ -1,0 +1,84 @@
+databaseChangeLog:
+
+  # ── Changeset 1: Add icon_url to sports_meta ──────────────────────────────
+  - changeSet:
+      id: "202511120004-add-icon-url-to-sports-meta"
+      author: "mana-community-dev"
+      labels: "sports,meta,index,v2.0"
+      context: "default"
+      comment: "Add icon_url column to sports_meta in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120004-sports-meta-icon-index.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_meta
+                columnName: icon_url
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_meta
+            columns:
+              - column:
+                  name: icon_url
+                  type: TEXT
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_meta
+            columnName: icon_url
+
+  # ── Changeset 2: Drop old unique index uq_sports_meta_name_community ─────
+  - changeSet:
+      id: "202511120004-drop-sports-meta-old-unique-index"
+      author: "mana-community-dev"
+      labels: "sports,meta,index,v2.0"
+      context: "default"
+      comment: "Drop obsolete unique index uq_sports_meta_name_community in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120004-sports-meta-icon-index.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          indexExists:
+            schemaName: manacommunity
+            indexName: uq_sports_meta_name_community
+      changes:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS manacommunity.uq_sports_meta_name_community;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_meta_name_community ON manacommunity.sports_meta (name, community_id);
+
+  # ── Changeset 3: Create partial unique index for active sports_meta ───────
+  - changeSet:
+      id: "202511120004-create-sports-meta-partial-unique-index"
+      author: "mana-community-dev"
+      labels: "sports,meta,index,v2.0"
+      context: "default"
+      comment: "Create partial unique index uq_sports_meta_name_community_active for active records"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120004-sports-meta-icon-index.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: uq_sports_meta_name_community_active
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_meta_name_community_active
+                  ON manacommunity.sports_meta (LOWER(name), COALESCE(community_id, 0))
+                  WHERE active = true;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS manacommunity.uq_sports_meta_name_community_active;

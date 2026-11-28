@@ -1,0 +1,97 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611270012-ad-impressions-and-clicks"
+      author: "mana-community-dev"
+      labels: "adtech,tables,v1.0"
+      context: "default"
+      comment: "Create ad_impressions (idempotent ledger) and ad_clicks tables"
+      logicalFilePath: "db/changelog/domains/adtech/tables/202611270012-ad-impressions.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: adtech
+                tableName: ad_impressions
+      changes:
+        - createTable:
+            schemaName: adtech
+            tableName: ad_impressions
+            columns:
+              - column:
+                  name: impression_id
+                  type: UUID
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ad_impressions
+              - column:
+                  name: campaign_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: society_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: placement_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cost_paise
+                  type: BIGINT
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fired_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createTable:
+            schemaName: adtech
+            tableName: ad_clicks
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ad_clicks
+              - column:
+                  name: impression_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: campaign_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+              - column:
+                  name: clicked_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: adtech
+            tableName: ad_clicks
+        - dropTable:
+            schemaName: adtech
+            tableName: ad_impressions

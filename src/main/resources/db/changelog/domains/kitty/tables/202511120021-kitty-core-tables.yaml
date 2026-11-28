@@ -1,0 +1,421 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_circle
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120021-create-kitty-circle"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_circle table for kitty party groups"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120021-kitty-core-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_circle
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_circle
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_circle
+              - column:
+                  name: community_id
+                  type: BIGINT
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_circle_creator
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: circle_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: max_members
+                  type: INTEGER
+                  defaultValueNumeric: 20
+                  constraints:
+                    nullable: false
+              - column:
+                  name: privacy
+                  type: VARCHAR(20)
+                  defaultValue: "INVITE_ONLY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: circle_avatar_url
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: allow_external_members
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_external_members
+                  type: INTEGER
+                  defaultValueNumeric: 3
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: kitty_circle
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_kitty_circle_community
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_kitty_circle_community
+            schemaName: manacommunity
+            tableName: kitty_circle
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_kitty_circle_creator
+            schemaName: manacommunity
+            tableName: kitty_circle
+            columns:
+              - column:
+                  name: created_by
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_circle
+                ADD CONSTRAINT chk_kitty_circle_max_members CHECK (max_members BETWEEN 2 AND 100),
+                ADD CONSTRAINT chk_kitty_circle_privacy CHECK (privacy IN ('OPEN', 'INVITE_ONLY', 'CLOSED')),
+                ADD CONSTRAINT chk_kitty_circle_status CHECK (status IN ('ACTIVE', 'INACTIVE', 'DISSOLVED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_circle
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_circle_member
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120021-create-kitty-circle-member"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_circle_member table for circle membership records"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120021-kitty-core-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_circle_member
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_member
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_circle_member
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_member_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_member_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: role
+                  type: VARCHAR(20)
+                  defaultValue: "MEMBER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: joined_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_external
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sponsor_user_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_member_sponsor_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: external_society_name
+                  type: VARCHAR(150)
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_circle_member
+            columnNames: circle_id, user_id
+            constraintName: uk_kitty_circle_member
+        - createIndex:
+            indexName: idx_kitty_member_circle
+            schemaName: manacommunity
+            tableName: kitty_circle_member
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_kitty_member_user
+            schemaName: manacommunity
+            tableName: kitty_circle_member
+            columns:
+              - column:
+                  name: user_id
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_circle_member
+                ADD CONSTRAINT chk_kitty_member_role CHECK (role IN ('ADMIN', 'TREASURER', 'MEMBER')),
+                ADD CONSTRAINT chk_kitty_member_status CHECK (status IN ('ACTIVE', 'INACTIVE', 'REMOVED', 'LEFT'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_member
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_circle_invite
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120021-create-kitty-circle-invite"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_circle_invite table for circle invitation links"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120021-kitty-core-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_circle_invite
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_invite
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_circle_invite
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_invite_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: invited_user_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_invite_invited_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: invited_phone
+                  type: VARCHAR(20)
+              - column:
+                  name: invite_token_hash
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_kitty_circle_invite_token
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_invite_creator
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_invite_circle
+            schemaName: manacommunity
+            tableName: kitty_circle_invite
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_circle_invite
+                ADD CONSTRAINT chk_kitty_invite_status CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REVOKED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_invite
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_circle_join_request
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120021-create-kitty-circle-join-request"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_circle_join_request table for membership requests"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120021-kitty-core-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_circle_join_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_join_request
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_circle_join_request
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_join_req_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_join_req_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: request_message
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reviewed_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_join_req_reviewer
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: reviewed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_circle_join_request
+            columnNames: circle_id, user_id
+            constraintName: uk_kitty_join_request
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_circle_join_request
+                ADD CONSTRAINT chk_kitty_join_req_status CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_circle_join_request
+            cascadeConstraints: true

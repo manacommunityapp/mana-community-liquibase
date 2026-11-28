@@ -1,0 +1,102 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280011-audit-ledger-and-tally-sync"
+      author: "mana-community-dev"
+      labels: "accounting,audit,tally,tables,v1.0"
+      context: "default"
+      comment: "Create hash-chained audit_ledger_entries, tally_sync_map, and tally_sync_conflicts"
+      logicalFilePath: "db/changelog/domains/accounting/tables/202611280011-audit-ledger-and-tally-sync.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: accounting
+                tableName: audit_ledger_entries
+      changes:
+        - createTable:
+            schemaName: accounting
+            tableName: audit_ledger_entries
+            columns:
+              - column: { name: entry_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_audit_ledger_entries } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: seq_no, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: voucher_number, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: voucher_type, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: posting_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: source_system, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: reverses_entry_id, type: UUID }
+              - column: { name: canonical_lines_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: tax_snapshot_sha256, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: prev_entry_hash, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: entry_hash, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: audit_ledger_entries
+            columnNames: society_id, seq_no
+            constraintName: uq_audit_ledger_society_seq
+
+        - createTable:
+            schemaName: accounting
+            tableName: tally_sync_map
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, primaryKeyName: pk_tally_sync_map } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: tally_guid, type: UUID, constraints: { nullable: false } }
+              - column: { name: tally_voucher_number, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: tally_alter_id, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: cloud_entry_hash, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: synced_payload_hash, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: owner_source, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: sync_status, type: VARCHAR(30), defaultValue: "PENDING", constraints: { nullable: false } }
+              - column: { name: tally_xml, type: TEXT }
+              - column: { name: last_synced_at, type: TIMESTAMP WITH TIME ZONE }
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: tally_sync_map
+            columnNames: society_id, voucher_id
+            constraintName: uq_tally_sync_voucher
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: tally_sync_map
+            columnNames: society_id, tally_guid
+            constraintName: uq_tally_sync_guid
+
+        - createTable:
+            schemaName: accounting
+            tableName: tally_sync_conflicts
+            columns:
+              - column: { name: conflict_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_tally_sync_conflicts } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: tally_guid, type: UUID, constraints: { nullable: false } }
+              - column: { name: cloud_snapshot_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: tally_snapshot_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: resolution_status, type: VARCHAR(30), defaultValue: "OPEN", constraints: { nullable: false } }
+              - column: { name: resolved_by_user_id, type: BIGINT }
+              - column: { name: resolved_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: |
+              CREATE OR REPLACE FUNCTION accounting.prevent_audit_ledger_mutation()
+              RETURNS TRIGGER AS $$
+              BEGIN
+                  RAISE EXCEPTION 'accounting.audit_ledger_entries is append-only; post a reversal entry instead'
+                      USING ERRCODE = '42501';
+              END;
+              $$ LANGUAGE plpgsql;
+              DROP TRIGGER IF EXISTS trg_prevent_audit_ledger_mutation ON accounting.audit_ledger_entries;
+              CREATE TRIGGER trg_prevent_audit_ledger_mutation
+                  BEFORE UPDATE OR DELETE ON accounting.audit_ledger_entries
+                  FOR EACH ROW EXECUTE FUNCTION accounting.prevent_audit_ledger_mutation();
+      rollback:
+        - sql:
+            sql: DROP TRIGGER IF EXISTS trg_prevent_audit_ledger_mutation ON accounting.audit_ledger_entries; DROP FUNCTION IF EXISTS accounting.prevent_audit_ledger_mutation();
+        - dropTable: { schemaName: accounting, tableName: tally_sync_conflicts }
+        - dropTable: { schemaName: accounting, tableName: tally_sync_map }
+        - dropTable: { schemaName: accounting, tableName: audit_ledger_entries }

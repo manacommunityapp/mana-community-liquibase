@@ -1,0 +1,613 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_saved_inspiration
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-interior-saved-inspiration"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create interior_saved_inspiration table for design bookmarks and moodboards"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_saved_inspiration
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_saved_inspiration
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_saved_inspiration
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_inspiration_user
+                    references: manacommunity.app_user(id)
+                    deleteCascade: true
+              - column:
+                  name: service_request_id
+                  type: BIGINT
+              - column:
+                  name: source_url
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: image_url
+                  type: TEXT
+              - column:
+                  name: title
+                  type: VARCHAR(240)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: tags
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: interior_saved_inspiration
+            baseColumnNames: service_request_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: service_request
+            referencedColumnNames: id
+            constraintName: fk_interior_inspiration_request
+            onDelete: SET NULL
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: interior_saved_inspiration
+            columnNames: user_id, source_url
+            constraintName: uq_interior_inspiration_user_url
+        - createIndex:
+            indexName: idx_interior_inspiration_user
+            schemaName: manacommunity
+            tableName: interior_saved_inspiration
+            columns:
+              - column:
+                  name: user_id
+              - column:
+                  name: created_at
+                  descending: true
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_saved_inspiration
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_change_request
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-interior-change-request"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create interior_change_request table for project change requests"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_change_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_change_request
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_change_request
+              - column:
+                  name: service_request_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_change_request
+                    references: manacommunity.service_request(id)
+                    deleteCascade: true
+              - column:
+                  name: proposed_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_change_proposed_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: description
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: scope_delta
+                  type: TEXT
+              - column:
+                  name: price_delta
+                  type: NUMERIC(12,2)
+              - column:
+                  name: proposed_start_date
+                  type: DATE
+              - column:
+                  name: proposed_end_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: decision_note
+                  type: TEXT
+              - column:
+                  name: decided_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_interior_change_decided_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: decided_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_interior_change_project
+            schemaName: manacommunity
+            tableName: interior_change_request
+            columns:
+              - column:
+                  name: service_request_id
+              - column:
+                  name: created_at
+                  descending: true
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_change_request
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_payment_milestone
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-interior-payment-milestone"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create interior_payment_milestone table for escrow milestone payments"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_payment_milestone
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_payment_milestone
+              - column:
+                  name: service_request_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_milestone_request
+                    references: manacommunity.service_request(id)
+                    deleteCascade: true
+              - column:
+                  name: provider_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_milestone_provider
+                    references: manacommunity.service_provider(id)
+              - column:
+                  name: title
+                  type: VARCHAR(180)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: amount
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: due_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(24)
+                  defaultValue: "SCHEDULED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payment_gateway
+                  type: VARCHAR(24)
+              - column:
+                  name: razorpay_order_id
+                  type: VARCHAR(60)
+              - column:
+                  name: razorpay_payment_id
+                  type: VARCHAR(60)
+              - column:
+                  name: cashfree_mana_order_id
+                  type: VARCHAR(60)
+              - column:
+                  name: authorized_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: released_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: payout_reference
+                  type: VARCHAR(120)
+              - column:
+                  name: invoice_reference
+                  type: VARCHAR(120)
+              - column:
+                  name: invoice_url
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.interior_payment_milestone
+                ADD CONSTRAINT chk_interior_milestone_amount_positive CHECK (amount > 0);
+        - createIndex:
+            indexName: idx_interior_payment_project
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+            columns:
+              - column:
+                  name: service_request_id
+              - column:
+                  name: due_date
+              - column:
+                  name: id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_payment_event
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-interior-payment-event"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create interior_payment_event table for milestone payment audit events"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_payment_event
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_payment_event
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_payment_event
+              - column:
+                  name: milestone_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_payment_event_milestone
+                    references: manacommunity.interior_payment_milestone(id)
+                    deleteCascade: true
+              - column:
+                  name: actor_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_payment_event_actor
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: event_type
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reference
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_payment_event
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: service_provider (add credential fields)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-alter-service-provider-credentials"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Add verified credential level and timestamp to service_provider"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: service_provider
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: service_provider
+                columnName: verified_credential_level
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: service_provider
+            columns:
+              - column:
+                  name: verified_credential_level
+                  type: VARCHAR(40)
+              - column:
+                  name: credentials_verified_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: service_provider
+            columnName: verified_credential_level
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: service_provider
+            columnName: credentials_verified_at
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: service_provider_credential
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-service-provider-credential"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create service_provider_credential table for provider credential badges"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_provider_credential
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_provider_credential
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_service_provider_credential
+              - column:
+                  name: provider_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_cred_provider
+                    references: manacommunity.service_provider(id)
+                    deleteCascade: true
+              - column:
+                  name: credential_type
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: credential_level
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: issuer
+                  type: VARCHAR(180)
+              - column:
+                  name: credential_number
+                  type: VARCHAR(120)
+              - column:
+                  name: evidence_media_id
+                  type: UUID
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_cred_media
+                    references: manacommunity.media_objects(external_id)
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: submitted_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_cred_submitted_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: reviewed_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_sp_cred_reviewed_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: review_note
+                  type: TEXT
+              - column:
+                  name: reviewed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_provider_credential_provider
+            schemaName: manacommunity
+            tableName: service_provider_credential
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: created_at
+                  descending: true
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_provider_credential
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: service_provider_credential_audit
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-create-service-provider-credential-audit"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Create service_provider_credential_audit table for credential verification lifecycle audit"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_provider_credential_audit
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_provider_credential_audit
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_service_provider_credential_audit
+              - column:
+                  name: credential_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_cred_audit_cred
+                    references: manacommunity.service_provider_credential(id)
+                    deleteCascade: true
+              - column:
+                  name: actor_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_cred_audit_actor
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: action
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: from_status
+                  type: VARCHAR(20)
+              - column:
+                  name: to_status
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: note
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_provider_credential_audit
+            cascadeConstraints: true

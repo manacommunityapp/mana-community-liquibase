@@ -1,0 +1,426 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments & Unified Checkout Cross-Domain Foreign Keys
+  #  Source: V341 - V346
+  #  Links events, resources, health, food, grocery, commerce, and trips
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V341: event_booking_registrations -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-event-booking-registrations-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,events,foreign-key,v2.0"
+      context: "default"
+      comment: "Link event_booking_registrations to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: event_booking_registrations
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: event_booking_registrations
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_event_booking_reg_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_event_reg_payment_order
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: event_booking_registrations
+            constraintName: fk_event_booking_reg_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            indexName: idx_event_reg_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V342: resource_booking -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-resource-booking-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,amenities,foreign-key,v2.0"
+      context: "default"
+      comment: "Link resource_booking to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: resource_booking
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: resource_booking
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: resource_booking
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: resource_booking
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_resource_booking_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_resource_booking_payment_order
+            schemaName: manacommunity
+            tableName: resource_booking
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: resource_booking
+            constraintName: fk_resource_booking_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: resource_booking
+            indexName: idx_resource_booking_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: resource_booking
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V343: health_appointment -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-health-appointment-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,health,foreign-key,v2.0"
+      context: "default"
+      comment: "Link health_appointment to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: health_appointment
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: health_appointment
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: health_appointment
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: health_appointment
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_health_appointment_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_health_appointment_payment_order
+            schemaName: manacommunity
+            tableName: health_appointment
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: health_appointment
+            constraintName: fk_health_appointment_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: health_appointment
+            indexName: idx_health_appointment_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: health_appointment
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V344a: food_orders -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-food-orders-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,food,foreign-key,v2.0"
+      context: "default"
+      comment: "Link food_orders to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: food_orders
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: food_orders
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: food_orders
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: food_orders
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_food_orders_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_food_order_payment_order
+            schemaName: manacommunity
+            tableName: food_orders
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: food_orders
+            constraintName: fk_food_orders_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: food_orders
+            indexName: idx_food_order_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: food_orders
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V344b: food_grocery_orders -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-food-grocery-orders-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,grocery,foreign-key,v2.0"
+      context: "default"
+      comment: "Link food_grocery_orders to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: food_grocery_orders
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: food_grocery_orders
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: food_grocery_orders
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: food_grocery_orders
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_food_grocery_orders_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_food_grocery_order_payment_order
+            schemaName: manacommunity
+            tableName: food_grocery_orders
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: food_grocery_orders
+            constraintName: fk_food_grocery_orders_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: food_grocery_orders
+            indexName: idx_food_grocery_order_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: food_grocery_orders
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V345: commerce_order -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-commerce-order-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,commerce,foreign-key,v2.0"
+      context: "default"
+      comment: "Link commerce_order to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: commerce_order
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: commerce_order
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: commerce_order
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: commerce_order
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_commerce_order_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_commerce_order_payment_order
+            schemaName: manacommunity
+            tableName: commerce_order
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: commerce_order
+            constraintName: fk_commerce_order_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: commerce_order
+            indexName: idx_commerce_order_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: commerce_order
+            columnName: payment_order_id
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  V346: community_trip_booking -> payment_order
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190021-alter-community-trip-booking-payment-order"
+      author: "mana-community-dev"
+      labels: "payments,trips,foreign-key,v2.0"
+      context: "default"
+      comment: "Link community_trip_booking to unified payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190021-payment-cross-domain-fks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+        - not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: community_trip_booking
+                columnName: payment_order_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columns:
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_trip_booking
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_community_trip_booking_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_trip_booking_payment_order
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_trip_booking
+            constraintName: fk_community_trip_booking_payment_order
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            indexName: idx_trip_booking_payment_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columnName: payment_order_id

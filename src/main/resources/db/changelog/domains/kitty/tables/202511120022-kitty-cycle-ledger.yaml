@@ -1,0 +1,419 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_cycle
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120022-create-kitty-cycle"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_cycle table for savings cycle management"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120022-kitty-cycle-ledger.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_cycle
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_cycle
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_cycle
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_cycle_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: cycle_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: contribution_amount
+                  type: NUMERIC(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: frequency
+                  type: VARCHAR(20)
+                  defaultValue: "MONTHLY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: member_count
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_date
+                  type: DATE
+              - column:
+                  name: financial_mode
+                  type: VARCHAR(30)
+                  defaultValue: "RECORD_ONLY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: legal_consent_ver
+                  type: VARCHAR(30)
+                  defaultValue: "2026_V1"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_cycle_creator
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_cycle_circle
+            schemaName: manacommunity
+            tableName: kitty_cycle
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_cycle
+                ADD CONSTRAINT chk_kitty_cycle_contrib_amt CHECK (contribution_amount > 0),
+                ADD CONSTRAINT chk_kitty_cycle_frequency CHECK (frequency IN ('WEEKLY', 'MONTHLY', 'BI_WEEKLY')),
+                ADD CONSTRAINT chk_kitty_cycle_member_count CHECK (member_count > 0),
+                ADD CONSTRAINT chk_kitty_cycle_status CHECK (status IN ('DRAFT', 'ACTIVE', 'COMPLETED', 'SUSPENDED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_cycle
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_contribution
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120022-create-kitty-contribution"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_contribution table for contribution ledger"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120022-kitty-cycle-ledger.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_contribution
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_contribution
+              - column:
+                  name: cycle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_contrib_cycle
+                    references: manacommunity.kitty_cycle(id)
+                    deleteCascade: true
+              - column:
+                  name: member_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_contrib_member
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: period_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expected_amount
+                  type: NUMERIC(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: recorded_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payment_status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: external_ref
+                  type: VARCHAR(150)
+              - column:
+                  name: receipt_url
+                  type: TEXT
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: verified_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_contrib_verifier
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: verified_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columnNames: cycle_id, member_user_id, period_number
+            constraintName: uk_kitty_contrib
+        - createIndex:
+            indexName: idx_kitty_contrib_cycle
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columns:
+              - column:
+                  name: cycle_id
+              - column:
+                  name: payment_status
+        - createIndex:
+            indexName: idx_kitty_contrib_member
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            columns:
+              - column:
+                  name: member_user_id
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_contribution
+                ADD CONSTRAINT chk_kitty_contrib_expected_amt CHECK (expected_amount >= 0),
+                ADD CONSTRAINT chk_kitty_contrib_recorded_amt CHECK (recorded_amount >= 0),
+                ADD CONSTRAINT chk_kitty_contrib_payment_status CHECK (payment_status IN ('PENDING', 'PAID', 'VERIFIED', 'DEFAULTED', 'EXEMPT'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_contribution
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_rotation
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120022-create-kitty-rotation"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_rotation table for payout rotation tracking"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120022-kitty-cycle-ledger.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_rotation
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_rotation
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_rotation
+              - column:
+                  name: cycle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_rot_cycle
+                    references: manacommunity.kitty_cycle(id)
+                    deleteCascade: true
+              - column:
+                  name: beneficiary_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_rot_beneficiary
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: period_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rotation_status
+                  type: VARCHAR(20)
+                  defaultValue: "PLANNED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: disbursed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: external_payout_ref
+                  type: VARCHAR(150)
+              - column:
+                  name: payout_receipt_url
+                  type: TEXT
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_rotation
+            columnNames: cycle_id, period_number
+            constraintName: uk_kitty_rot_period
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_rotation
+            columnNames: cycle_id, beneficiary_user_id
+            constraintName: uk_kitty_rot_user
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_rotation
+                ADD CONSTRAINT chk_kitty_rotation_status CHECK (rotation_status IN ('PLANNED', 'DISBURSED', 'SKIPPED', 'SWAPPED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_rotation
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_expense_share
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120022-create-kitty-expense-share"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_expense_share table for party expense splitting"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120022-kitty-cycle-ledger.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_expense_share
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_expense_share
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_expense_share
+              - column:
+                  name: expense_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_expense_share_event_expense
+                    references: manacommunity.event_expense(id)
+                    deleteCascade: true
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_expense_share_user
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: share_amount
+                  type: NUMERIC(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: settlement_status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: settled_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: settlement_ref
+                  type: VARCHAR(150)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: kitty_expense_share
+            columnNames: expense_id, user_id
+            constraintName: uk_kitty_expense_user
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_expense_share
+                ADD CONSTRAINT chk_kitty_expense_share_amt CHECK (share_amount >= 0),
+                ADD CONSTRAINT chk_kitty_expense_settle_status CHECK (settlement_status IN ('PENDING', 'SETTLED', 'WAIVED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_expense_share
+            cascadeConstraints: true

@@ -1,0 +1,184 @@
+databaseChangeLog:
+
+  # ── Changeset 1: Add vendor portal columns to sports_venue ────────────────
+  - changeSet:
+      id: "202511120005-add-vendor-columns-to-sports-venue"
+      author: "mana-community-dev"
+      labels: "sports,venue,vendor-portal,v2.0"
+      context: "default"
+      comment: "Add vendor portal extension columns to sports_venue"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120005-sports-venue-vendor-cols.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_venue
+                columnName: vendor_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columns:
+              - column:
+                  name: sports
+                  type: TEXT
+              - column:
+                  name: amenities
+                  type: TEXT
+              - column:
+                  name: images
+                  type: TEXT
+              - column:
+                  name: is_federated
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: partner_communities
+                  type: TEXT
+              - column:
+                  name: rating
+                  type: NUMERIC(3,2)
+                  defaultValueNumeric: 5.0
+              - column:
+                  name: review_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: vendor_id
+                  type: BIGINT
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: sports
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: amenities
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: images
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: is_federated
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: partner_communities
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: rating
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: review_count
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: is_active
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columnName: vendor_id
+
+  # ── Changeset 2: Add vendor portal columns to sports_court ────────────────
+  - changeSet:
+      id: "202511120005-add-vendor-columns-to-sports-court"
+      author: "mana-community-dev"
+      labels: "sports,venue,vendor-portal,v2.0"
+      context: "default"
+      comment: "Add vendor portal extension columns to sports_court"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120005-sports-venue-vendor-cols.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_court
+                columnName: sport_type
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columns:
+              - column:
+                  name: sport_type
+                  type: VARCHAR(50)
+              - column:
+                  name: surface_type
+                  type: VARCHAR(50)
+              - column:
+                  name: is_indoor
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: has_lighting
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: base_hourly_price
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 400.0
+              - column:
+                  name: resident_discount_percent
+                  type: NUMERIC(5,2)
+                  defaultValueNumeric: 10.0
+              - column:
+                  name: pricing_rules
+                  type: TEXT
+              - column:
+                  name: rules
+                  type: TEXT
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: sport_type
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: surface_type
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: is_indoor
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: has_lighting
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: base_hourly_price
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: resident_discount_percent
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: pricing_rules
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: rules
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_court
+            columnName: is_active

@@ -1,0 +1,223 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_financial_audit (append-only immutable audit chain)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120024-create-kitty-financial-audit"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_financial_audit immutable audit ledger"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120024-kitty-audit-disputes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_financial_audit
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_financial_audit
+              - column:
+                  name: cycle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_audit_cycle
+                    references: manacommunity.kitty_cycle(id)
+                    deleteCascade: true
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_audit_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: event_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actor_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_audit_actor
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: description
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: metadata_json
+                  type: TEXT
+              - column:
+                  name: prev_hash
+                  type: VARCHAR(64)
+              - column:
+                  name: curr_hash
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_audit_cycle
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            columns:
+              - column:
+                  name: cycle_id
+              - column:
+                  name: created_at
+        - createIndex:
+            indexName: idx_kitty_audit_circle
+            schemaName: manacommunity
+            tableName: kitty_financial_audit
+            columns:
+              - column:
+                  name: circle_id
+      rollback:
+        - sql:
+            comment: "Rollback intentionally empty — kitty_financial_audit is an immutable append-only audit ledger"
+            sql: "-- NOTICE: manacommunity.kitty_financial_audit is an immutable append-only audit table and will not be dropped on rollback"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: kitty_dispute
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120024-create-kitty-dispute"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create kitty_dispute table for handling circle disputes"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120024-kitty-audit-disputes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kitty_dispute
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: kitty_dispute
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kitty_dispute
+              - column:
+                  name: circle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_dispute_circle
+                    references: manacommunity.kitty_circle(id)
+                    deleteCascade: true
+              - column:
+                  name: cycle_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_dispute_cycle
+                    references: manacommunity.kitty_cycle(id)
+                    deleteCascade: true
+              - column:
+                  name: raised_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_kitty_dispute_raiser
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: dispute_type
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "OPEN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resolution_notes
+                  type: TEXT
+              - column:
+                  name: resolved_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_kitty_dispute_resolver
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: resolved_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_kitty_dispute_circle
+            schemaName: manacommunity
+            tableName: kitty_dispute
+            columns:
+              - column:
+                  name: circle_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_kitty_dispute_cycle
+            schemaName: manacommunity
+            tableName: kitty_dispute
+            columns:
+              - column:
+                  name: cycle_id
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.kitty_dispute
+                ADD CONSTRAINT chk_kitty_dispute_status CHECK (status IN ('OPEN', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'));
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: kitty_dispute
+            cascadeConstraints: true

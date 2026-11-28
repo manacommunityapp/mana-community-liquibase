@@ -1,0 +1,241 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Sports — Feed Visibility, Policies, Nomination & Scheduling Config
+  #  Source: Flyway V239, V241, V243, V244
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ── Changeset 1: sports_event feed visibility and captain nomination ─────
+  - changeSet:
+      id: "202511190060-add-feed-nomination-columns-to-sports-event"
+      author: "mana-community-dev"
+      labels: "sports,event,feed,v2.0"
+      context: "default,dev"
+      comment: "Add captain_nomination_open, show_in_feed, and feed policy columns to sports_event"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190060-sports-feed-visibility.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sports_event
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columns:
+              - column:
+                  name: captain_nomination_open
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: show_in_feed
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: feed_post_policy
+                  type: VARCHAR(30)
+              - column:
+                  name: feed_post_stages
+                  type: VARCHAR(255)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columnName: captain_nomination_open
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columnName: show_in_feed
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columnName: feed_post_policy
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columnName: feed_post_stages
+
+  # ── Changeset 2: sports_tournament feed visibility and feed policy ───────
+  - changeSet:
+      id: "202511190060-add-feed-columns-to-sports-tournament"
+      author: "mana-community-dev"
+      labels: "sports,tournament,feed,v2.0"
+      context: "default,dev"
+      comment: "Add show_in_feed and feed post policy columns to sports_tournament"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190060-sports-feed-visibility.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sports_tournament
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columns:
+              - column:
+                  name: show_in_feed
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: feed_post_policy
+                  type: VARCHAR(30)
+                  defaultValue: "FINALS_ONLY"
+              - column:
+                  name: feed_post_stages
+                  type: VARCHAR(255)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columnName: show_in_feed
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columnName: feed_post_policy
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columnName: feed_post_stages
+
+  # ── Changeset 3: sports_tournament_match feed visibility and result post ──
+  - changeSet:
+      id: "202511190060-add-feed-columns-to-sports-tournament-match"
+      author: "mana-community-dev"
+      labels: "sports,match,feed,v2.0"
+      context: "default,dev"
+      comment: "Add show_in_feed, feed_result_post_id, and post_to_feed columns to sports_tournament_match"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190060-sports-feed-visibility.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: show_in_feed
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: feed_result_post_id
+                  type: BIGINT
+              - column:
+                  name: post_to_feed
+                  type: BOOLEAN
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: show_in_feed
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: feed_result_post_id
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: post_to_feed
+
+  # ── Changeset 4: sports_tournament_config scheduling fields ──────────────
+  - changeSet:
+      id: "202511190060-add-schedule-config-columns-to-tournament-config"
+      author: "mana-community-dev"
+      labels: "sports,tournament-config,scheduler,v2.0"
+      context: "default,dev"
+      comment: "Add advanced tournament scheduling config columns to sports_tournament_config"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190060-sports-feed-visibility.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columns:
+              - column:
+                  name: seeding_order
+                  type: VARCHAR(30)
+                  defaultValue: "RANDOM"
+              - column:
+                  name: byes_first_round_only
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: show_byes_in_bracket
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: limit_matches_per_day
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: max_matches_per_day
+                  type: INTEGER
+                  defaultValueNumeric: 2
+              - column:
+                  name: use_playoff_days
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: playoff_days
+                  type: VARCHAR(50)
+              - column:
+                  name: venue_assign_type
+                  type: VARCHAR(30)
+                  defaultValue: "Random"
+              - column:
+                  name: playoff_round_timings_json
+                  type: TEXT
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: seeding_order
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: byes_first_round_only
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: show_byes_in_bracket
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: limit_matches_per_day
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: max_matches_per_day
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: use_playoff_days
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: playoff_days
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: venue_assign_type
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columnName: playoff_round_timings_json

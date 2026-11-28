@@ -1,0 +1,72 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611270030-adtech-indexes"
+      author: "mana-community-dev"
+      labels: "adtech,index,v1.0"
+      context: "default"
+      comment: "Create indexes for adtech campaigns, impressions, and voucher tables"
+      logicalFilePath: "db/changelog/domains/adtech/indexes/202611270030-adtech-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_ad_campaigns_status_dates
+      changes:
+        - createIndex:
+            indexName: idx_ad_campaigns_status_dates
+            schemaName: adtech
+            tableName: ad_campaigns
+            columns:
+              - column: { name: status }
+              - column: { name: start_at }
+              - column: { name: end_at }
+        - createIndex:
+            indexName: idx_ad_impressions_campaign_fired
+            schemaName: adtech
+            tableName: ad_impressions
+            columns:
+              - column: { name: campaign_id }
+              - column: { name: fired_at }
+        - createIndex:
+            indexName: idx_ad_impressions_user_campaign
+            schemaName: adtech
+            tableName: ad_impressions
+            columns:
+              - column: { name: user_id }
+              - column: { name: campaign_id }
+        - createIndex:
+            indexName: idx_sample_vouchers_society
+            schemaName: adtech
+            tableName: sample_vouchers
+            columns:
+              - column: { name: society_id }
+              - column: { name: valid_until }
+        - createIndex:
+            indexName: idx_voucher_claims_uid
+            schemaName: adtech
+            tableName: voucher_claims
+            columns:
+              - column: { name: uid }
+              - column: { name: status }
+      rollback:
+        - dropIndex:
+            indexName: idx_voucher_claims_uid
+            schemaName: adtech
+            tableName: voucher_claims
+        - dropIndex:
+            indexName: idx_sample_vouchers_society
+            schemaName: adtech
+            tableName: sample_vouchers
+        - dropIndex:
+            indexName: idx_ad_impressions_user_campaign
+            schemaName: adtech
+            tableName: ad_impressions
+        - dropIndex:
+            indexName: idx_ad_impressions_campaign_fired
+            schemaName: adtech
+            tableName: ad_impressions
+        - dropIndex:
+            indexName: idx_ad_campaigns_status_dates
+            schemaName: adtech
+            tableName: ad_campaigns

@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280201-localization-schema"
+      author: "mana-community-dev"
+      labels: "localization,schema,v1.0"
+      context: "default"
+      comment: "Create localization schema for OTA i18n bundles, TTS cache, and voice gate entries"
+      logicalFilePath: "db/changelog/domains/localization/schema/202611280201-localization-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'localization'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS localization;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS localization CASCADE;

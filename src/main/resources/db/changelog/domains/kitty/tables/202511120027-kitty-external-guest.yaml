@@ -1,0 +1,61 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Index: idx_kitty_game_room_code (partial unique index on room_code)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120027-kitty-game-room-code-index"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create unique partial index on kitty_game_room room_code"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120027-kitty-external-guest.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_kitty_game_room_code
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_kitty_game_room_code
+                  ON manacommunity.kitty_game_room(room_code)
+                  WHERE room_code IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: DROP INDEX IF EXISTS manacommunity.idx_kitty_game_room_code;
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Indexes: idx_kitty_member_external & idx_kitty_member_sponsor
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120027-kitty-member-external-indexes"
+      author: "mana-community-dev"
+      labels: "kitty-party,social-circles,v2.0"
+      context: "default,dev"
+      comment: "Create indexes on kitty_circle_member for external members and sponsors"
+      logicalFilePath: "db/changelog/domains/kitty/tables/202511120027-kitty-external-guest.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_kitty_member_external
+      changes:
+        - sql:
+            splitStatements: true
+            sql: |
+              CREATE INDEX IF NOT EXISTS idx_kitty_member_external ON manacommunity.kitty_circle_member(circle_id, is_external);
+              CREATE INDEX IF NOT EXISTS idx_kitty_member_sponsor ON manacommunity.kitty_circle_member(sponsor_user_id);
+      rollback:
+        - sql:
+            splitStatements: true
+            sql: |
+              DROP INDEX IF EXISTS manacommunity.idx_kitty_member_external;
+              DROP INDEX IF EXISTS manacommunity.idx_kitty_member_sponsor;

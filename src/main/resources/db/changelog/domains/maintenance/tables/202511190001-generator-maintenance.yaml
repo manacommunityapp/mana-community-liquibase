@@ -1,0 +1,564 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: generator_assets
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190001-create-generator-assets"
+      author: "mana-community-dev"
+      labels: "maintenance,generator,v2.0"
+      context: "default,dev"
+      comment: "Create generator_assets table for DG physical and operational assets"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: generator_assets
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: generator_assets
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_generator_assets
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_gen_assets_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: make_model
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: serial_number
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uk_gen_serial
+              - column:
+                  name: capacity_kva
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: location
+                  type: VARCHAR(150)
+              - column:
+                  name: fuel_tank_capacity_liters
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 500
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_fuel_liters
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_run_hours
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_service_hours
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: service_interval_hours
+                  type: INTEGER
+                  defaultValueNumeric: 250
+                  constraints:
+                    nullable: false
+              - column:
+                  name: battery_voltage
+                  type: NUMERIC(5,2)
+                  defaultValueNumeric: 12.6
+              - column:
+                  name: coolant_temp_celsius
+                  type: INTEGER
+                  defaultValueNumeric: 65
+              - column:
+                  name: oil_pressure_bar
+                  type: NUMERIC(4,2)
+                  defaultValueNumeric: 4.0
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "STANDBY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amc_vendor
+                  type: VARCHAR(150)
+              - column:
+                  name: amc_expiry_date
+                  type: DATE
+              - column:
+                  name: meter_serial_number
+                  type: VARCHAR(100)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_gen_assets_community
+            schemaName: manacommunity
+            tableName: generator_assets
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_gen_assets_status
+            schemaName: manacommunity
+            tableName: generator_assets
+            columns:
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: generator_assets
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: generator_run_logs
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190001-create-generator-run-logs"
+      author: "mana-community-dev"
+      labels: "maintenance,generator,v2.0"
+      context: "default,dev"
+      comment: "Create generator_run_logs table for digital run sheets and outage logs"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: generator_run_logs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: generator_run_logs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_generator_run_logs
+              - column:
+                  name: generator_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_gen_runs_generator
+                    references: manacommunity.generator_assets(id)
+                    deleteCascade: true
+              - column:
+                  name: start_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: duration_hours
+                  type: NUMERIC(8,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_fuel_liters
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_fuel_liters
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: diesel_consumed_liters
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: units_generated_kwh
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fuel_efficiency_kwh_per_l
+                  type: NUMERIC(6,2)
+              - column:
+                  name: reason
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: operator_name
+                  type: VARCHAR(120)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_gen_runs_generator
+            schemaName: manacommunity
+            tableName: generator_run_logs
+            columns:
+              - column:
+                  name: generator_id
+        - createIndex:
+            indexName: idx_gen_runs_time
+            schemaName: manacommunity
+            tableName: generator_run_logs
+            columns:
+              - column:
+                  name: start_time
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: generator_run_logs
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: generator_service_records
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190001-create-generator-service-records"
+      author: "mana-community-dev"
+      labels: "maintenance,generator,v2.0"
+      context: "default,dev"
+      comment: "Create generator_service_records table for preventive and 250h B-check records"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: generator_service_records
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: generator_service_records
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_generator_service_records
+              - column:
+                  name: generator_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_gen_service_generator
+                    references: manacommunity.generator_assets(id)
+                    deleteCascade: true
+              - column:
+                  name: service_type
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: service_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: run_hours_at_service
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: vendor_name
+                  type: VARCHAR(150)
+              - column:
+                  name: technician_name
+                  type: VARCHAR(120)
+              - column:
+                  name: cost
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: parts_replaced
+                  type: TEXT
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "COMPLETED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ticket_id
+                  type: VARCHAR(50)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_gen_service_generator
+            schemaName: manacommunity
+            tableName: generator_service_records
+            columns:
+              - column:
+                  name: generator_id
+        - createIndex:
+            indexName: idx_gen_service_date
+            schemaName: manacommunity
+            tableName: generator_service_records
+            columns:
+              - column:
+                  name: service_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: generator_service_records
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: generator_fuel_refills
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190001-create-generator-fuel-refills"
+      author: "mana-community-dev"
+      labels: "maintenance,generator,v2.0"
+      context: "default,dev"
+      comment: "Create generator_fuel_refills table for fuel stock and inward inventory"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: generator_fuel_refills
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: generator_fuel_refills
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_generator_fuel_refills
+              - column:
+                  name: generator_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_gen_refills_generator
+                    references: manacommunity.generator_assets(id)
+                    deleteCascade: true
+              - column:
+                  name: refill_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity_liters
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: price_per_liter
+                  type: NUMERIC(8,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_cost
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: supplier_name
+                  type: VARCHAR(150)
+              - column:
+                  name: bill_number
+                  type: VARCHAR(80)
+              - column:
+                  name: entered_by
+                  type: VARCHAR(120)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_gen_refills_generator
+            schemaName: manacommunity
+            tableName: generator_fuel_refills
+            columns:
+              - column:
+                  name: generator_id
+        - createIndex:
+            indexName: idx_gen_refills_date
+            schemaName: manacommunity
+            tableName: generator_fuel_refills
+            columns:
+              - column:
+                  name: refill_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: generator_fuel_refills
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: generator_amc_contracts
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190001-create-generator-amc-contracts"
+      author: "mana-community-dev"
+      labels: "maintenance,generator,v2.0"
+      context: "default,dev"
+      comment: "Create generator_amc_contracts table for vendor AMC agreements and service contracts"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: generator_amc_contracts
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: generator_amc_contracts
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_generator_amc_contracts
+              - column:
+                  name: generator_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_gen_amc_generator
+                    references: manacommunity.generator_assets(id)
+                    deleteCascade: true
+              - column:
+                  name: vendor_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: contract_number
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: annual_cost
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: visits_included
+                  type: INTEGER
+                  defaultValueNumeric: 4
+                  constraints:
+                    nullable: false
+              - column:
+                  name: visits_completed
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: emergency_helpline
+                  type: VARCHAR(100)
+              - column:
+                  name: sla_hours
+                  type: INTEGER
+                  defaultValueNumeric: 4
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_gen_amc_generator
+            schemaName: manacommunity
+            tableName: generator_amc_contracts
+            columns:
+              - column:
+                  name: generator_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: generator_amc_contracts
+            cascadeConstraints: true

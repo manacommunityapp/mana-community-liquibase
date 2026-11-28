@@ -1,0 +1,725 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_storage_tanks
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-storage-tanks"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_storage_tanks table for sumps and OHTs telemetry"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_storage_tanks
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_storage_tanks
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_storage_tanks
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_water_tanks_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: name
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tank_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: location
+                  type: VARCHAR(150)
+              - column:
+                  name: capacity_liters
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 100000
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_level_liters
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 50000
+                  constraints:
+                    nullable: false
+              - column:
+                  name: low_level_threshold_liters
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 25000
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sensor_status
+                  type: VARCHAR(30)
+                  defaultValue: "ONLINE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_telemetry_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_water_tanks_community
+            schemaName: manacommunity
+            tableName: water_storage_tanks
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_water_tanks_type
+            schemaName: manacommunity
+            tableName: water_storage_tanks
+            columns:
+              - column:
+                  name: tank_type
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_storage_tanks
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_tanker_deliveries
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-tanker-deliveries"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_tanker_deliveries table for water tanker procurement and inwarding"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_tanker_deliveries
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_tanker_deliveries
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_tanker_deliveries
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_water_tankers_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: delivery_date
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: vendor_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: vehicle_number
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: capacity_liters
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 12000
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cost
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 1200
+                  constraints:
+                    nullable: false
+              - column:
+                  name: invoice_number
+                  type: VARCHAR(100)
+              - column:
+                  name: driver_phone
+                  type: VARCHAR(50)
+              - column:
+                  name: target_tank_id
+                  type: BIGINT
+              - column:
+                  name: approved_by
+                  type: VARCHAR(120)
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "RECEIVED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: water_tanker_deliveries
+            baseColumnNames: target_tank_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: water_storage_tanks
+            referencedColumnNames: id
+            constraintName: fk_water_tankers_target_tank
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_water_tankers_community
+            schemaName: manacommunity
+            tableName: water_tanker_deliveries
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_water_tankers_date
+            schemaName: manacommunity
+            tableName: water_tanker_deliveries
+            columns:
+              - column:
+                  name: delivery_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_tanker_deliveries
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_pumps
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-pumps"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_pumps table for pump house and HYPN motors"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_pumps
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_pumps
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_pumps
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_water_pumps_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: name
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: pump_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: location
+                  type: VARCHAR(150)
+              - column:
+                  name: rated_kw
+                  type: NUMERIC(6,2)
+                  defaultValueNumeric: 7.5
+                  constraints:
+                    nullable: false
+              - column:
+                  name: duty_cycle_hours
+                  type: INTEGER
+                  defaultValueNumeric: 4
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_run_hours
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "STANDBY"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_duty_pump
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: motor_health_rating
+                  type: VARCHAR(30)
+                  defaultValue: "GOOD"
+              - column:
+                  name: last_service_date
+                  type: DATE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_water_pumps_community
+            schemaName: manacommunity
+            tableName: water_pumps
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_water_pumps_status
+            schemaName: manacommunity
+            tableName: water_pumps
+            columns:
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_pumps
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_pump_run_logs
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-pump-run-logs"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_pump_run_logs table for pump house operational logs"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_pump_run_logs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_pump_run_logs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_pump_run_logs
+              - column:
+                  name: pump_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_water_pump_logs_pump
+                    references: manacommunity.water_pumps(id)
+                    deleteCascade: true
+              - column:
+                  name: start_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: duration_hours
+                  type: NUMERIC(8,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: flow_rate_lpm
+                  type: NUMERIC(8,2)
+              - column:
+                  name: energy_kwh
+                  type: NUMERIC(8,2)
+              - column:
+                  name: operator_name
+                  type: VARCHAR(120)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_water_pump_logs_pump
+            schemaName: manacommunity
+            tableName: water_pump_run_logs
+            columns:
+              - column:
+                  name: pump_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_pump_run_logs
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_treatment_logs
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-treatment-logs"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_treatment_logs table for WTP and STP operations"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_treatment_logs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_treatment_logs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_treatment_logs
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_treatment_logs_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: plant_type
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: operation_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: log_date
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity_used_kg
+                  type: NUMERIC(8,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: operator_name
+                  type: VARCHAR(120)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_treatment_logs_community
+            schemaName: manacommunity
+            tableName: water_treatment_logs
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_treatment_logs_date
+            schemaName: manacommunity
+            tableName: water_treatment_logs
+            columns:
+              - column:
+                  name: log_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_treatment_logs
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: water_quality_tests
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-water-quality-tests"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create water_quality_tests table for water quality testing and hygiene compliance"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: water_quality_tests
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: water_quality_tests
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_water_quality_tests
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_quality_tests_community
+                    references: manacommunity.community(id)
+                    deleteCascade: true
+              - column:
+                  name: test_date
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source_location
+                  type: VARCHAR(80)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: ph
+                  type: NUMERIC(4,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tds_ppm
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: hardness_ppm
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: residual_chlorine_ppm
+                  type: NUMERIC(4,2)
+              - column:
+                  name: turbidity_ntu
+                  type: NUMERIC(4,2)
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "SAFE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tested_by
+                  type: VARCHAR(120)
+              - column:
+                  name: lab_report_url
+                  type: VARCHAR(255)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_quality_tests_community
+            schemaName: manacommunity
+            tableName: water_quality_tests
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_quality_tests_date
+            schemaName: manacommunity
+            tableName: water_quality_tests
+            columns:
+              - column:
+                  name: test_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: water_quality_tests
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: tank_cleaning_schedules
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190002-create-tank-cleaning-schedules"
+      author: "mana-community-dev"
+      labels: "maintenance,water,v2.0"
+      context: "default,dev"
+      comment: "Create tank_cleaning_schedules table for mechanized sump and tank cleaning schedules"
+      logicalFilePath: "db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: tank_cleaning_schedules
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: tank_cleaning_schedules
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_tank_cleaning_schedules
+              - column:
+                  name: tank_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_cleaning_schedules_tank
+                    references: manacommunity.water_storage_tanks(id)
+                    deleteCascade: true
+              - column:
+                  name: last_cleaned_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: next_due_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: cleaning_type
+                  type: VARCHAR(60)
+                  defaultValue: "MECHANIZED_DEWATERING_UV"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: vendor_name
+                  type: VARCHAR(150)
+              - column:
+                  name: cost
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "SCHEDULED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: certificate_url
+                  type: VARCHAR(255)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_cleaning_schedules_tank
+            schemaName: manacommunity
+            tableName: tank_cleaning_schedules
+            columns:
+              - column:
+                  name: tank_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: tank_cleaning_schedules
+            cascadeConstraints: true

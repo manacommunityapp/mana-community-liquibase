@@ -1,0 +1,145 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280010-tax-rule-engine"
+      author: "mana-community-dev"
+      labels: "accounting,tax,tables,v1.0"
+      context: "default"
+      comment: "Create versioned GST/TDS rule engine tables"
+      logicalFilePath: "db/changelog/domains/accounting/tables/202611280010-tax-rule-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: accounting
+                tableName: tax_rule_versions
+      changes:
+        - createTable:
+            schemaName: accounting
+            tableName: tax_rule_versions
+            columns:
+              - column: { name: rule_version_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_tax_rule_versions } }
+              - column: { name: rule_family, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: fy_code, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: version_no, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: effective_from, type: DATE, constraints: { nullable: false } }
+              - column: { name: effective_to, type: DATE }
+              - column: { name: published_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: gazette_ref, type: VARCHAR(200) }
+              - column: { name: rule_spec, type: JSONB, constraints: { nullable: false } }
+              - column: { name: spec_sha256, type: CHAR(64), constraints: { nullable: false } }
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: tax_rule_versions
+            columnNames: rule_family, fy_code, version_no
+            constraintName: uq_tax_rule_family_fy_ver
+
+        - createTable:
+            schemaName: accounting
+            tableName: society_tax_profiles
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, primaryKeyName: pk_society_tax_profiles } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: fy_code, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: gstin, type: VARCHAR(15) }
+              - column: { name: gst_registered, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: aggregate_turnover_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: books_locked_until, type: DATE }
+              - column: { name: effective_from, type: DATE, constraints: { nullable: false } }
+              - column: { name: effective_to, type: DATE }
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: society_tax_profiles
+            columnNames: society_id, fy_code, effective_from
+            constraintName: uq_society_tax_profile_eff
+
+        - createTable:
+            schemaName: accounting
+            tableName: vendor_pan_registry
+            columns:
+              - column: { name: pan, type: CHAR(10), constraints: { primaryKey: true, primaryKeyName: pk_vendor_pan_registry } }
+              - column: { name: entity_type_char, type: CHAR(1), constraints: { nullable: false } }
+              - column: { name: pan_status, type: VARCHAR(30), defaultValue: "VALID", constraints: { nullable: false } }
+              - column: { name: sec_206ab_specified, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: lower_deduction_rate, type: NUMERIC(5,2) }
+              - column: { name: lower_deduction_cap, type: BIGINT }
+              - column: { name: verified_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: accounting
+            tableName: vendor_fy_tds_ledger
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, primaryKeyName: pk_vendor_fy_tds_ledger } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: fy_code, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: vendor_pan, type: CHAR(10), constraints: { nullable: false } }
+              - column: { name: tds_section, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: cumulative_gross_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: cumulative_tds_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            schemaName: accounting
+            tableName: vendor_fy_tds_ledger
+            columnNames: society_id, fy_code, vendor_pan, tds_section
+            constraintName: uq_vendor_fy_tds
+
+        - createTable:
+            schemaName: accounting
+            tableName: tax_calculation_snapshots
+            columns:
+              - column: { name: snapshot_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_tax_calc_snapshots } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: voucher_number, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: rule_version_id, type: UUID, constraints: { nullable: false, references: accounting.tax_rule_versions(rule_version_id), foreignKeyName: fk_tax_snap_rule } }
+              - column: { name: rule_family, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: fy_code, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: supply_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: base_amount_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: computed_tax_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: cgst_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: sgst_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: tds_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: applied_rate_bps, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: inputs_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: snapshot_sha256, type: CHAR(64), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: accounting
+            tableName: tax_recalculation_batches
+            columns:
+              - column: { name: batch_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_tax_recalc_batches } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: fy_code, type: VARCHAR(10), constraints: { nullable: false } }
+              - column: { name: rule_family, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: target_rule_version_id, type: UUID, constraints: { nullable: false, references: accounting.tax_rule_versions(rule_version_id), foreignKeyName: fk_tax_recalc_rule } }
+              - column: { name: from_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: to_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: evaluated_count, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: adjusted_count, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: net_delta_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: accounting
+            tableName: tax_adjustment_notes
+            columns:
+              - column: { name: note_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_tax_adjustment_notes } }
+              - column: { name: batch_id, type: UUID, constraints: { nullable: false, references: accounting.tax_recalculation_batches(batch_id), foreignKeyName: fk_tax_note_batch } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: original_voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: note_type, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: note_number, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: delta_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: rule_version_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+      rollback:
+        - dropTable: { schemaName: accounting, tableName: tax_adjustment_notes }
+        - dropTable: { schemaName: accounting, tableName: tax_recalculation_batches }
+        - dropTable: { schemaName: accounting, tableName: tax_calculation_snapshots }
+        - dropTable: { schemaName: accounting, tableName: vendor_fy_tds_ledger }
+        - dropTable: { schemaName: accounting, tableName: vendor_pan_registry }
+        - dropTable: { schemaName: accounting, tableName: society_tax_profiles }
+        - dropTable: { schemaName: accounting, tableName: tax_rule_versions }

@@ -1,0 +1,263 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611270013-sample-vouchers"
+      author: "mana-community-dev"
+      labels: "adtech,vouchers,tables,v1.0"
+      context: "default"
+      comment: "Create sample_vouchers, voucher_claims, voucher_redemptions, and kiosk_devices tables"
+      logicalFilePath: "db/changelog/domains/adtech/tables/202611270013-sample-vouchers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: adtech
+                tableName: sample_vouchers
+      changes:
+        - createTable:
+            schemaName: adtech
+            tableName: sample_vouchers
+            columns:
+              - column:
+                  name: id
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sample_vouchers
+              - column:
+                  name: tenant_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: campaign_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: campaign_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: brand_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: brand_logo_url
+                  type: VARCHAR(1000)
+              - column:
+                  name: product_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: product_image_url
+                  type: VARCHAR(1000)
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: society_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: kiosk_location
+                  type: VARCHAR(255)
+              - column:
+                  name: kiosk_open_from
+                  type: VARCHAR(50)
+              - column:
+                  name: kiosk_open_until
+                  type: VARCHAR(50)
+              - column:
+                  name: valid_from
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: valid_until
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_claims
+                  type: INTEGER
+              - column:
+                  name: hmac_key_encrypted
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: deleted
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+
+        - createTable:
+            schemaName: adtech
+            tableName: voucher_claims
+            columns:
+              - column:
+                  name: vid
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_voucher_claims
+              - column:
+                  name: voucher_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+                    references: adtech.sample_vouchers(id)
+                    foreignKeyName: fk_voucher_claims_voucher
+              - column:
+                  name: cid
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: uid
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sid
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: nonce
+                  type: VARCHAR(32)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: hmac_suffix
+                  type: VARCHAR(128)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: totp_secret_encrypted
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "CLAIMED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: issued_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: redeemed_at
+                  type: TIMESTAMP WITH TIME ZONE
+
+        - addUniqueConstraint:
+            schemaName: adtech
+            tableName: voucher_claims
+            columnNames: cid, uid
+            constraintName: uq_voucher_claims_campaign_user
+
+        - createTable:
+            schemaName: adtech
+            tableName: voucher_redemptions
+            columns:
+              - column:
+                  name: vid
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_voucher_redemptions
+              - column:
+                  name: uid
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: kiosk_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: redeemed_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: synced_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_conflicted
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+
+        - createTable:
+            schemaName: adtech
+            tableName: kiosk_devices
+            columns:
+              - column:
+                  name: kiosk_id
+                  type: VARCHAR(100)
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_kiosk_devices
+              - column:
+                  name: society_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: label
+                  type: VARCHAR(255)
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_sync_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: adtech
+            tableName: kiosk_devices
+        - dropTable:
+            schemaName: adtech
+            tableName: voucher_redemptions
+        - dropTable:
+            schemaName: adtech
+            tableName: voucher_claims
+        - dropTable:
+            schemaName: adtech
+            tableName: sample_vouchers

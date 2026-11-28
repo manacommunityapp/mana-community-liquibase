@@ -1,0 +1,11 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Interiors (Marketplace, RFPs, BOQs, Workflows, Escrow & Credentials)
+  #  Schema: manacommunity (coexists with Flyway migrations)
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml
+      relativeToChangelogFile: false

@@ -1,0 +1,11 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Maintenance (Generators, Water Sumps & Tanks, Pumps, AMC, WTP/STP)
+  #  Schema: manacommunity (coexists with Flyway migrations)
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/maintenance/tables/202511190001-generator-maintenance.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/maintenance/tables/202511190002-water-maintenance.yaml
+      relativeToChangelogFile: false

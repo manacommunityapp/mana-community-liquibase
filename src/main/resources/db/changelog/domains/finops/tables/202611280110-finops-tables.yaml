@@ -1,0 +1,90 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280110-finops-tables"
+      author: "mana-community-dev"
+      labels: "finops,tables,v1.0"
+      context: "default"
+      comment: "Create finops telecom delivery router and S3 compression telemetry tables"
+      logicalFilePath: "db/changelog/domains/finops/tables/202611280110-finops-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: finops
+                tableName: resident_channel_profiles
+      changes:
+        - createTable:
+            schemaName: finops
+            tableName: resident_channel_profiles
+            columns:
+              - column: { name: resident_id, type: VARCHAR(100), constraints: { primaryKey: true, primaryKeyName: pk_resident_channel_profiles } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: ws_last_seen_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: fcm_p50_ms, type: INTEGER, defaultValueNumeric: 1800, constraints: { nullable: false } }
+              - column: { name: fcm_p90_ms, type: INTEGER, defaultValueNumeric: 3200, constraints: { nullable: false } }
+              - column: { name: fcm_ack_rate_7d, type: DOUBLE PRECISION, defaultValueNumeric: 0.85, constraints: { nullable: false } }
+              - column: { name: wa_p50_ms, type: INTEGER, defaultValueNumeric: 4200, constraints: { nullable: false } }
+              - column: { name: wa_ack_rate_7d, type: DOUBLE PRECISION, defaultValueNumeric: 0.80, constraints: { nullable: false } }
+              - column: { name: wa_opt_in, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: ivr_ack_rate_7d, type: DOUBLE PRECISION, defaultValueNumeric: 0.92, constraints: { nullable: false } }
+              - column: { name: oem_aggressive_doze, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: preferred_channel, type: VARCHAR(30), defaultValue: "FCM_PUSH", constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: finops
+            tableName: delivery_routing_events
+            columns:
+              - column: { name: alert_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_delivery_routing_events } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: resident_id, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: visitor_type, type: VARCHAR(50), constraints: { nullable: false } }
+              - column: { name: sla_ms, type: INTEGER, defaultValueNumeric: 15000, constraints: { nullable: false } }
+              - column: { name: selected_initial_channel, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: current_channel, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: escalation_path_json, type: JSONB, constraints: { nullable: false } }
+              - column: { name: winning_channel, type: VARCHAR(30) }
+              - column: { name: resolved_latency_ms, type: INTEGER }
+              - column: { name: sla_met, type: BOOLEAN }
+              - column: { name: total_cost_paise, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: baseline_ivr_cost_paise, type: INTEGER, defaultValueNumeric: 40, constraints: { nullable: false } }
+              - column: { name: savings_paise, type: INTEGER, defaultValueNumeric: 40, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "PENDING", constraints: { nullable: false } }
+              - column: { name: routing_reason, type: VARCHAR(400) }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: resolved_at, type: TIMESTAMP WITH TIME ZONE }
+
+        - createTable:
+            schemaName: finops
+            tableName: storage_tier_policies
+            columns:
+              - column: { name: asset_class, type: VARCHAR(50), constraints: { primaryKey: true, primaryKeyName: pk_storage_tier_policies } }
+              - column: { name: target_format, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: hot_tier, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: hot_days, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: warm_tier, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: warm_days, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: archive_tier, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: retention_days, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: min_billable_kb, type: INTEGER, defaultValueNumeric: 128, constraints: { nullable: false } }
+              - column: { name: notes, type: TEXT }
+
+        - createTable:
+            schemaName: finops
+            tableName: media_compression_audit
+            columns:
+              - column: { name: audit_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_media_compression_audit } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: asset_class, type: VARCHAR(50), constraints: { nullable: false } }
+              - column: { name: original_bytes, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: compressed_bytes, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: format, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: storage_tier, type: VARCHAR(40), defaultValue: "S3_STANDARD", constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+      rollback:
+        - dropTable: { schemaName: finops, tableName: media_compression_audit }
+        - dropTable: { schemaName: finops, tableName: storage_tier_policies }
+        - dropTable: { schemaName: finops, tableName: delivery_routing_events }
+        - dropTable: { schemaName: finops, tableName: resident_channel_profiles }

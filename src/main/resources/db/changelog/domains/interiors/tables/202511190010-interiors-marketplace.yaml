@@ -1,0 +1,404 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: service_provider (add portfolio)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-alter-service-provider-portfolio"
+      author: "mana-community-dev"
+      labels: "interiors,marketplace,v2.0"
+      context: "default,dev"
+      comment: "Add portfolio jsonb column to service_provider"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: service_provider
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: service_provider
+                columnName: portfolio
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: service_provider
+            columns:
+              - column:
+                  name: portfolio
+                  type: JSONB
+                  defaultValueComputed: "'[]'::jsonb"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: service_provider
+            columnName: portfolio
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: sp_service_quote (add cost fields)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-alter-sp-service-quote-costs"
+      author: "mana-community-dev"
+      labels: "interiors,marketplace,v2.0"
+      context: "default,dev"
+      comment: "Add duration and cost breakdown fields to sp_service_quote"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sp_service_quote
+                columnName: estimated_duration_days
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columns:
+              - column:
+                  name: estimated_duration_days
+                  type: INTEGER
+              - column:
+                  name: material_allowance
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: labor_amount
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tax_amount
+                  type: NUMERIC(12,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: estimated_duration_days
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: material_allowance
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: labor_amount
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: tax_amount
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: sp_service_quote_line_item
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-create-sp-service-quote-line-item"
+      author: "mana-community-dev"
+      labels: "interiors,marketplace,v2.0"
+      context: "default,dev"
+      comment: "Create sp_service_quote_line_item table for interior bill of quantities"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_quote_line_item
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sp_service_quote_line_item
+              - column:
+                  name: service_quote_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sp_quote_line_quote
+                    references: manacommunity.sp_service_quote(id)
+                    deleteCascade: true
+              - column:
+                  name: category
+                  type: VARCHAR(40)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: VARCHAR(240)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quantity
+                  type: NUMERIC(12,3)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit
+                  type: VARCHAR(24)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: unit_price
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: margin_percent
+                  type: NUMERIC(6,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tax_percent
+                  type: NUMERIC(6,2)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: line_total
+                  type: NUMERIC(12,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: position
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_interior_quote_line_quote
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columns:
+              - column:
+                  name: service_quote_id
+              - column:
+                  name: position
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_project_invitation
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-create-interior-project-invitation"
+      author: "mana-community-dev"
+      labels: "interiors,marketplace,v2.0"
+      context: "default,dev"
+      comment: "Create interior_project_invitation table for provider RFP invitations"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_project_invitation
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_project_invitation
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_project_invitation
+              - column:
+                  name: service_request_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_invitation_request
+                    references: manacommunity.service_request(id)
+                    deleteCascade: true
+              - column:
+                  name: provider_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_invitation_provider
+                    references: manacommunity.service_provider(id)
+                    deleteCascade: true
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "INVITED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: interior_project_invitation
+            columnNames: service_request_id, provider_id
+            constraintName: uq_interior_invitation_project_provider
+        - createIndex:
+            indexName: idx_interior_invitation_provider_status
+            schemaName: manacommunity
+            tableName: interior_project_invitation
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_interior_invitation_request
+            schemaName: manacommunity
+            tableName: interior_project_invitation
+            columns:
+              - column:
+                  name: service_request_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_project_invitation
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Seed Data: Interior Works & Renovation service categories
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-seed-interior-service-categories"
+      author: "mana-community-dev"
+      labels: "interiors,seed,v2.0"
+      context: "default,dev"
+      comment: "Insert interior works and renovation service categories"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: service_category
+      changes:
+        - sql:
+            comment: "Insert interior works and renovation service categories"
+            splitStatements: true
+            sql: |
+              INSERT INTO manacommunity.service_category (domain_id, name, slug, icon, description, display_order, active, created_at, updated_at)
+              SELECT d.id, 'Interior Works', 'interior-works', '🏗', 'Interior design, furnishing, and home makeover projects', 16, true, now(), now()
+              FROM manacommunity.service_domain d
+              WHERE d.slug = 'home-services'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.service_category c WHERE c.domain_id = d.id AND c.slug = 'interior-works');
+
+              INSERT INTO manacommunity.service_category (domain_id, name, slug, icon, description, display_order, active, created_at, updated_at)
+              SELECT d.id, 'Renovation', 'renovation', '🏘', 'Residential renovation and remodelling projects', 17, true, now(), now()
+              FROM manacommunity.service_domain d
+              WHERE d.slug = 'home-services'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.service_category c WHERE c.domain_id = d.id AND c.slug = 'renovation');
+      rollback:
+        - delete:
+            schemaName: manacommunity
+            tableName: service_category
+            where: "slug IN ('interior-works', 'renovation')"
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_saved_designer
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190010-create-interior-saved-designer"
+      author: "mana-community-dev"
+      labels: "interiors,marketplace,v2.0"
+      context: "default,dev"
+      comment: "Create interior_saved_designer table for shortlisting designers"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190010-interiors-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_saved_designer
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_saved_designer
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_saved_designer
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_saved_designer_user
+                    references: manacommunity.app_user(id)
+                    deleteCascade: true
+              - column:
+                  name: provider_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_saved_designer_provider
+                    references: manacommunity.service_provider(id)
+                    deleteCascade: true
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: interior_saved_designer
+            columnNames: user_id, provider_id
+            constraintName: uq_interior_saved_designer
+        - createIndex:
+            indexName: idx_interior_saved_designer_user
+            schemaName: manacommunity
+            tableName: interior_saved_designer
+            columns:
+              - column:
+                  name: user_id
+              - column:
+                  name: created_at
+                  descending: true
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_saved_designer
+            cascadeConstraints: true

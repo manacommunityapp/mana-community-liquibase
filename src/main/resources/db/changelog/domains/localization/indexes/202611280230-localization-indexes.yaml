@@ -1,0 +1,33 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280230-localization-indexes"
+      author: "mana-community-dev"
+      labels: "localization,index,v1.0"
+      context: "default"
+      comment: "Create indexes for OTA bundle lookup and voice gate entries"
+      logicalFilePath: "db/changelog/domains/localization/indexes/202611280230-localization-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_ota_bundles_active
+      changes:
+        - createIndex:
+            indexName: idx_ota_bundles_active
+            schemaName: localization
+            tableName: ota_translation_bundles
+            columns:
+              - column: { name: locale }
+              - column: { name: namespace }
+              - column: { name: active }
+        - createIndex:
+            indexName: idx_voice_gate_society_created
+            schemaName: localization
+            tableName: voice_gate_entries
+            columns:
+              - column: { name: society_id }
+              - column: { name: created_at }
+      rollback:
+        - dropIndex: { indexName: idx_voice_gate_society_created, schemaName: localization, tableName: voice_gate_entries }
+        - dropIndex: { indexName: idx_ota_bundles_active, schemaName: localization, tableName: ota_translation_bundles }

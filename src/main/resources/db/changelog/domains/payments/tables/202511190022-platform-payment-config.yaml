@@ -1,0 +1,269 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments & Platform Payment Configuration
+  #  Source: V348, V349, V350, V351
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  1. Enum extensions (V348, V351)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190022-alter-payment-enums"
+      author: "mana-community-dev"
+      labels: "payments,enums,v2.0"
+      context: "default"
+      comment: "Extend payment_reference_type with FOOD_GROCERY_ORDER and payment_gateway with MANA_PAY"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190022-platform-payment-config.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TYPE manacommunity.payment_reference_type ADD VALUE IF NOT EXISTS 'FOOD_GROCERY_ORDER';
+              ALTER TYPE manacommunity.payment_gateway ADD VALUE IF NOT EXISTS 'MANA_PAY';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              -- PostgreSQL does not support dropping individual enum values without recreating the type
+              SELECT 1;
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  2. Create platform_payment_config table (V349)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190022-create-platform-payment-config"
+      author: "mana-community-dev"
+      labels: "payments,configuration,v2.0"
+      context: "default"
+      comment: "Create platform_payment_config table and seed default config"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190022-platform-payment-config.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: platform_payment_config
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_payment_config
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_platform_payment_config
+                    nullable: false
+              - column:
+                  name: cashfree_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: razorpay_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: mana_pay_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: bbps_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: default_gateway
+                  type: VARCHAR(20)
+                  defaultValue: "CASHFREE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: convenience_fee_percent
+                  type: NUMERIC(5,4)
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_transaction_amount
+                  type: NUMERIC(14,2)
+              - column:
+                  name: updated_by
+                  type: BIGINT
+              - column:
+                  name: updated_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.platform_payment_config
+                ADD CONSTRAINT chk_default_gateway CHECK (
+                  default_gateway IN ('CASHFREE','RAZORPAY','MANA_PAY','UPI_DIRECT','MANUAL')
+                );
+        - sql:
+            splitStatements: true
+            sql: |
+              INSERT INTO manacommunity.platform_payment_config (cashfree_enabled, razorpay_enabled, mana_pay_enabled, bbps_enabled, default_gateway)
+              SELECT true, false, false, false, 'CASHFREE'
+              WHERE NOT EXISTS (SELECT 1 FROM manacommunity.platform_payment_config);
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: platform_payment_config
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  3. Add payment configuration columns to community_settings (V350)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190022-alter-community-settings-payment"
+      author: "mana-community-dev"
+      labels: "payments,settings,v2.0"
+      context: "default"
+      comment: "Add gateway toggles, default gateway, convenience fee settings to community_settings"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190022-platform-payment-config.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: community_settings
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columns:
+              - column:
+                  name: cashfree_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: razorpay_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: mana_pay_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: default_payment_gateway
+                  type: VARCHAR(30)
+                  defaultValue: "CASHFREE"
+              - column:
+                  name: convenience_fee_mode
+                  type: VARCHAR(30)
+                  defaultValue: "NONE"
+              - column:
+                  name: convenience_fee_percent
+                  type: NUMERIC(5,4)
+                  defaultValueNumeric: 0
+              - column:
+                  name: convenience_fee_flat_inr
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: allowed_payment_gateways
+                  type: VARCHAR(20)[]
+                  defaultValue: "{CASHFREE}"
+              - column:
+                  name: manual_payment_enabled
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: manual_payment_modes
+                  type: VARCHAR(20)[]
+                  defaultValue: "{CASH,UPI}"
+              - column:
+                  name: payment_instructions
+                  type: VARCHAR(1000)
+              - column:
+                  name: default_gateway
+                  type: VARCHAR(20)
+              - column:
+                  name: cashier_can_record_payment
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: fallback_gateway
+                  type: VARCHAR(20)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: cashfree_enabled
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: razorpay_enabled
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: mana_pay_enabled
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: default_payment_gateway
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: convenience_fee_mode
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: convenience_fee_percent
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: convenience_fee_flat_inr
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: allowed_payment_gateways
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: manual_payment_enabled
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: manual_payment_modes
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: payment_instructions
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: default_gateway
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: cashier_can_record_payment
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_settings
+            columnName: fallback_gateway

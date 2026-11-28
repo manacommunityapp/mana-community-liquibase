@@ -1,0 +1,9 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Governance (Meetings, Proposals, Ballots, Resolutions, Vault)
+  #  Schema: manacommunity
+  #  Context: default
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/governance/tables/202511190040-governance-tables.yaml
+      relativeToChangelogFile: false
