@@ -1,0 +1,52 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280430-forensics-indexes"
+      author: "mana-community-dev"
+      labels: "forensics,index,v1.0"
+      context: "default"
+      comment: "Create indexes for bitemporal time-travel replay and WORM audit sequence checks"
+      logicalFilePath: "db/changelog/domains/forensics/indexes/202611280430-forensics-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_forensics_ledger_bitemporal
+      changes:
+        - createIndex:
+            indexName: idx_forensics_ledger_bitemporal
+            schemaName: forensics
+            tableName: bitemporal_ledger_events
+            columns:
+              - column: { name: society_id }
+              - column: { name: flat_id }
+              - column: { name: recorded_at }
+              - column: { name: effective_date }
+        - createIndex:
+            indexName: idx_forensics_checkpoints_lookup
+            schemaName: forensics
+            tableName: ledger_checkpoints
+            columns:
+              - column: { name: society_id }
+              - column: { name: flat_id }
+              - column: { name: recorded_cutoff }
+        - createIndex:
+            indexName: idx_forensics_worm_resource
+            schemaName: forensics
+            tableName: worm_audit_events
+            columns:
+              - column: { name: society_id }
+              - column: { name: resource_type }
+              - column: { name: resource_id }
+        - createIndex:
+            indexName: idx_forensics_anchors_seq
+            schemaName: forensics
+            tableName: external_merkle_anchors
+            columns:
+              - column: { name: society_id }
+              - column: { name: seq_to }
+      rollback:
+        - dropIndex: { indexName: idx_forensics_anchors_seq, schemaName: forensics, tableName: external_merkle_anchors }
+        - dropIndex: { indexName: idx_forensics_worm_resource, schemaName: forensics, tableName: worm_audit_events }
+        - dropIndex: { indexName: idx_forensics_checkpoints_lookup, schemaName: forensics, tableName: ledger_checkpoints }
+        - dropIndex: { indexName: idx_forensics_ledger_bitemporal, schemaName: forensics, tableName: bitemporal_ledger_events }

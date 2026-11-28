@@ -1,0 +1,50 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280330-clubhouse-indexes"
+      author: "mana-community-dev"
+      labels: "clubhouse,index,v1.0"
+      context: "default"
+      comment: "Create indexes for clubhouse POS batch reconciliation and turnstile QR JTI validation"
+      logicalFilePath: "db/changelog/domains/clubhouse/indexes/202611280330-clubhouse-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_clubhouse_pos_orders_society_date
+      changes:
+        - createIndex:
+            indexName: idx_clubhouse_pos_orders_society_date
+            schemaName: clubhouse
+            tableName: pos_orders
+            columns:
+              - column: { name: society_id }
+              - column: { name: ordered_at }
+        - createIndex:
+            indexName: idx_clubhouse_pos_batches_date
+            schemaName: clubhouse
+            tableName: pos_daily_batches
+            columns:
+              - column: { name: society_id }
+              - column: { name: business_date }
+        - createIndex:
+            indexName: idx_clubhouse_guest_passes_jti
+            schemaName: clubhouse
+            tableName: guest_access_passes
+            unique: true
+            columns:
+              - column: { name: jti }
+        - createIndex:
+            indexName: idx_clubhouse_guest_passes_flat_month
+            schemaName: clubhouse
+            tableName: guest_access_passes
+            columns:
+              - column: { name: society_id }
+              - column: { name: flat_id }
+              - column: { name: billing_month }
+              - column: { name: status }
+      rollback:
+        - dropIndex: { indexName: idx_clubhouse_guest_passes_flat_month, schemaName: clubhouse, tableName: guest_access_passes }
+        - dropIndex: { indexName: idx_clubhouse_guest_passes_jti, schemaName: clubhouse, tableName: guest_access_passes }
+        - dropIndex: { indexName: idx_clubhouse_pos_batches_date, schemaName: clubhouse, tableName: pos_daily_batches }
+        - dropIndex: { indexName: idx_clubhouse_pos_orders_society_date, schemaName: clubhouse, tableName: pos_orders }

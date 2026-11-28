@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280401-forensics-schema"
+      author: "mana-community-dev"
+      labels: "forensics,schema,v1.0"
+      context: "default"
+      comment: "Create forensics schema for bitemporal event-sourced ledger and WORM audit logs"
+      logicalFilePath: "db/changelog/domains/forensics/schema/202611280401-forensics-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'forensics'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS forensics;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS forensics CASCADE;

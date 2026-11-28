@@ -77,6 +77,14 @@ databaseChangeLog:
       file: db/changelog/domains/localization/db.changelog-localization.yaml
       relativeToChangelogFile: false
 
+  - include:
+      file: db/changelog/domains/clubhouse/db.changelog-clubhouse.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/forensics/db.changelog-forensics.yaml
+      relativeToChangelogFile: false
+
   # ── Layer 3: Releases ────────────────────────────────────────────────────
   - include:
       file: db/changelog/releases/db.changelog-releases.yaml
