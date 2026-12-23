@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Environment to deploy'
+        description: 'Environment to deploy or rollback'
         required: true
         default: 'dev'
         type: choice
@@ -21,6 +21,23 @@ on:
           - qa
           - uat
           - prod
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'status'
+        type: choice
+        options:
+          - status
+          - rollbackCount
+          - rollbackToTag
+      rollback_count:
+        description: 'Number of changesets to roll back (when action=rollbackCount)'
+        required: false
+        default: '1'
+      rollback_tag:
+        description: 'Liquibase tag to roll back to (when action=rollbackToTag)'
+        required: false
+        default: ''
 
 jobs:
   validate:
@@ -119,9 +136,54 @@ jobs:
         run: ./mvnw liquibase:update -Pprod
 
   rollback:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'rollbackCount' || github.event.inputs.action == 'rollbackToTag')
+    needs: validate
     runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment }}
     steps:
-      - uses: actions/checkout@v3
-      - name: Rollback N changesets
-        run: echo "Manual rollback triggered - to be implemented with rollbackCount"
+      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: maven
+      - name: Make mvnw executable
+        run: chmod +x mvnw
+      - name: Resolve target DB credentials
+        id: db
+        run: |
+          ENV="${{ github.event.inputs.environment }}"
+          if [ "$ENV" = "prod" ]; then
+            echo "url=jdbc:postgresql://${{ secrets.PROD_RDS_ENDPOINT }}:5432/manacommunity_db?ssl=true&sslmode=require" >> "$GITHUB_OUTPUT"
+            echo "user=${{ secrets.PROD_DB_USER }}" >> "$GITHUB_OUTPUT"
+            echo "pass=${{ secrets.PROD_DB_PASS }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "url=jdbc:postgresql://${{ secrets.DEV_DB_HOST }}:5432/manacommunity_db" >> "$GITHUB_OUTPUT"
+            echo "user=${{ secrets.DEV_DB_USER }}" >> "$GITHUB_OUTPUT"
+            echo "pass=${{ secrets.DEV_DB_PASS }}" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Execute Liquibase Rollback
+        env:
+          DB_URL: ${{ steps.db.outputs.url }}
+          DB_USERNAME: ${{ steps.db.outputs.user }}
+          DB_PASSWORD: ${{ steps.db.outputs.pass }}
+        run: |
+          ACTION="${{ github.event.inputs.action }}"
+          PROFILE="${{ github.event.inputs.environment }}"
+          if [ "$ACTION" = "rollbackCount" ]; then
+            COUNT="${{ github.event.inputs.rollback_count }}"
+            if ! [[ "$COUNT" =~ ^[1-9][0-9]*$ ]]; then
+              echo "Invalid rollback_count: $COUNT" >&2
+              exit 1
+            fi
+            ./mvnw liquibase:rollback -P"$PROFILE" -Dliquibase.url="$DB_URL" -Dliquibase.username="$DB_USERNAME" -Dliquibase.password="$DB_PASSWORD" -Dliquibase.rollbackCount="$COUNT"
+          elif [ "$ACTION" = "rollbackToTag" ]; then
+            TAG="${{ github.event.inputs.rollback_tag }}"
+            if [ -z "$TAG" ]; then
+              echo "rollback_tag is required for rollbackToTag" >&2
+              exit 1
+            fi
+            ./mvnw liquibase:rollback -P"$PROFILE" -Dliquibase.url="$DB_URL" -Dliquibase.username="$DB_USERNAME" -Dliquibase.password="$DB_PASSWORD" -Dliquibase.rollbackTag="$TAG"
+          fi
+          ./mvnw liquibase:status -P"$PROFILE" -Dliquibase.url="$DB_URL" -Dliquibase.username="$DB_USERNAME" -Dliquibase.password="$DB_PASSWORD"

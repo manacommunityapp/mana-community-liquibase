@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/education/tables/202612230481-education-academy-karate-bus.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/education/tables/202612230482-education-campus-institutions.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml
+      relativeToChangelogFile: false

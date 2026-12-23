@@ -7,6 +7,9 @@ databaseChangeLog:
       relativeToChangelogFile: false
 
   - include:
+      file: db/changelog/platform/schema/202612230001-create-manacommunity-schema.yaml
+      relativeToChangelogFile: false
+  - include:
       file: db/changelog/platform/schema/202501010002-create-enum-types.yaml
       relativeToChangelogFile: false
 

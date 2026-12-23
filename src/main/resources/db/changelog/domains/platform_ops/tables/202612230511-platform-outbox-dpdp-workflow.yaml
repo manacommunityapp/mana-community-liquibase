@@ -1,0 +1,2610 @@
+databaseChangeLog:
+  # Privacy, Envers Audit, Workflows, Documents, Search Index, Calendar, Outbox, Idempotency & DPDP (V102-V441)
+
+  - changeSet:
+      id: "202612230511-001-v102__privacy_audit_log"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V102__privacy_audit_log.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: privacy_audit_log
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Privacy audit log: tracks sensitive data access and mutations.
+              -- NEVER store actual PII values here — only resource type/ID references.
+              -- Retention: 7 years (financial regulation standard).
+
+              CREATE TABLE IF NOT EXISTS manacommunity.privacy_audit_log (
+                  id            BIGSERIAL     PRIMARY KEY,
+                  actor_id      BIGINT,
+                  actor_role    VARCHAR(100),
+                  action        VARCHAR(80)   NOT NULL,
+                  resource_type VARCHAR(60),
+                  resource_id   VARCHAR(40),
+                  community_id  BIGINT,
+                  reason        VARCHAR(500),
+                  request_id    VARCHAR(64),
+                  ip_address    VARCHAR(50),
+                  timestamp     TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pal_actor     ON manacommunity.privacy_audit_log (actor_id);
+              CREATE INDEX IF NOT EXISTS idx_pal_resource  ON manacommunity.privacy_audit_log (resource_type, resource_id);
+              CREATE INDEX IF NOT EXISTS idx_pal_timestamp ON manacommunity.privacy_audit_log (timestamp DESC);
+              CREATE INDEX IF NOT EXISTS idx_pal_action    ON manacommunity.privacy_audit_log (action);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.privacy_audit_log CASCADE;
+
+  - changeSet:
+      id: "202612230511-002-v104__data_retention_and_deletion"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V104__data_retention_and_deletion.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Data Retention Policies, Data Deletion Requests, and User Privacy Settings
+
+              CREATE TABLE IF NOT EXISTS manacommunity.data_retention_policy (
+                  id                     BIGSERIAL     PRIMARY KEY,
+                  community_id           BIGINT,
+                  data_category          VARCHAR(60)   NOT NULL, -- VISITOR_LOGS, INACTIVE_USERS, NOTIFICATIONS, AUDIT_LOGS, etc.
+                  retention_period_days  INT           NOT NULL, -- e.g. 90, 180, 365, 2555 (7 yrs)
+                  action_on_expiry       VARCHAR(30)   NOT NULL DEFAULT 'ANONYMIZE', -- DELETE, ANONYMIZE, ARCHIVE
+                  is_active              BOOLEAN       NOT NULL DEFAULT TRUE,
+                  description            VARCHAR(255),
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_drp_community ON manacommunity.data_retention_policy (community_id);
+              CREATE INDEX IF NOT EXISTS idx_drp_category  ON manacommunity.data_retention_policy (data_category);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.data_deletion_request (
+                  id                  BIGSERIAL     PRIMARY KEY,
+                  user_id             BIGINT        NOT NULL,
+                  community_id        BIGINT,
+                  status              VARCHAR(30)   NOT NULL DEFAULT 'PENDING', -- PENDING, VERIFIED, PROCESSING, COMPLETED, REJECTED, CANCELLED
+                  reason              VARCHAR(500),
+                  verification_token  VARCHAR(100),
+                  verification_expiry TIMESTAMP,
+                  requested_at        TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  processed_at        TIMESTAMP,
+                  processed_by        BIGINT,
+                  notes               TEXT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ddr_user   ON manacommunity.data_deletion_request (user_id);
+              CREATE INDEX IF NOT EXISTS idx_ddr_status ON manacommunity.data_deletion_request (status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.user_privacy_settings (
+                  id                          BIGSERIAL     PRIMARY KEY,
+                  user_id                     BIGINT        NOT NULL UNIQUE,
+                  show_phone_to_neighbours    BOOLEAN       NOT NULL DEFAULT FALSE,
+                  show_email_to_neighbours    BOOLEAN       NOT NULL DEFAULT FALSE,
+                  show_flat_in_directory      BOOLEAN       NOT NULL DEFAULT TRUE,
+                  show_family_members         BOOLEAN       NOT NULL DEFAULT FALSE,
+                  allow_marketplace_contact   BOOLEAN       NOT NULL DEFAULT TRUE,
+                  allow_event_tagging         BOOLEAN       NOT NULL DEFAULT TRUE,
+                  activity_visibility         VARCHAR(30)   NOT NULL DEFAULT 'COMMUNITY', -- PRIVATE, COMMUNITY, PUBLIC
+                  created_at                  TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at                  TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ups_user ON manacommunity.user_privacy_settings (user_id);
+
+              -- Insert default retention policies if none exist
+              INSERT INTO manacommunity.data_retention_policy (community_id, data_category, retention_period_days, action_on_expiry, is_active, description)
+              VALUES 
+                  (NULL, 'VISITOR_LOGS',        90,   'ANONYMIZE', TRUE, 'Visitor pass history retention period (90 days)'),
+                  (NULL, 'NOTIFICATIONS',       60,   'DELETE',    TRUE, 'User in-app notifications retention period (60 days)'),
+                  (NULL, 'USER_SESSIONS',       30,   'DELETE',    TRUE, 'Expired user login sessions (30 days)'),
+                  (NULL, 'PRIVACY_AUDIT_LOGS',  2555, 'ARCHIVE',   TRUE, 'Privacy audit logs retention period (7 years)'),
+                  (NULL, 'MARKETPLACE_ORDERS',  365,  'ANONYMIZE', TRUE, 'Marketplace order delivery address anonymized after 1 year (order record retained)'),
+                  (NULL, 'EVENT_REGISTRATIONS', 180,  'ANONYMIZE', TRUE, 'Event registration contact details retention period (180 days)')
+              ON CONFLICT DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.user_privacy_settings CASCADE;
+              DROP TABLE IF EXISTS manacommunity.data_deletion_request CASCADE;
+              DROP TABLE IF EXISTS manacommunity.data_retention_policy CASCADE;
+
+  - changeSet:
+      id: "202612230511-003-v105__marketplace_event_retention_policies"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V105__marketplace_event_retention_policies.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V105: Add MARKETPLACE_ORDERS and EVENT_REGISTRATIONS default retention policies
+              -- These were not present in V104. Safe to re-run — uses ON CONFLICT DO NOTHING.
+
+              INSERT INTO manacommunity.data_retention_policy
+                  (community_id, data_category, retention_period_days, action_on_expiry, is_active, description)
+              SELECT NULL, 'MARKETPLACE_ORDERS', 365, 'ANONYMIZE', TRUE,
+                     'Marketplace order delivery address anonymized after 1 year (financial record retained)'
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM manacommunity.data_retention_policy
+                  WHERE community_id IS NULL AND data_category = 'MARKETPLACE_ORDERS'
+              );
+
+              INSERT INTO manacommunity.data_retention_policy
+                  (community_id, data_category, retention_period_days, action_on_expiry, is_active, description)
+              SELECT NULL, 'EVENT_REGISTRATIONS', 180, 'ANONYMIZE', TRUE,
+                     'Event registration contact details retention period (180 days)'
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM manacommunity.data_retention_policy
+                  WHERE community_id IS NULL AND data_category = 'EVENT_REGISTRATIONS'
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230511-004-v109__base_audit_entity_columns"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V109__base_audit_entity_columns.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V109: Tier 2 audit columns — add created_by / updated_by (and updated_at where missing)
+              -- for entities that now extend BaseAuditEntity.
+              --
+              -- All columns are nullable:
+              --   • existing rows receive NULL (no historical actor data available)
+              --   • background-thread writes (schedulers, system operations) also produce NULL
+              -- The FK to app_user is intentionally omitted here — BaseAuditEntity writes a plain
+              -- Long via @CreatedBy / @LastModifiedBy; enforcement is at application level.
+
+              -- ─── Finance ─────────────────────────────────────────────────────────────────
+
+              ALTER TABLE manacommunity.finance_credit_note
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.finance_debit_note
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- ─── CFBOS Accounting ────────────────────────────────────────────────────────
+
+              -- cfbos_account_group had only created_at; BaseAuditEntity also provides updated_at.
+              ALTER TABLE manacommunity.cfbos_account_group
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP;
+
+              -- cfbos_cost_center already has created_by/updated_by as plain BIGINT columns
+              -- (from the former inline Long fields). No column changes needed; Hibernate maps them.
+
+              -- ─── VMS ─────────────────────────────────────────────────────────────────────
+
+              ALTER TABLE manacommunity.vms_vendors
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.vms_bookings
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- vms_purchase_orders already has created_by as a FK (from @JoinColumn); add updated_by.
+              ALTER TABLE manacommunity.vms_purchase_orders
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- vms_work_orders already has created_by as a FK; add updated_by.
+              ALTER TABLE manacommunity.vms_work_orders
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- ─── Booking / Resource ───────────────────────────────────────────────────────
+
+              -- resource already has created_by as a FK; add updated_by.
+              ALTER TABLE manacommunity.resource
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.resource_booking
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- ─── Core model ──────────────────────────────────────────────────────────────
+
+              -- community had only created_at; BaseAuditEntity also provides updated_at.
+              ALTER TABLE manacommunity.community
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP;
+
+              -- ─── Helpdesk ─────────────────────────────────────────────────────────────────
+
+              ALTER TABLE manacommunity.helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.finance_credit_note DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.finance_credit_note DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.finance_debit_note DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.finance_debit_note DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.cfbos_account_group DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.cfbos_account_group DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.cfbos_account_group DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.vms_vendors DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.vms_vendors DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.vms_bookings DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.vms_bookings DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.vms_purchase_orders DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.vms_work_orders DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.resource DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.resource_booking DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.resource_booking DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS updated_by;
+
+  - changeSet:
+      id: "202612230511-005-v110__base_audit_entity_columns_batch2"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V110__base_audit_entity_columns_batch2.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Tier 2 BaseAuditEntity: batch 2 — add created_by / updated_by columns
+
+              ALTER TABLE manacommunity.vms_goods_receipts
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.vms_settlements
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- vms_purchase_requests already has created_by as FK column
+              ALTER TABLE manacommunity.vms_purchase_requests
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.service_request
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.work_order
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.family_members
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.marketplace_listings
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE manacommunity.marketplace_orders
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.vms_goods_receipts DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.vms_goods_receipts DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.vms_settlements DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.vms_settlements DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.vms_purchase_requests DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.service_request DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.service_request DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.work_order DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.work_order DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.family_members DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.family_members DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.marketplace_listings DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.marketplace_listings DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.marketplace_orders DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.marketplace_orders DROP COLUMN IF EXISTS updated_by;
+
+  - changeSet:
+      id: "202612230511-006-v116__community_updated_at"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V116__community_updated_at.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- community table may be missing updated_at if V109 was not applied in this environment
+              ALTER TABLE manacommunity.community
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS updated_at;
+
+  - changeSet:
+      id: "202612230511-007-v117__community_updated_at_not_null"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V117__community_updated_at_not_null.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- backfill rows seeded before updated_at column existed, then enforce NOT NULL
+              UPDATE manacommunity.community
+                  SET updated_at = created_at
+                  WHERE updated_at IS NULL;
+
+              ALTER TABLE manacommunity.community
+                  ALTER COLUMN updated_at SET NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230511-008-v146__smart_meter_telemetry"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V146__smart_meter_telemetry.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Smart Water & Electricity IoT Sub-Metering Telemetry Schema
+
+              CREATE TABLE IF NOT EXISTS manacommunity.smart_meters (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  meter_serial_number    VARCHAR(100)  NOT NULL UNIQUE,
+                  meter_type             VARCHAR(50)   NOT NULL, -- WATER_METER, ELECTRICITY_METER, GAS_METER, DIESEL_GENERATOR
+                  community_id           BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  unit_id                BIGINT,
+                  unit_number            VARCHAR(50),
+                  block_name             VARCHAR(50),
+                  protocol               VARCHAR(50)   NOT NULL DEFAULT 'MQTT', -- MQTT, MODBUS_TCP, MODBUS_RTU, HTTP_PULSE
+                  ip_address             VARCHAR(50),
+                  mqtt_topic             VARCHAR(200),
+                  pulse_multiplier       NUMERIC(10,4) NOT NULL DEFAULT 1.0000,
+                  last_reading           NUMERIC(14,4) NOT NULL DEFAULT 0.0000,
+                  last_pulse_count       BIGINT        NOT NULL DEFAULT 0,
+                  last_telemetry_time    TIMESTAMP,
+                  status                 VARCHAR(50)   NOT NULL DEFAULT 'ACTIVE', -- ACTIVE, TAMPERED, OFFLINE, FAULT
+                  battery_level          INT           DEFAULT 100,
+                  leak_detected          BOOLEAN       NOT NULL DEFAULT FALSE,
+                  installed_at           TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_meter_community ON manacommunity.smart_meters(community_id);
+              CREATE INDEX IF NOT EXISTS idx_meter_unit ON manacommunity.smart_meters(unit_number, block_name);
+              CREATE INDEX IF NOT EXISTS idx_meter_serial ON manacommunity.smart_meters(meter_serial_number);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.meter_telemetry_readings (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  meter_id               BIGINT        NOT NULL REFERENCES manacommunity.smart_meters(id) ON DELETE CASCADE,
+                  timestamp              TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  raw_pulse_count        BIGINT        NOT NULL,
+                  cumulative_consumption NUMERIC(14,4) NOT NULL,
+                  delta_consumption      NUMERIC(14,4) NOT NULL,
+                  instantaneous_flow     NUMERIC(10,4), -- kW or L/min
+                  voltage                NUMERIC(8,2),
+                  current                NUMERIC(8,2),
+                  power_factor           NUMERIC(4,2),
+                  tamper_flag            BOOLEAN       NOT NULL DEFAULT FALSE,
+                  signal_rssi            INT,
+                  raw_payload_json       TEXT,
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_telemetry_meter ON manacommunity.meter_telemetry_readings(meter_id);
+              CREATE INDEX IF NOT EXISTS idx_telemetry_time ON manacommunity.meter_telemetry_readings(timestamp);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.meter_billing_cycle_summaries (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  meter_id               BIGINT        NOT NULL REFERENCES manacommunity.smart_meters(id),
+                  community_id           BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  unit_number            VARCHAR(50)   NOT NULL,
+                  meter_type             VARCHAR(50)   NOT NULL,
+                  billing_month          VARCHAR(10)   NOT NULL, -- e.g. '2026-10'
+                  start_reading          NUMERIC(14,4) NOT NULL,
+                  end_reading            NUMERIC(14,4) NOT NULL,
+                  total_units_consumed   NUMERIC(14,4) NOT NULL,
+                  slab_amount            NUMERIC(12,2) NOT NULL,
+                  cfbos_invoice_id       BIGINT,
+                  billing_status         VARCHAR(50)   NOT NULL DEFAULT 'PENDING_SYNC', -- PENDING_SYNC, BILLED_IN_CFBOS, DISPUTED
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_meter_billing_cycle UNIQUE (meter_id, billing_month)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_meter_bill_month ON manacommunity.meter_billing_cycle_summaries(billing_month);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.meter_billing_cycle_summaries CASCADE;
+              DROP TABLE IF EXISTS manacommunity.meter_telemetry_readings CASCADE;
+              DROP TABLE IF EXISTS manacommunity.smart_meters CASCADE;
+
+  - changeSet:
+      id: "202612230511-009-v166__mana_community_calendar"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V166__mana_community_calendar.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_calendar_events
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V164: Centralized Mana Community Calendar
+              CREATE TABLE IF NOT EXISTS community_calendar_events (
+                  id BIGSERIAL PRIMARY KEY,
+                  domain VARCHAR(50) NOT NULL,
+                  title VARCHAR(255) NOT NULL,
+                  description TEXT,
+                  location VARCHAR(255),
+                  start_time TIMESTAMP NOT NULL,
+                  end_time TIMESTAMP NOT NULL,
+                  is_all_day BOOLEAN DEFAULT FALSE,
+                  priority VARCHAR(30) DEFAULT 'NORMAL',
+                  badge VARCHAR(50),
+                  target_route VARCHAR(255),
+                  action_label VARCHAR(50),
+                  organizer_name VARCHAR(100),
+                  is_community_wide BOOLEAN DEFAULT TRUE,
+                  target_tower VARCHAR(50),
+                  community_id BIGINT,
+                  created_by_user_id BIGINT,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_calendar_domain_start ON community_calendar_events(domain, start_time);
+              CREATE INDEX IF NOT EXISTS idx_calendar_community_start ON community_calendar_events(community_id, start_time);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_calendar_events CASCADE;
+
+  - changeSet:
+      id: "202612230511-010-v333__fresh_vendor_and_bus_audit_columns"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V333__fresh_vendor_and_bus_audit_columns.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V333: Ensure audit and operational columns exist for fresh vendor capabilities and school bus trip logs
+              -- Resolves SchemaManagementException during Hibernate schema validation for entities extending BaseAuditEntity
+
+              -- 1. Fresh Vendor Capabilities
+              ALTER TABLE manacommunity.fresh_vendor_capability
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- 2. Fresh Vendor Staff
+              ALTER TABLE manacommunity.fresh_vendor_staff
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- 3. Fresh Vendor Service Area
+              ALTER TABLE manacommunity.fresh_vendor_service_area
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
+
+              -- 4. School Bus Trip Log
+              ALTER TABLE manacommunity.school_bus_trip_log
+                  ADD COLUMN IF NOT EXISTS pickup_time TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS drop_time TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS attendance VARCHAR(20) DEFAULT 'PRESENT',
+                  ADD COLUMN IF NOT EXISTS driver_name VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.fresh_vendor_capability DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.fresh_vendor_capability DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.fresh_vendor_staff DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.fresh_vendor_staff DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.fresh_vendor_service_area DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.fresh_vendor_service_area DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.fresh_vendor_service_area DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS pickup_time;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS drop_time;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS attendance;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS driver_name;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.school_bus_trip_log DROP COLUMN IF EXISTS updated_at;
+
+  - changeSet:
+      id: "202612230511-011-v334__comprehensive_schema_alignment"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V334__comprehensive_schema_alignment.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V334: Comprehensive Schema Alignment for Governance, Group Buying, Safety, HRM,
+              -- MW, KYC, Marketplace, Commerce, Community, Feed, IoT Smart Meters, SMS Notification, and VMS entities.
+              -- All DDL is backwards-compatible and idempotent.
+
+              -- 1. Governance Vault Document
+              ALTER TABLE IF EXISTS manacommunity.governance_vault_document
+                  ADD COLUMN IF NOT EXISTS file_size_kb BIGINT,
+                  ADD COLUMN IF NOT EXISTS file_type VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS uploaded_by BIGINT;
+
+              -- 2. Group Buy Order
+              ALTER TABLE IF EXISTS manacommunity.group_buy_order
+                  ADD COLUMN IF NOT EXISTS escrow_hold_amount NUMERIC(12, 2),
+                  ADD COLUMN IF NOT EXISTS delivery_address TEXT,
+                  ADD COLUMN IF NOT EXISTS special_notes TEXT,
+                  ADD COLUMN IF NOT EXISTS collector_pin VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS collector_name VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS collector_relation VARCHAR(50);
+
+              -- 3. Guard Shift
+              ALTER TABLE IF EXISTS manacommunity.guard_shift
+                  ADD COLUMN IF NOT EXISTS area VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS checkpoints_completed INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS total_checkpoints INT DEFAULT 0;
+
+              -- 4. HRM Appraisal Cycles
+              ALTER TABLE IF EXISTS manacommunity.hr_appraisal_cycles
+                  ADD COLUMN IF NOT EXISTS appraisal_start DATE,
+                  ADD COLUMN IF NOT EXISTS appraisal_end DATE;
+
+              -- 5. HRM Appraisal Forms
+              ALTER TABLE IF EXISTS manacommunity.hr_appraisal_forms
+                  ADD COLUMN IF NOT EXISTS reviewer_employee_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS final_comments TEXT;
+
+              -- 6. HRM Career Paths
+              ALTER TABLE IF EXISTS manacommunity.hr_career_paths
+                  ADD COLUMN IF NOT EXISTS target_date DATE,
+                  ADD COLUMN IF NOT EXISTS development_activities TEXT;
+
+              -- 7. HRM Certifications
+              ALTER TABLE IF EXISTS manacommunity.hr_certifications
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(300),
+                  ADD COLUMN IF NOT EXISTS issuing_body VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS is_verified BOOLEAN DEFAULT FALSE;
+
+              -- 8. HRM Feedback Responses
+              ALTER TABLE IF EXISTS manacommunity.hr_feedback_responses
+                  ADD COLUMN IF NOT EXISTS reviewer_employee_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS general_comments TEXT;
+
+              -- 9. HRM Interviews
+              ALTER TABLE IF EXISTS manacommunity.hr_interviews
+                  ADD COLUMN IF NOT EXISTS location VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'SCHEDULED';
+
+              -- 10. HRM Job Postings
+              ALTER TABLE IF EXISTS manacommunity.hr_job_postings
+                  ADD COLUMN IF NOT EXISTS department_id BIGINT;
+
+              -- 11. HRM Offers
+              ALTER TABLE IF EXISTS manacommunity.hr_offers
+                  ADD COLUMN IF NOT EXISTS proposed_joining_date DATE,
+                  ADD COLUMN IF NOT EXISTS offer_letter_url VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS expiry_date DATE,
+                  ADD COLUMN IF NOT EXISTS response_date DATE;
+
+              -- 12. HRM Applicants
+              ALTER TABLE IF EXISTS manacommunity.hr_applicants
+                  ADD COLUMN IF NOT EXISTS current_employer VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS experience_years INT,
+                  ADD COLUMN IF NOT EXISTS expected_salary DOUBLE PRECISION;
+
+              -- 13. MW Duty Handovers
+              ALTER TABLE IF EXISTS manacommunity.mw_duty_handovers
+                  ADD COLUMN IF NOT EXISTS handover_from BIGINT,
+                  ADD COLUMN IF NOT EXISTS handover_to BIGINT;
+
+              -- 14. KYC Document
+              ALTER TABLE IF EXISTS manacommunity.kyc_document
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS document_type VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS document_number VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS front_image_url TEXT,
+                  ADD COLUMN IF NOT EXISTS back_image_url TEXT;
+
+              -- 15-17. Marketplace Audit Columns
+              ALTER TABLE IF EXISTS manacommunity.market_inventory_reservations
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.market_seller_profiles
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.market_settlement_records
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- 18-24. Commerce Audit and Optimistic Locking Columns
+              ALTER TABLE IF EXISTS manacommunity.commerce_customer_profile
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_dispute
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_payment
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_review
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_settlement
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_flash_sale_item
+                  ADD COLUMN IF NOT EXISTS version BIGINT DEFAULT 0;
+
+              ALTER TABLE IF EXISTS manacommunity.commerce_loyalty_account
+                  ADD COLUMN IF NOT EXISTS version BIGINT DEFAULT 0;
+
+              -- 25-28. Community & Resident Audit Columns
+              ALTER TABLE IF EXISTS manacommunity.community_flat
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.flat_membership
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.flat_dependent_member
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.community_graph_profile
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- 29. Content Report Columns
+              ALTER TABLE IF EXISTS manacommunity.content_report
+                  ADD COLUMN IF NOT EXISTS reported_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS content_type VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS content_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS description VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS reviewed_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS review_note VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP;
+
+              -- 30-32. Feed & Hashtag Columns
+              ALTER TABLE IF EXISTS manacommunity.post
+                  ADD COLUMN IF NOT EXISTS is_official BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS moderation_note VARCHAR(1000);
+
+              ALTER TABLE IF EXISTS manacommunity.post_comment
+                  ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_accepted_answer BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.hashtag
+                  ADD COLUMN IF NOT EXISTS is_trending BOOLEAN DEFAULT FALSE;
+
+              -- 33. Smart Meters Telemetry Columns
+              ALTER TABLE IF EXISTS manacommunity.smart_meters
+                  ADD COLUMN IF NOT EXISTS flat_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS meter_serial VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS location VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS last_reading_date DATE;
+
+              -- 34-39. SMS & Notification Service Columns
+              ALTER TABLE IF EXISTS manacommunity.sms_message
+                  ADD COLUMN IF NOT EXISTS provider_name VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS provider_response TEXT,
+                  ADD COLUMN IF NOT EXISTS segments INT DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS campaign_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS reference_type VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS reference_id BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.sms_delivery_event
+                  ADD COLUMN IF NOT EXISTS sms_message_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS raw_payload TEXT,
+                  ADD COLUMN IF NOT EXISTS event_timestamp TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.sms_cost_record
+                  ADD COLUMN IF NOT EXISTS provider_name VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS provider_message_id VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS to_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS segments INT DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS cost_usd NUMERIC(12, 6) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS cost_inr NUMERIC(12, 4),
+                  ADD COLUMN IF NOT EXISTS billing_date DATE,
+                  ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.bulk_sms_campaign
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS description TEXT,
+                  ADD COLUMN IF NOT EXISTS message_type VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS total_recipients INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS delivered_count INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS created_by_user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS approved_by_user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS estimated_cost_usd NUMERIC(12, 4),
+                  ADD COLUMN IF NOT EXISTS actual_cost_usd NUMERIC(12, 4) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS template_variables TEXT;
+
+              ALTER TABLE IF EXISTS manacommunity.sms_otp_transaction
+                  ADD COLUMN IF NOT EXISTS client_ip VARCHAR(45),
+                  ADD COLUMN IF NOT EXISTS sms_message_id BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.sms_template
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS body TEXT,
+                  ADD COLUMN IF NOT EXISTS dlt_template_id VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS max_length INT,
+                  ADD COLUMN IF NOT EXISTS is_unicode BOOLEAN DEFAULT FALSE;
+
+              -- 40-41. Privacy & Notification Preferences
+              ALTER TABLE IF EXISTS manacommunity.user_privacy_settings
+                  ADD COLUMN IF NOT EXISTS show_vehicle_in_directory BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS emergency_contact_restricted BOOLEAN DEFAULT TRUE;
+
+              ALTER TABLE IF EXISTS manacommunity.user_sms_preference
+                  ADD COLUMN IF NOT EXISTS notification_type VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS whatsapp_enabled BOOLEAN DEFAULT FALSE;
+
+              -- 42-52. Vendor Management System (VMS) Columns
+              ALTER TABLE IF EXISTS manacommunity.vms_ratings
+                  ADD COLUMN IF NOT EXISTS comment VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS vendor_reply VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS vendor_replied_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS reported BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS report_reason VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS is_anonymous BOOLEAN DEFAULT FALSE;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_reviews
+                  ADD COLUMN IF NOT EXISTS vendor_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS content VARCHAR(5000),
+                  ADD COLUMN IF NOT EXISTS pros VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS cons VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS is_verified_purchase BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS vendor_reply VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS vendor_reply_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_review_media
+                  ADD COLUMN IF NOT EXISTS media_url VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS caption VARCHAR(200);
+
+              ALTER TABLE IF EXISTS manacommunity.vms_vendor_performance
+                  ADD COLUMN IF NOT EXISTS avg_rating DECIMAL(3,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS total_ratings INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS total_bookings INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS completed_bookings INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS cancelled_bookings INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS on_time_completion_rate DECIMAL(5,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS response_time_minutes INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS total_revenue DECIMAL(14,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS performance_score DECIMAL(5,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS performance_tier VARCHAR(20) DEFAULT 'BRONZE',
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_vendor_performance_snapshots
+                  ADD COLUMN IF NOT EXISTS period_type VARCHAR(20) DEFAULT 'MONTHLY',
+                  ADD COLUMN IF NOT EXISTS bookings_count INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS revenue DECIMAL(14,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS avg_rating DECIMAL(3,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS completion_rate DECIMAL(5,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS on_time_rate DECIMAL(5,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS new_customers INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS repeat_customers INT DEFAULT 0;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_notification_logs
+                  ADD COLUMN IF NOT EXISTS read_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_notification_preferences
+                  ADD COLUMN IF NOT EXISTS notification_type VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS channel VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS is_enabled BOOLEAN DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_notification_templates
+                  ADD COLUMN IF NOT EXISTS code VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'ACTIVE';
+
+              ALTER TABLE IF EXISTS manacommunity.vms_ai_recommendations
+                  ADD COLUMN IF NOT EXISTS recommendation_type VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS confidence_score DECIMAL(5,4),
+                  ADD COLUMN IF NOT EXISTS is_clicked BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_booked BOOLEAN DEFAULT FALSE;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_ai_predictions
+                  ADD COLUMN IF NOT EXISTS vendor_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS confidence_score DECIMAL(5,4),
+                  ADD COLUMN IF NOT EXISTS input_features TEXT;
+
+              ALTER TABLE IF EXISTS manacommunity.vms_audit_log
+                  ADD COLUMN IF NOT EXISTS old_values TEXT,
+                  ADD COLUMN IF NOT EXISTS new_values TEXT,
+                  ADD COLUMN IF NOT EXISTS user_agent VARCHAR(500);
+
+              -- Safe backfill and bridging of legacy column data where applicable
+              DO $$
+              BEGIN
+                IF to_regclass('manacommunity.hr_appraisal_cycles') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_appraisal_cycles' AND column_name='appraisal_window_start') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_appraisal_cycles SET appraisal_start = appraisal_window_start WHERE appraisal_start IS NULL AND appraisal_window_start IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_appraisal_cycles' AND column_name='appraisal_window_end') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_appraisal_cycles SET appraisal_end = appraisal_window_end WHERE appraisal_end IS NULL AND appraisal_window_end IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.hr_appraisal_forms') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_appraisal_forms' AND column_name='reviewer_id') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_appraisal_forms SET reviewer_employee_id = reviewer_id WHERE reviewer_employee_id IS NULL AND reviewer_id IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.hr_certifications') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_certifications' AND column_name='certification_name') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_certifications SET name = certification_name WHERE name IS NULL AND certification_name IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_certifications' AND column_name='issuing_organization') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_certifications SET issuing_body = issuing_organization WHERE issuing_body IS NULL AND issuing_organization IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.hr_feedback_responses') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_feedback_responses' AND column_name='reviewer_id') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_feedback_responses SET reviewer_employee_id = reviewer_id WHERE reviewer_employee_id IS NULL AND reviewer_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_feedback_responses' AND column_name='additional_comments') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_feedback_responses SET general_comments = additional_comments WHERE general_comments IS NULL AND additional_comments IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.hr_interviews') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_interviews' AND column_name='location_or_link') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_interviews SET location = location_or_link WHERE location IS NULL AND location_or_link IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.hr_offers') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_offers' AND column_name='joining_date') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_offers SET proposed_joining_date = joining_date WHERE proposed_joining_date IS NULL AND joining_date IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_offers' AND column_name='offer_expiry_date') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_offers SET expiry_date = offer_expiry_date WHERE expiry_date IS NULL AND offer_expiry_date IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_offers' AND column_name='responded_at') THEN
+                    EXECUTE 'UPDATE manacommunity.hr_offers SET response_date = responded_at::date WHERE response_date IS NULL AND responded_at IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.mw_duty_handovers') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='mw_duty_handovers' AND column_name='handover_from_id') THEN
+                    EXECUTE 'UPDATE manacommunity.mw_duty_handovers SET handover_from = handover_from_id WHERE handover_from IS NULL AND handover_from_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='mw_duty_handovers' AND column_name='handover_to_id') THEN
+                    EXECUTE 'UPDATE manacommunity.mw_duty_handovers SET handover_to = handover_to_id WHERE handover_to IS NULL AND handover_to_id IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.kyc_document') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='kyc_document' AND column_name='id_type') THEN
+                    EXECUTE 'UPDATE manacommunity.kyc_document SET document_type = id_type WHERE document_type IS NULL AND id_type IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='kyc_document' AND column_name='id_number') THEN
+                    EXECUTE 'UPDATE manacommunity.kyc_document SET document_number = id_number WHERE document_number IS NULL AND id_number IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='kyc_document' AND column_name='front_url') THEN
+                    EXECUTE 'UPDATE manacommunity.kyc_document SET front_image_url = front_url WHERE front_image_url IS NULL AND front_url IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='kyc_document' AND column_name='back_url') THEN
+                    EXECUTE 'UPDATE manacommunity.kyc_document SET back_image_url = back_url WHERE back_image_url IS NULL AND back_url IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='kyc_document' AND column_name='submitted_at') THEN
+                    EXECUTE 'UPDATE manacommunity.kyc_document SET created_at = submitted_at WHERE created_at IS NULL AND submitted_at IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.content_report') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='content_report' AND column_name='reporter_id') THEN
+                    EXECUTE 'UPDATE manacommunity.content_report SET reported_by = reporter_id WHERE reported_by IS NULL AND reporter_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='content_report' AND column_name='target_type') THEN
+                    EXECUTE 'UPDATE manacommunity.content_report SET content_type = target_type WHERE content_type IS NULL AND target_type IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='content_report' AND column_name='target_id') THEN
+                    EXECUTE 'UPDATE manacommunity.content_report SET content_id = target_id WHERE content_id IS NULL AND target_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='content_report' AND column_name='resolved_by_id') THEN
+                    EXECUTE 'UPDATE manacommunity.content_report SET reviewed_by = resolved_by_id WHERE reviewed_by IS NULL AND resolved_by_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='content_report' AND column_name='resolved_at') THEN
+                    EXECUTE 'UPDATE manacommunity.content_report SET reviewed_at = resolved_at WHERE reviewed_at IS NULL AND resolved_at IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.post') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post' AND column_name='official') THEN
+                    EXECUTE 'UPDATE manacommunity.post SET is_official = official WHERE is_official IS NULL AND official IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post' AND column_name='pinned') THEN
+                    EXECUTE 'UPDATE manacommunity.post SET is_pinned = pinned WHERE is_pinned IS NULL AND pinned IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post' AND column_name='deleted') THEN
+                    EXECUTE 'UPDATE manacommunity.post SET is_deleted = deleted WHERE is_deleted IS NULL AND deleted IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.post_comment') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post_comment' AND column_name='pinned') THEN
+                    EXECUTE 'UPDATE manacommunity.post_comment SET is_pinned = pinned WHERE is_pinned IS NULL AND pinned IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post_comment' AND column_name='accepted_answer') THEN
+                    EXECUTE 'UPDATE manacommunity.post_comment SET is_accepted_answer = accepted_answer WHERE is_accepted_answer IS NULL AND accepted_answer IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post_comment' AND column_name='deleted') THEN
+                    EXECUTE 'UPDATE manacommunity.post_comment SET is_deleted = deleted WHERE is_deleted IS NULL AND deleted IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.smart_meters') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='smart_meters' AND column_name='unit_number') THEN
+                    EXECUTE 'UPDATE manacommunity.smart_meters SET flat_number = unit_number WHERE flat_number IS NULL AND unit_number IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='smart_meters' AND column_name='meter_serial_number') THEN
+                    EXECUTE 'UPDATE manacommunity.smart_meters SET meter_serial = meter_serial_number WHERE meter_serial IS NULL AND meter_serial_number IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.sms_message') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_message' AND column_name='provider') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_message SET provider_name = provider WHERE provider_name IS NULL AND provider IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.sms_delivery_event') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_delivery_event' AND column_name='payload') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_delivery_event SET raw_payload = payload WHERE raw_payload IS NULL AND payload IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.sms_cost_record') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_cost_record' AND column_name='provider') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_cost_record SET provider_name = provider WHERE provider_name IS NULL AND provider IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_cost_record' AND column_name='message_units') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_cost_record SET segments = message_units WHERE segments IS NULL AND message_units IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_cost_record' AND column_name='created_at') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_cost_record SET recorded_at = created_at WHERE recorded_at IS NULL AND created_at IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.bulk_sms_campaign') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='bulk_sms_campaign' AND column_name='campaign_reference') THEN
+                    EXECUTE 'UPDATE manacommunity.bulk_sms_campaign SET name = campaign_reference WHERE name IS NULL AND campaign_reference IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='bulk_sms_campaign' AND column_name='recipient_count') THEN
+                    EXECUTE 'UPDATE manacommunity.bulk_sms_campaign SET total_recipients = recipient_count WHERE total_recipients IS NULL AND recipient_count IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='bulk_sms_campaign' AND column_name='created_by') THEN
+                    EXECUTE 'UPDATE manacommunity.bulk_sms_campaign SET created_by_user_id = created_by WHERE created_by_user_id IS NULL AND created_by IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='bulk_sms_campaign' AND column_name='approved_by') THEN
+                    EXECUTE 'UPDATE manacommunity.bulk_sms_campaign SET approved_by_user_id = approved_by WHERE approved_by_user_id IS NULL AND approved_by IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='bulk_sms_campaign' AND column_name='variables') THEN
+                    EXECUTE 'UPDATE manacommunity.bulk_sms_campaign SET template_variables = variables WHERE template_variables IS NULL AND variables IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.sms_template') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_template' AND column_name='template_name') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_template SET name = template_name WHERE name IS NULL AND template_name IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_template' AND column_name='content') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_template SET body = content WHERE body IS NULL AND content IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='sms_template' AND column_name='provider_template_id') THEN
+                    EXECUTE 'UPDATE manacommunity.sms_template SET dlt_template_id = provider_template_id WHERE dlt_template_id IS NULL AND provider_template_id IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_reviews') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_reviews' AND column_name='comment') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_reviews SET content = comment WHERE content IS NULL AND comment IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_review_media') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_review_media' AND column_name='url') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_review_media SET media_url = url WHERE media_url IS NULL AND url IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_vendor_performance') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='average_rating') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET avg_rating = average_rating WHERE avg_rating IS NULL AND average_rating IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='jobs_completed') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET completed_bookings = jobs_completed WHERE completed_bookings IS NULL AND jobs_completed IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='jobs_cancelled') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET cancelled_bookings = jobs_cancelled WHERE cancelled_bookings IS NULL AND jobs_cancelled IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='sla_compliance_percent') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET on_time_completion_rate = sla_compliance_percent WHERE on_time_completion_rate IS NULL AND sla_compliance_percent IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='average_response_minutes') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET response_time_minutes = average_response_minutes WHERE response_time_minutes IS NULL AND average_response_minutes IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_vendor_performance' AND column_name='revenue') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_vendor_performance SET total_revenue = revenue WHERE total_revenue IS NULL AND revenue IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_notification_preferences') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_notification_preferences' AND column_name='event_type') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_notification_preferences SET notification_type = event_type WHERE notification_type IS NULL AND event_type IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_notification_templates') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_notification_templates' AND column_name='event_type') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_notification_templates SET code = event_type WHERE code IS NULL AND event_type IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_notification_templates' AND column_name='subject') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_notification_templates SET name = subject WHERE name IS NULL AND subject IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_ai_recommendations') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_ai_recommendations' AND column_name='context_type') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_ai_recommendations SET recommendation_type = context_type WHERE recommendation_type IS NULL AND context_type IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_ai_recommendations' AND column_name='score') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_ai_recommendations SET confidence_score = score WHERE confidence_score IS NULL AND score IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_ai_predictions') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_ai_predictions' AND column_name='entity_id') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_ai_predictions SET vendor_id = entity_id WHERE vendor_id IS NULL AND entity_id IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_ai_predictions' AND column_name='confidence') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_ai_predictions SET confidence_score = confidence WHERE confidence_score IS NULL AND confidence IS NOT NULL';
+                  END IF;
+                END IF;
+
+                IF to_regclass('manacommunity.vms_audit_log') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_audit_log' AND column_name='old_value') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_audit_log SET old_values = old_value WHERE old_values IS NULL AND old_value IS NOT NULL';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='vms_audit_log' AND column_name='new_value') THEN
+                    EXECUTE 'UPDATE manacommunity.vms_audit_log SET new_values = new_value WHERE new_values IS NULL AND new_value IS NOT NULL';
+                  END IF;
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.governance_vault_document DROP COLUMN IF EXISTS file_size_kb;
+              ALTER TABLE manacommunity.governance_vault_document DROP COLUMN IF EXISTS file_type;
+              ALTER TABLE manacommunity.governance_vault_document DROP COLUMN IF EXISTS uploaded_by;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS escrow_hold_amount;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS delivery_address;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS special_notes;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS collector_pin;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS collector_name;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS collector_relation;
+              ALTER TABLE manacommunity.guard_shift DROP COLUMN IF EXISTS area;
+              ALTER TABLE manacommunity.guard_shift DROP COLUMN IF EXISTS checkpoints_completed;
+              ALTER TABLE manacommunity.guard_shift DROP COLUMN IF EXISTS total_checkpoints;
+              ALTER TABLE manacommunity.hr_appraisal_cycles DROP COLUMN IF EXISTS appraisal_start;
+              ALTER TABLE manacommunity.hr_appraisal_cycles DROP COLUMN IF EXISTS appraisal_end;
+              ALTER TABLE manacommunity.hr_appraisal_forms DROP COLUMN IF EXISTS reviewer_employee_id;
+              ALTER TABLE manacommunity.hr_appraisal_forms DROP COLUMN IF EXISTS final_comments;
+              ALTER TABLE manacommunity.hr_career_paths DROP COLUMN IF EXISTS target_date;
+              ALTER TABLE manacommunity.hr_career_paths DROP COLUMN IF EXISTS development_activities;
+              ALTER TABLE manacommunity.hr_certifications DROP COLUMN IF EXISTS name;
+              ALTER TABLE manacommunity.hr_certifications DROP COLUMN IF EXISTS issuing_body;
+              ALTER TABLE manacommunity.hr_certifications DROP COLUMN IF EXISTS is_verified;
+              ALTER TABLE manacommunity.hr_feedback_responses DROP COLUMN IF EXISTS reviewer_employee_id;
+              ALTER TABLE manacommunity.hr_feedback_responses DROP COLUMN IF EXISTS general_comments;
+              ALTER TABLE manacommunity.hr_interviews DROP COLUMN IF EXISTS location;
+              ALTER TABLE manacommunity.hr_interviews DROP COLUMN IF EXISTS status;
+              ALTER TABLE manacommunity.hr_job_postings DROP COLUMN IF EXISTS department_id;
+              ALTER TABLE manacommunity.hr_offers DROP COLUMN IF EXISTS proposed_joining_date;
+              ALTER TABLE manacommunity.hr_offers DROP COLUMN IF EXISTS offer_letter_url;
+              ALTER TABLE manacommunity.hr_offers DROP COLUMN IF EXISTS expiry_date;
+              ALTER TABLE manacommunity.hr_offers DROP COLUMN IF EXISTS response_date;
+              ALTER TABLE manacommunity.hr_applicants DROP COLUMN IF EXISTS current_employer;
+              ALTER TABLE manacommunity.hr_applicants DROP COLUMN IF EXISTS experience_years;
+              ALTER TABLE manacommunity.hr_applicants DROP COLUMN IF EXISTS expected_salary;
+              ALTER TABLE manacommunity.mw_duty_handovers DROP COLUMN IF EXISTS handover_from;
+              ALTER TABLE manacommunity.mw_duty_handovers DROP COLUMN IF EXISTS handover_to;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS document_type;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS document_number;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS rejection_reason;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS front_image_url;
+              ALTER TABLE manacommunity.kyc_document DROP COLUMN IF EXISTS back_image_url;
+              ALTER TABLE manacommunity.market_inventory_reservations DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.market_inventory_reservations DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.market_seller_profiles DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.market_seller_profiles DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.market_settlement_records DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.market_settlement_records DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_customer_profile DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.commerce_customer_profile DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_dispute DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.commerce_dispute DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_payment DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.commerce_payment DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_review DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.commerce_review DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_settlement DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.commerce_settlement DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.commerce_flash_sale_item DROP COLUMN IF EXISTS version;
+              ALTER TABLE manacommunity.commerce_loyalty_account DROP COLUMN IF EXISTS version;
+              ALTER TABLE manacommunity.community_flat DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.community_flat DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.flat_membership DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.flat_membership DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.flat_dependent_member DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.flat_dependent_member DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.community_graph_profile DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.community_graph_profile DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS reported_by;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS content_type;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS content_id;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS description;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS reviewed_by;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS review_note;
+              ALTER TABLE manacommunity.content_report DROP COLUMN IF EXISTS reviewed_at;
+              ALTER TABLE manacommunity.post DROP COLUMN IF EXISTS is_official;
+              ALTER TABLE manacommunity.post DROP COLUMN IF EXISTS is_pinned;
+              ALTER TABLE manacommunity.post DROP COLUMN IF EXISTS is_deleted;
+              ALTER TABLE manacommunity.post DROP COLUMN IF EXISTS moderation_note;
+              ALTER TABLE manacommunity.post_comment DROP COLUMN IF EXISTS is_pinned;
+              ALTER TABLE manacommunity.post_comment DROP COLUMN IF EXISTS is_accepted_answer;
+              ALTER TABLE manacommunity.post_comment DROP COLUMN IF EXISTS is_deleted;
+              ALTER TABLE manacommunity.post_comment DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.hashtag DROP COLUMN IF EXISTS is_trending;
+              ALTER TABLE manacommunity.smart_meters DROP COLUMN IF EXISTS flat_number;
+              ALTER TABLE manacommunity.smart_meters DROP COLUMN IF EXISTS meter_serial;
+              ALTER TABLE manacommunity.smart_meters DROP COLUMN IF EXISTS location;
+              ALTER TABLE manacommunity.smart_meters DROP COLUMN IF EXISTS active;
+              ALTER TABLE manacommunity.smart_meters DROP COLUMN IF EXISTS last_reading_date;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS provider_name;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS provider_response;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS segments;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS campaign_id;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS reference_type;
+              ALTER TABLE manacommunity.sms_message DROP COLUMN IF EXISTS reference_id;
+              ALTER TABLE manacommunity.sms_delivery_event DROP COLUMN IF EXISTS sms_message_id;
+              ALTER TABLE manacommunity.sms_delivery_event DROP COLUMN IF EXISTS raw_payload;
+              ALTER TABLE manacommunity.sms_delivery_event DROP COLUMN IF EXISTS event_timestamp;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS provider_name;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS provider_message_id;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS to_number;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS segments;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS cost_usd;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS cost_inr;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS billing_date;
+              ALTER TABLE manacommunity.sms_cost_record DROP COLUMN IF EXISTS recorded_at;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS name;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS description;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS message_type;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS total_recipients;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS delivered_count;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS created_by_user_id;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS approved_by_user_id;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS estimated_cost_usd;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS actual_cost_usd;
+              ALTER TABLE manacommunity.bulk_sms_campaign DROP COLUMN IF EXISTS template_variables;
+              ALTER TABLE manacommunity.sms_otp_transaction DROP COLUMN IF EXISTS client_ip;
+              ALTER TABLE manacommunity.sms_otp_transaction DROP COLUMN IF EXISTS sms_message_id;
+              ALTER TABLE manacommunity.sms_template DROP COLUMN IF EXISTS name;
+              ALTER TABLE manacommunity.sms_template DROP COLUMN IF EXISTS body;
+              ALTER TABLE manacommunity.sms_template DROP COLUMN IF EXISTS dlt_template_id;
+              ALTER TABLE manacommunity.sms_template DROP COLUMN IF EXISTS max_length;
+              ALTER TABLE manacommunity.sms_template DROP COLUMN IF EXISTS is_unicode;
+              ALTER TABLE manacommunity.user_privacy_settings DROP COLUMN IF EXISTS show_vehicle_in_directory;
+              ALTER TABLE manacommunity.user_privacy_settings DROP COLUMN IF EXISTS emergency_contact_restricted;
+              ALTER TABLE manacommunity.user_sms_preference DROP COLUMN IF EXISTS notification_type;
+              ALTER TABLE manacommunity.user_sms_preference DROP COLUMN IF EXISTS whatsapp_enabled;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS comment;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS vendor_reply;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS vendor_replied_at;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS reported;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS report_reason;
+              ALTER TABLE manacommunity.vms_ratings DROP COLUMN IF EXISTS is_anonymous;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS vendor_id;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS user_id;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS content;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS pros;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS cons;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS is_verified_purchase;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS vendor_reply;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS vendor_reply_at;
+              ALTER TABLE manacommunity.vms_reviews DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE manacommunity.vms_review_media DROP COLUMN IF EXISTS media_url;
+              ALTER TABLE manacommunity.vms_review_media DROP COLUMN IF EXISTS caption;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS avg_rating;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS total_ratings;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS total_bookings;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS completed_bookings;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS cancelled_bookings;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS on_time_completion_rate;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS response_time_minutes;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS total_revenue;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS performance_score;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS performance_tier;
+              ALTER TABLE manacommunity.vms_vendor_performance DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS period_type;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS bookings_count;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS revenue;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS avg_rating;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS completion_rate;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS on_time_rate;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS new_customers;
+              ALTER TABLE manacommunity.vms_vendor_performance_snapshots DROP COLUMN IF EXISTS repeat_customers;
+              ALTER TABLE manacommunity.vms_notification_logs DROP COLUMN IF EXISTS read_at;
+              ALTER TABLE manacommunity.vms_notification_logs DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE manacommunity.vms_notification_preferences DROP COLUMN IF EXISTS notification_type;
+              ALTER TABLE manacommunity.vms_notification_preferences DROP COLUMN IF EXISTS channel;
+              ALTER TABLE manacommunity.vms_notification_preferences DROP COLUMN IF EXISTS is_enabled;
+              ALTER TABLE manacommunity.vms_notification_preferences DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE manacommunity.vms_notification_preferences DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.vms_notification_templates DROP COLUMN IF EXISTS code;
+              ALTER TABLE manacommunity.vms_notification_templates DROP COLUMN IF EXISTS name;
+              ALTER TABLE manacommunity.vms_notification_templates DROP COLUMN IF EXISTS status;
+              ALTER TABLE manacommunity.vms_ai_recommendations DROP COLUMN IF EXISTS recommendation_type;
+              ALTER TABLE manacommunity.vms_ai_recommendations DROP COLUMN IF EXISTS confidence_score;
+              ALTER TABLE manacommunity.vms_ai_recommendations DROP COLUMN IF EXISTS is_clicked;
+              ALTER TABLE manacommunity.vms_ai_recommendations DROP COLUMN IF EXISTS is_booked;
+              ALTER TABLE manacommunity.vms_ai_predictions DROP COLUMN IF EXISTS vendor_id;
+              ALTER TABLE manacommunity.vms_ai_predictions DROP COLUMN IF EXISTS confidence_score;
+              ALTER TABLE manacommunity.vms_ai_predictions DROP COLUMN IF EXISTS input_features;
+              ALTER TABLE manacommunity.vms_audit_log DROP COLUMN IF EXISTS old_values;
+              ALTER TABLE manacommunity.vms_audit_log DROP COLUMN IF EXISTS new_values;
+              ALTER TABLE manacommunity.vms_audit_log DROP COLUMN IF EXISTS user_agent;
+
+  - changeSet:
+      id: "202612230511-012-v335__align_numeric_and_float_types"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V335__align_numeric_and_float_types.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V335: Align column types between JPA entities and database for Float/Double types
+              -- Converts columns mapped to Double in JPA entities to DOUBLE PRECISION in PostgreSQL.
+              -- All statements are safe, idempotent, and non-destructive.
+
+              DO $$
+              BEGIN
+                -- 1. hr_attendance_logs: latitude & longitude
+                IF to_regclass('manacommunity.hr_attendance_logs') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_attendance_logs' AND column_name='latitude') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_attendance_logs ALTER COLUMN latitude TYPE DOUBLE PRECISION USING latitude::DOUBLE PRECISION';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_attendance_logs' AND column_name='longitude') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_attendance_logs ALTER COLUMN longitude TYPE DOUBLE PRECISION USING longitude::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 2. hr_job_postings: min_salary & max_salary
+                IF to_regclass('manacommunity.hr_job_postings') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_job_postings' AND column_name='min_salary') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_job_postings ALTER COLUMN min_salary TYPE DOUBLE PRECISION USING min_salary::DOUBLE PRECISION';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_job_postings' AND column_name='max_salary') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_job_postings ALTER COLUMN max_salary TYPE DOUBLE PRECISION USING max_salary::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 3. hr_leave_balances: total_balance, used_balance, remaining_balance
+                IF to_regclass('manacommunity.hr_leave_balances') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_leave_balances' AND column_name='total_balance') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_leave_balances ALTER COLUMN total_balance TYPE DOUBLE PRECISION USING total_balance::DOUBLE PRECISION';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_leave_balances' AND column_name='used_balance') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_leave_balances ALTER COLUMN used_balance TYPE DOUBLE PRECISION USING used_balance::DOUBLE PRECISION';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_leave_balances' AND column_name='remaining_balance') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_leave_balances ALTER COLUMN remaining_balance TYPE DOUBLE PRECISION USING remaining_balance::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 4. hr_leave_requests: total_days
+                IF to_regclass('manacommunity.hr_leave_requests') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_leave_requests' AND column_name='total_days') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_leave_requests ALTER COLUMN total_days TYPE DOUBLE PRECISION USING total_days::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 5. hr_offers: offered_salary
+                IF to_regclass('manacommunity.hr_offers') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_offers' AND column_name='offered_salary') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_offers ALTER COLUMN offered_salary TYPE DOUBLE PRECISION USING offered_salary::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 6. post: price
+                IF to_regclass('manacommunity.post') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='post' AND column_name='price') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.post ALTER COLUMN price TYPE DOUBLE PRECISION USING price::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 7. group_buy_deal: vendor_rating
+                IF to_regclass('manacommunity.group_buy_deal') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='group_buy_deal' AND column_name='vendor_rating') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.group_buy_deal ALTER COLUMN vendor_rating TYPE DOUBLE PRECISION USING vendor_rating::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+
+                -- 8. group_buy_demand_offer: vendor_rating
+                IF to_regclass('manacommunity.group_buy_demand_offer') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='group_buy_demand_offer' AND column_name='vendor_rating') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.group_buy_demand_offer ALTER COLUMN vendor_rating TYPE DOUBLE PRECISION USING vendor_rating::DOUBLE PRECISION';
+                  END IF;
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230511-013-v336__align_integer_and_smallint_types"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V336__align_integer_and_smallint_types.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V336: Align Integer and Smallint column types between JPA entities and database
+              -- Resolves hr_goals.weightage decimal-to-integer mismatch and widens legacy smallint columns to INT.
+              -- All statements are safe, idempotent, and non-destructive.
+
+              DO $$
+              BEGIN
+                -- 1. hr_goals: weightage
+                IF to_regclass('manacommunity.hr_goals') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='hr_goals' AND column_name='weightage') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.hr_goals ALTER COLUMN weightage TYPE INT USING ROUND(COALESCE(weightage, 0))::INT';
+                  END IF;
+                END IF;
+
+                -- 2. community_block_config: total_floors, flats_per_floor
+                IF to_regclass('manacommunity.community_block_config') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='community_block_config' AND column_name='total_floors') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.community_block_config ALTER COLUMN total_floors TYPE INT';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='community_block_config' AND column_name='flats_per_floor') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.community_block_config ALTER COLUMN flats_per_floor TYPE INT';
+                  END IF;
+                END IF;
+
+                -- 3. cpos_crm_sales_target: period_month, period_year
+                IF to_regclass('manacommunity.cpos_crm_sales_target') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='cpos_crm_sales_target' AND column_name='period_month') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.cpos_crm_sales_target ALTER COLUMN period_month TYPE INT';
+                  END IF;
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='cpos_crm_sales_target' AND column_name='period_year') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.cpos_crm_sales_target ALTER COLUMN period_year TYPE INT';
+                  END IF;
+                END IF;
+
+                -- 4. mobility_airport_ride_request: time_window_minutes
+                IF to_regclass('manacommunity.mobility_airport_ride_request') IS NOT NULL THEN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='manacommunity' AND table_name='mobility_airport_ride_request' AND column_name='time_window_minutes') THEN
+                    EXECUTE 'ALTER TABLE manacommunity.mobility_airport_ride_request ALTER COLUMN time_window_minutes TYPE INT';
+                  END IF;
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230511-014-v338__align_vms_contracts_aud_and_envers_schema"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V338__align_vms_contracts_aud_and_envers_schema.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V338: Align Hibernate Envers audit schema
+              -- Adds termination_reason to vms_contracts_aud and ensures app_user_aud
+              -- and consent_records_aud schema alignment.
+              -- Idempotent and backwards-compatible.
+              -- ============================================================================
+
+              -- 1. vms_contracts: ensure termination_reason exists
+              ALTER TABLE IF EXISTS manacommunity.vms_contracts
+                  ADD COLUMN IF NOT EXISTS termination_reason VARCHAR(1000);
+
+              -- 2. vms_contracts_aud: add missing termination_reason column
+              ALTER TABLE IF EXISTS manacommunity.vms_contracts_aud
+                  ADD COLUMN IF NOT EXISTS termination_reason VARCHAR(1000);
+
+              -- 3. app_user_aud: ensure organization_id exists
+              ALTER TABLE IF EXISTS manacommunity.app_user_aud
+                  ADD COLUMN IF NOT EXISTS organization_id BIGINT;
+
+              -- 4. consent_records_aud: ensure table exists for DPDP ConsentRecord @Audited entity
+              CREATE TABLE IF NOT EXISTS manacommunity.consent_records_aud (
+                  id                   BIGINT    NOT NULL,
+                  rev                  INT       NOT NULL REFERENCES manacommunity.revinfo(rev),
+                  revtype              SMALLINT  NOT NULL,
+                  user_id              BIGINT,
+                  consent_purpose      VARCHAR(50),
+                  granted              BOOLEAN,
+                  source_ip            VARCHAR(50),
+                  collection_point     VARCHAR(30),
+                  notice_version       VARCHAR(20),
+                  created_at           TIMESTAMP,
+                  PRIMARY KEY (id, rev)
+              );
+              CREATE INDEX IF NOT EXISTS idx_consent_records_aud_rev ON manacommunity.consent_records_aud (rev);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.consent_records_aud CASCADE;
+              ALTER TABLE manacommunity.vms_contracts DROP COLUMN IF EXISTS termination_reason;
+              ALTER TABLE manacommunity.vms_contracts_aud DROP COLUMN IF EXISTS termination_reason;
+              ALTER TABLE manacommunity.app_user_aud DROP COLUMN IF EXISTS organization_id;
+
+  - changeSet:
+      id: "202612230511-015-v360__workflow_transition_history"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V360__workflow_transition_history.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Workflow definitions (reference data for allowed transitions)
+              CREATE TABLE IF NOT EXISTS workflow_definition (
+                  id           VARCHAR(60)  PRIMARY KEY,
+                  display_name VARCHAR(100) NOT NULL,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS workflow_transition_rule (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  workflow_id     VARCHAR(60)  NOT NULL REFERENCES workflow_definition(id),
+                  from_status     VARCHAR(60)  NOT NULL,
+                  to_status       VARCHAR(60)  NOT NULL,
+                  allowed_roles   TEXT         NOT NULL,  -- comma-separated role names
+                  reason_required BOOLEAN      NOT NULL DEFAULT FALSE,
+                  display_label   VARCHAR(100),
+                  sort_order      SMALLINT     NOT NULL DEFAULT 0,
+                  UNIQUE(workflow_id, from_status, to_status)
+              );
+
+              -- Full audit trail of every status transition across all modules
+              CREATE TABLE IF NOT EXISTS workflow_transition_history (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  workflow_id     VARCHAR(60)  NOT NULL,
+                  entity_type     VARCHAR(60)  NOT NULL,
+                  entity_id       VARCHAR(100) NOT NULL,
+                  community_id    BIGINT       NOT NULL,
+                  from_status     VARCHAR(60)  NOT NULL,
+                  to_status       VARCHAR(60)  NOT NULL,
+                  actor_user_id   BIGINT,
+                  actor_role      VARCHAR(30),
+                  reason          TEXT,
+                  metadata        JSONB,
+                  idempotency_key VARCHAR(200) UNIQUE,
+                  transitioned_at TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_wth_entity    ON workflow_transition_history(entity_type, entity_id);
+              CREATE INDEX IF NOT EXISTS idx_wth_community ON workflow_transition_history(community_id, transitioned_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_wth_actor     ON workflow_transition_history(actor_user_id);
+
+              -- Seed four reference workflow definitions
+              INSERT INTO workflow_definition(id, display_name) VALUES
+                ('BOOKING',            'Service Booking'),
+                ('ORDER',              'Commerce Order'),
+                ('TRIP_BOOKING',       'Trip Booking'),
+                ('MAINTENANCE_TICKET', 'Maintenance Ticket')
+              ON CONFLICT (id) DO NOTHING;
+
+              -- BOOKING transitions
+              INSERT INTO workflow_transition_rule(workflow_id, from_status, to_status, allowed_roles, reason_required, display_label, sort_order) VALUES
+                ('BOOKING','DRAFT',       'PENDING',      'RESIDENT,ADMIN,SUPER_ADMIN',         false,'Submit',          1),
+                ('BOOKING','PENDING',     'CONFIRMED',    'VENDOR,ADMIN,SUPER_ADMIN',           false,'Confirm',         1),
+                ('BOOKING','PENDING',     'CANCELLED',    'RESIDENT,VENDOR,ADMIN,SUPER_ADMIN',true, 'Cancel',          2),
+                ('BOOKING','CONFIRMED',   'IN_PROGRESS',  'VENDOR,ADMIN,SUPER_ADMIN',           false,'Start Service',   1),
+                ('BOOKING','CONFIRMED',   'CANCELLED',    'RESIDENT,VENDOR,ADMIN,SUPER_ADMIN',true, 'Cancel',          2),
+                ('BOOKING','IN_PROGRESS', 'COMPLETED',    'VENDOR,ADMIN,SUPER_ADMIN,RESIDENT',false,'Mark Complete',   1),
+                ('BOOKING','IN_PROGRESS', 'CANCELLED',    'ADMIN,SUPER_ADMIN',                   true, 'Cancel',          2),
+                ('BOOKING','COMPLETED',   'REFUNDED',     'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',  1),
+                ('BOOKING','CANCELLED',   'REFUNDED',     'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',  1)
+              ON CONFLICT (workflow_id, from_status, to_status) DO NOTHING;
+
+              -- ORDER transitions
+              INSERT INTO workflow_transition_rule(workflow_id, from_status, to_status, allowed_roles, reason_required, display_label, sort_order) VALUES
+                ('ORDER','CREATED',         'ACCEPTED',         'VENDOR,ADMIN,SUPER_ADMIN',          false,'Accept Order',     1),
+                ('ORDER','CREATED',         'CANCELLED',        'RESIDENT,VENDOR,ADMIN,SUPER_ADMIN',true, 'Cancel',           2),
+                ('ORDER','ACCEPTED',        'PROCESSING',       'VENDOR,ADMIN,SUPER_ADMIN',          false,'Start Processing', 1),
+                ('ORDER','ACCEPTED',        'CANCELLED',        'VENDOR,ADMIN,SUPER_ADMIN',          true, 'Cancel',           2),
+                ('ORDER','PROCESSING',      'READY',            'VENDOR,ADMIN,SUPER_ADMIN',          false,'Mark Ready',       1),
+                ('ORDER','READY',           'OUT_FOR_DELIVERY', 'VENDOR,GUARD,ADMIN,SUPER_ADMIN',  false,'Dispatch',         1),
+                ('ORDER','READY',           'COMPLETED',        'VENDOR,ADMIN,SUPER_ADMIN',          false,'Pickup Complete',  2),
+                ('ORDER','OUT_FOR_DELIVERY','DELIVERED',        'GUARD,VENDOR,ADMIN,SUPER_ADMIN',  false,'Mark Delivered',   1),
+                ('ORDER','DELIVERED',       'COMPLETED',        'RESIDENT,VENDOR,ADMIN,SUPER_ADMIN',false,'Confirm Receipt', 1),
+                ('ORDER','DELIVERED',       'DISPUTED',         'RESIDENT',                              true, 'Raise Dispute',    2),
+                ('ORDER','COMPLETED',       'REFUNDED',         'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',   1),
+                ('ORDER','DISPUTED',        'REFUNDED',         'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',   1),
+                ('ORDER','DISPUTED',        'COMPLETED',        'ADMIN,SUPER_ADMIN',                   true, 'Resolve Dispute',  2)
+              ON CONFLICT (workflow_id, from_status, to_status) DO NOTHING;
+
+              -- TRIP_BOOKING transitions
+              INSERT INTO workflow_transition_rule(workflow_id, from_status, to_status, allowed_roles, reason_required, display_label, sort_order) VALUES
+                ('TRIP_BOOKING','PENDING',    'CONFIRMED',  'ADMIN,SUPER_ADMIN',                   false,'Confirm Seat',    1),
+                ('TRIP_BOOKING','PENDING',    'CANCELLED',  'RESIDENT,ADMIN,SUPER_ADMIN',         true, 'Cancel',          2),
+                ('TRIP_BOOKING','CONFIRMED',  'IN_PROGRESS','ADMIN,SUPER_ADMIN',                   false,'Trip Departed',   1),
+                ('TRIP_BOOKING','CONFIRMED',  'CANCELLED',  'RESIDENT,ADMIN,SUPER_ADMIN',         true, 'Cancel',          2),
+                ('TRIP_BOOKING','IN_PROGRESS','COMPLETED',  'ADMIN,SUPER_ADMIN',                   false,'Trip Completed',  1),
+                ('TRIP_BOOKING','COMPLETED',  'REFUNDED',   'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',  1),
+                ('TRIP_BOOKING','CANCELLED',  'REFUNDED',   'ADMIN,SUPER_ADMIN',                   true, 'Process Refund',  1)
+              ON CONFLICT (workflow_id, from_status, to_status) DO NOTHING;
+
+              -- MAINTENANCE_TICKET transitions
+              INSERT INTO workflow_transition_rule(workflow_id, from_status, to_status, allowed_roles, reason_required, display_label, sort_order) VALUES
+                ('MAINTENANCE_TICKET','OPEN',          'IN_PROGRESS',    'STAFF,ADMIN,SUPER_ADMIN',          false,'Assign & Start',   1),
+                ('MAINTENANCE_TICKET','OPEN',          'CANCELLED',      'RESIDENT,ADMIN,SUPER_ADMIN',        true, 'Cancel',           2),
+                ('MAINTENANCE_TICKET','IN_PROGRESS',   'PENDING_REVIEW', 'STAFF,ADMIN,SUPER_ADMIN',          false,'Submit for Review', 1),
+                ('MAINTENANCE_TICKET','IN_PROGRESS',   'CANCELLED',      'ADMIN,SUPER_ADMIN',                  true, 'Cancel',           2),
+                ('MAINTENANCE_TICKET','PENDING_REVIEW','RESOLVED',       'RESIDENT,ADMIN,SUPER_ADMIN',        false,'Confirm Resolved', 1),
+                ('MAINTENANCE_TICKET','PENDING_REVIEW','IN_PROGRESS',    'RESIDENT,ADMIN,SUPER_ADMIN',        true, 'Reopen',           2),
+                ('MAINTENANCE_TICKET','RESOLVED',      'CLOSED',         'ADMIN,SUPER_ADMIN',                  false,'Close',            1),
+                ('MAINTENANCE_TICKET','RESOLVED',      'REOPENED',       'RESIDENT,ADMIN,SUPER_ADMIN',        true, 'Reopen',           1),
+                ('MAINTENANCE_TICKET','REOPENED',      'IN_PROGRESS',    'STAFF,ADMIN,SUPER_ADMIN',          false,'Resume Work',      1),
+                ('MAINTENANCE_TICKET','CLOSED',        'REOPENED',       'ADMIN,SUPER_ADMIN',                  true, 'Reopen',           1)
+              ON CONFLICT (workflow_id, from_status, to_status) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS workflow_transition_history CASCADE;
+              DROP TABLE IF EXISTS workflow_transition_rule CASCADE;
+              DROP TABLE IF EXISTS workflow_definition CASCADE;
+
+  - changeSet:
+      id: "202612230511-016-v361__document_management"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V361__document_management.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE document_category AS ENUM (
+                'RENTAL_AGREEMENT', 'DOCTOR_DOCUMENT', 'VENDOR_KYC',
+                'SPORTS_WAIVER', 'INSURANCE_DOCUMENT', 'INVOICE',
+                'EVENT_SPONSORSHIP_CONTRACT', 'GOVERNANCE_RECORD', 'OTHER'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              DO $$ BEGIN
+                CREATE TYPE document_status AS ENUM (
+                'PENDING_SCAN', 'ACTIVE', 'EXPIRED', 'ARCHIVED', 'DELETED'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              DO $$ BEGIN
+                CREATE TYPE doc_scan_status AS ENUM (
+                'PENDING', 'CLEAN', 'INFECTED', 'SCAN_FAILED'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              DO $$ BEGIN
+                CREATE TYPE doc_access_level AS ENUM (
+                'OWNER_ONLY', 'COMMUNITY_ADMIN', 'COMMUNITY', 'PUBLIC'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS document (
+                id                   BIGSERIAL PRIMARY KEY,
+                community_id         BIGINT       NOT NULL,
+                title                VARCHAR(255) NOT NULL,
+                description          TEXT,
+                category             document_category NOT NULL,
+                entity_type          VARCHAR(60),
+                entity_id            VARCHAR(100),
+                owner_user_id        BIGINT,
+                status               document_status NOT NULL DEFAULT 'PENDING_SCAN',
+                access_level         doc_access_level NOT NULL DEFAULT 'OWNER_ONLY',
+                expires_at           TIMESTAMP,
+                reminder_days_before INT          NOT NULL DEFAULT 30,
+                retention_days       INT,
+                legal_hold           BOOLEAN      NOT NULL DEFAULT FALSE,
+                created_by           BIGINT,
+                created_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+                updated_at           TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS document_version (
+                id                BIGSERIAL PRIMARY KEY,
+                document_id       BIGINT       NOT NULL REFERENCES document(id),
+                version_number    INT          NOT NULL DEFAULT 1,
+                s3_key            VARCHAR(500) NOT NULL,
+                s3_bucket         VARCHAR(200) NOT NULL,
+                original_filename VARCHAR(500) NOT NULL,
+                content_type      VARCHAR(100),
+                file_size_bytes   BIGINT,
+                checksum_sha256   VARCHAR(64),
+                scan_status       doc_scan_status NOT NULL DEFAULT 'PENDING',
+                scan_completed_at TIMESTAMP,
+                is_current        BOOLEAN      NOT NULL DEFAULT TRUE,
+                uploaded_by       BIGINT,
+                uploaded_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                UNIQUE(document_id, version_number)
+              );
+
+              CREATE TABLE IF NOT EXISTS document_access_grant (
+                id           BIGSERIAL PRIMARY KEY,
+                document_id  BIGINT      NOT NULL REFERENCES document(id),
+                grantee_type VARCHAR(30) NOT NULL,
+                grantee_id   VARCHAR(100) NOT NULL,
+                permission   VARCHAR(30) NOT NULL,
+                granted_by   BIGINT,
+                granted_at   TIMESTAMP   NOT NULL DEFAULT NOW(),
+                expires_at   TIMESTAMP,
+                UNIQUE(document_id, grantee_type, grantee_id, permission)
+              );
+
+              CREATE TABLE IF NOT EXISTS document_download_log (
+                id                  BIGSERIAL PRIMARY KEY,
+                document_id         BIGINT    NOT NULL REFERENCES document(id),
+                version_id          BIGINT    NOT NULL REFERENCES document_version(id),
+                downloader_user_id  BIGINT,
+                ip_address          VARCHAR(45),
+                downloaded_at       TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_doc_community   ON document(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_doc_entity      ON document(entity_type, entity_id);
+              CREATE INDEX IF NOT EXISTS idx_doc_owner       ON document(owner_user_id);
+              CREATE INDEX IF NOT EXISTS idx_doc_category    ON document(community_id, category);
+              CREATE INDEX IF NOT EXISTS idx_doc_expires     ON document(expires_at) WHERE expires_at IS NOT NULL AND status = 'ACTIVE';
+              CREATE INDEX IF NOT EXISTS idx_dv_document     ON document_version(document_id, is_current);
+              CREATE INDEX IF NOT EXISTS idx_ddl_document    ON document_download_log(document_id, downloaded_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_dag_document    ON document_access_grant(document_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS document_download_log CASCADE;
+              DROP TABLE IF EXISTS document_access_grant CASCADE;
+              DROP TABLE IF EXISTS document_version CASCADE;
+              DROP TABLE IF EXISTS document CASCADE;
+              DROP TYPE IF EXISTS doc_access_level;
+              DROP TYPE IF EXISTS doc_scan_status;
+              DROP TYPE IF EXISTS document_status;
+              DROP TYPE IF EXISTS document_category;
+
+  - changeSet:
+      id: "202612230511-017-v362__mana_discover_search_index"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V362__mana_discover_search_index.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: search_index
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS search_index (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL,
+                  module          VARCHAR(60)  NOT NULL,
+                  entity_id       VARCHAR(100) NOT NULL,
+                  title           VARCHAR(500) NOT NULL,
+                  subtitle        VARCHAR(500),
+                  description     TEXT,
+                  tags            TEXT,
+                  image_url       VARCHAR(1000),
+                  deep_link_type  VARCHAR(60)  NOT NULL,
+                  deep_link_id    VARCHAR(100) NOT NULL,
+                  visibility      VARCHAR(30)  NOT NULL DEFAULT 'COMMUNITY',
+                  owner_user_id   BIGINT,
+                  metadata        TEXT,
+                  search_vector   TSVECTOR,
+                  is_active       BOOLEAN      NOT NULL DEFAULT TRUE,
+                  indexed_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE(community_id, module, entity_id)
+              );
+
+              CREATE OR REPLACE FUNCTION search_index_update_vector()
+              RETURNS TRIGGER AS $$
+              BEGIN
+                  NEW.search_vector :=
+                      setweight(to_tsvector('english', coalesce(NEW.title, '')), 'A') ||
+                      setweight(to_tsvector('english', coalesce(NEW.subtitle, '')), 'B') ||
+                      setweight(to_tsvector('english', coalesce(NEW.tags, '')), 'B') ||
+                      setweight(to_tsvector('english', coalesce(NEW.description, '')), 'C');
+                  NEW.updated_at := NOW();
+                  RETURN NEW;
+              END;
+              $$ LANGUAGE plpgsql;
+
+              DROP TRIGGER IF EXISTS trg_search_index_vector ON search_index;
+              CREATE TRIGGER trg_search_index_vector
+              BEFORE INSERT OR UPDATE OF title, subtitle, description, tags ON search_index
+              FOR EACH ROW EXECUTE FUNCTION search_index_update_vector();
+
+              CREATE INDEX IF NOT EXISTS idx_search_fts       ON search_index USING GIN(search_vector);
+              CREATE INDEX IF NOT EXISTS idx_search_community ON search_index(community_id, is_active);
+              CREATE INDEX IF NOT EXISTS idx_search_module    ON search_index(community_id, module, is_active);
+              CREATE INDEX IF NOT EXISTS idx_search_owner     ON search_index(owner_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS search_index CASCADE;
+
+  - changeSet:
+      id: "202612230511-018-v363__universal_calendar"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V363__universal_calendar.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Universal Calendar: personal events, reminders, family calendar, export tokens
+
+              CREATE TABLE IF NOT EXISTS personal_calendar_event (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL,
+                  creator_user_id BIGINT       NOT NULL,
+                  calendar_type   VARCHAR(40)  NOT NULL,
+                  title           VARCHAR(255) NOT NULL,
+                  description     TEXT,
+                  location        VARCHAR(500),
+                  start_time      TIMESTAMP    NOT NULL,
+                  end_time        TIMESTAMP    NOT NULL,
+                  all_day         BOOLEAN      NOT NULL DEFAULT FALSE,
+                  timezone        VARCHAR(60)  NOT NULL DEFAULT 'UTC',
+                  rrule           VARCHAR(500),
+                  rrule_until     TIMESTAMP,
+                  is_cancelled    BOOLEAN      NOT NULL DEFAULT FALSE,
+                  color           VARCHAR(10),
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS calendar_reminder (
+                  id                    BIGSERIAL    PRIMARY KEY,
+                  user_id               BIGINT       NOT NULL,
+                  event_source          VARCHAR(60)  NOT NULL,
+                  source_id             VARCHAR(100) NOT NULL,
+                  remind_minutes_before INT          NOT NULL DEFAULT 30,
+                  remind_at             TIMESTAMP    NOT NULL,
+                  sent                  BOOLEAN      NOT NULL DEFAULT FALSE,
+                  created_at            TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE(user_id, event_source, source_id, remind_minutes_before)
+              );
+
+              CREATE TABLE IF NOT EXISTS family_calendar_member (
+                  id          BIGSERIAL    PRIMARY KEY,
+                  family_id   VARCHAR(100) NOT NULL,
+                  user_id     BIGINT       NOT NULL,
+                  invited_by  BIGINT,
+                  joined_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE(family_id, user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS calendar_export_token (
+                  id         BIGSERIAL   PRIMARY KEY,
+                  user_id    BIGINT      NOT NULL UNIQUE,
+                  token      VARCHAR(64) NOT NULL UNIQUE,
+                  calendars  TEXT        NOT NULL DEFAULT 'ALL',
+                  created_at TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pce_user   ON personal_calendar_event(creator_user_id, start_time);
+              CREATE INDEX IF NOT EXISTS idx_pce_comm   ON personal_calendar_event(community_id, start_time);
+              CREATE INDEX IF NOT EXISTS idx_cr_user    ON calendar_reminder(user_id, remind_at) WHERE NOT sent;
+              CREATE INDEX IF NOT EXISTS idx_cr_pending ON calendar_reminder(remind_at) WHERE NOT sent;
+              CREATE INDEX IF NOT EXISTS idx_fcm_user   ON family_calendar_member(user_id);
+              CREATE INDEX IF NOT EXISTS idx_fcm_family ON family_calendar_member(family_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS calendar_export_token CASCADE;
+              DROP TABLE IF EXISTS family_calendar_member CASCADE;
+              DROP TABLE IF EXISTS calendar_reminder CASCADE;
+              DROP TABLE IF EXISTS personal_calendar_event CASCADE;
+
+  - changeSet:
+      id: "202612230511-019-v367__move_requests"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V367__move_requests.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE move_type AS ENUM ('MOVE_IN','MOVE_OUT');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE move_status AS ENUM ('REQUESTED','APPROVED','IN_PROGRESS','COMPLETED','CANCELLED','REJECTED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS move_request (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT NOT NULL,
+                  resident_user_id BIGINT NOT NULL,
+                  flat_number      VARCHAR(20) NOT NULL,
+                  move_type        move_type NOT NULL,
+                  planned_date     DATE NOT NULL,
+                  planned_time     TIME,
+                  vehicle_number   VARCHAR(20),
+                  movers_company   VARCHAR(255),
+                  contact_number   VARCHAR(15),
+                  status           move_status NOT NULL DEFAULT 'REQUESTED',
+                  reviewed_by      BIGINT,
+                  reviewed_at      TIMESTAMP,
+                  review_notes     TEXT,
+                  noc_issued       BOOLEAN NOT NULL DEFAULT FALSE,
+                  noc_issued_at    TIMESTAMP,
+                  created_at       TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS move_checklist_item (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  move_type       move_type NOT NULL,
+                  item_name       VARCHAR(255) NOT NULL,
+                  is_mandatory    BOOLEAN NOT NULL DEFAULT FALSE,
+                  display_order   INT NOT NULL DEFAULT 0
+              );
+
+              CREATE TABLE IF NOT EXISTS move_checklist_completion (
+                  id                BIGSERIAL PRIMARY KEY,
+                  move_request_id   BIGINT NOT NULL REFERENCES move_request(id),
+                  checklist_item_id BIGINT NOT NULL REFERENCES move_checklist_item(id),
+                  completed         BOOLEAN NOT NULL DEFAULT FALSE,
+                  completed_by      BIGINT,
+                  completed_at      TIMESTAMP,
+                  notes             TEXT,
+                  UNIQUE(move_request_id, checklist_item_id)
+              );
+
+              INSERT INTO move_checklist_item (community_id, move_type, item_name, is_mandatory, display_order) VALUES
+              (0, 'MOVE_IN',  'Key handover',                     TRUE,  1),
+              (0, 'MOVE_IN',  'Welcome kit provided',              FALSE, 2),
+              (0, 'MOVE_IN',  'Society rules acknowledged',        TRUE,  3),
+              (0, 'MOVE_IN',  'Security deposit collected',        TRUE,  4),
+              (0, 'MOVE_IN',  'ID proof verified',                 TRUE,  5),
+              (0, 'MOVE_OUT', 'Key returned',                      TRUE,  1),
+              (0, 'MOVE_OUT', 'No pending dues',                   TRUE,  2),
+              (0, 'MOVE_OUT', 'Property inspection done',          TRUE,  3),
+              (0, 'MOVE_OUT', 'Security deposit refund processed', FALSE, 4),
+              (0, 'MOVE_OUT', 'NOC from RWA',                      TRUE,  5);
+
+              CREATE INDEX IF NOT EXISTS idx_move_comm ON move_request(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_move_res  ON move_request(resident_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS move_checklist_completion CASCADE;
+              DROP TABLE IF EXISTS move_checklist_item CASCADE;
+              DROP TABLE IF EXISTS move_request CASCADE;
+              DROP TYPE IF EXISTS move_status;
+              DROP TYPE IF EXISTS move_type;
+
+  - changeSet:
+      id: "202612230511-020-v400__outbox_infrastructure"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V400__outbox_infrastructure.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: outbox_event
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS outbox_event (
+                  id              UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+                  aggregate_type  VARCHAR(100)  NOT NULL,
+                  aggregate_id    VARCHAR(255)  NOT NULL,
+                  event_type      VARCHAR(200)  NOT NULL,
+                  payload         JSONB         NOT NULL,
+                  community_id    BIGINT,
+                  status          VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+                  created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+                  published_at    TIMESTAMPTZ,
+                  retry_count     INT           NOT NULL DEFAULT 0,
+                  last_error      TEXT,
+                  CONSTRAINT chk_outbox_status CHECK (status IN ('PENDING','PUBLISHED','FAILED'))
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_outbox_pending ON outbox_event(created_at) WHERE status = 'PENDING';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS outbox_event CASCADE;
+
+  - changeSet:
+      id: "202612230511-021-v401__idempotency_keys"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V401__idempotency_keys.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: idempotency_key
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS idempotency_key (
+                  key_value       VARCHAR(100)  PRIMARY KEY,
+                  request_path    VARCHAR(500),
+                  request_hash    VARCHAR(64),
+                  response_status INT,
+                  response_body   TEXT,
+                  community_id    BIGINT,
+                  created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+                  expires_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW() + INTERVAL '24 hours'
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_idempotency_expires ON idempotency_key(expires_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS idempotency_key CASCADE;
+
+  - changeSet:
+      id: "202612230511-022-v402__audit_journal"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V402__audit_journal.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: audit_journal
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'audit_category') THEN
+                      CREATE TYPE audit_category AS ENUM (
+                          'BUSINESS', 'SECURITY', 'PRIVACY', 'FINANCIAL', 'OPERATIONAL'
+                      );
+                  END IF;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS audit_journal (
+                  id              BIGSERIAL       PRIMARY KEY,
+                  audit_id        UUID            NOT NULL DEFAULT gen_random_uuid(),
+                  category        audit_category  NOT NULL,
+                  community_id    BIGINT,
+                  actor_id        BIGINT,
+                  actor_type      VARCHAR(50),
+                  action          VARCHAR(200)    NOT NULL,
+                  entity_type     VARCHAR(100),
+                  entity_id       VARCHAR(255),
+                  details         JSONB,
+                  correlation_id  VARCHAR(100),
+                  ip_address      INET,
+                  created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+              );
+
+              -- Append-only: prevent UPDATE and DELETE at the database level
+              CREATE OR REPLACE RULE no_update_audit_journal AS ON UPDATE TO audit_journal DO INSTEAD NOTHING;
+              CREATE OR REPLACE RULE no_delete_audit_journal AS ON DELETE TO audit_journal DO INSTEAD NOTHING;
+
+              CREATE INDEX IF NOT EXISTS idx_audit_community_time  ON audit_journal(community_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_audit_journal_entity   ON audit_journal(entity_type, entity_id);
+              CREATE INDEX IF NOT EXISTS idx_audit_category_time   ON audit_journal(category, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_audit_journal_actor    ON audit_journal(actor_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS audit_journal CASCADE;
+              DROP TYPE IF EXISTS audit_category;
+
+  - changeSet:
+      id: "202612230511-023-v403__dpdp_consent_versioning"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V403__dpdp_consent_versioning.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- DPDP Act compliance: purpose-granular consent, versioned privacy notices, append-only records
+
+              CREATE TABLE IF NOT EXISTS privacy_notice_version (
+                  id              BIGSERIAL       PRIMARY KEY,
+                  version_code    VARCHAR(20)     NOT NULL UNIQUE,  -- e.g. 'v1.0', 'v1.1'
+                  effective_date  DATE            NOT NULL,
+                  content_hash    VARCHAR(64)     NOT NULL,          -- SHA-256 of notice text
+                  notice_url      VARCHAR(2048),
+                  is_current      BOOLEAN         NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+              );
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'consent_purpose_code') THEN
+                      CREATE TYPE consent_purpose_code AS ENUM (
+                          'SERVICE_OPERATION',
+                          'HEALTHCARE_DATA',
+                          'ANALYTICS',
+                          'MARKETING',
+                          'THIRD_PARTY_SHARING',
+                          'PROFILE_ENHANCEMENT',
+                          'PUSH_NOTIFICATIONS'
+                      );
+                  END IF;
+              END $$;
+
+              -- Append-only consent record (DPDP §6 — specific, informed, unconditional consent)
+              CREATE TABLE IF NOT EXISTS user_consent_record (
+                  id                      BIGSERIAL               PRIMARY KEY,
+                  record_id               UUID                    NOT NULL DEFAULT gen_random_uuid(),
+                  user_id                 BIGINT                  NOT NULL REFERENCES app_user(id),
+                  community_id            BIGINT                  REFERENCES community(id),
+                  purpose                 consent_purpose_code    NOT NULL,
+                  privacy_notice_version  VARCHAR(20)             NOT NULL,
+                  action                  VARCHAR(10)             NOT NULL CHECK (action IN ('GRANT', 'REVOKE')),
+                  actor_id                BIGINT,                 -- user_id of who performed the action
+                  ip_address              INET,
+                  user_agent              VARCHAR(512),
+                  created_at              TIMESTAMPTZ             NOT NULL DEFAULT NOW()
+              );
+
+              -- Append-only at DB level
+              CREATE OR REPLACE RULE no_update_user_consent AS ON UPDATE TO user_consent_record DO INSTEAD NOTHING;
+              CREATE OR REPLACE RULE no_delete_user_consent AS ON DELETE TO user_consent_record DO INSTEAD NOTHING;
+
+              CREATE INDEX IF NOT EXISTS idx_consent_user_purpose      ON user_consent_record(user_id, purpose, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_consent_record_community  ON user_consent_record(community_id, created_at DESC);
+
+              -- Data rights requests (DPDP §13 — right to access, correct, erase, nominate)
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'data_rights_request_type') THEN
+                      CREATE TYPE data_rights_request_type AS ENUM (
+                          'ACCESS', 'CORRECTION', 'ERASURE', 'NOMINATION', 'GRIEVANCE'
+                      );
+                  END IF;
+              END $$;
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'data_rights_request_status') THEN
+                      CREATE TYPE data_rights_request_status AS ENUM (
+                          'PENDING', 'IN_REVIEW', 'COMPLETED', 'REJECTED', 'WITHDRAWN'
+                      );
+                  END IF;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS data_rights_request (
+                  id              BIGSERIAL                       PRIMARY KEY,
+                  request_id      UUID                            NOT NULL DEFAULT gen_random_uuid(),
+                  user_id         BIGINT                          NOT NULL REFERENCES app_user(id),
+                  request_type    data_rights_request_type        NOT NULL,
+                  status          data_rights_request_status      NOT NULL DEFAULT 'PENDING',
+                  description     TEXT,
+                  resolution      TEXT,
+                  resolved_at     TIMESTAMPTZ,
+                  resolved_by     BIGINT,
+                  due_date        DATE,                           -- 72-hour SLA for ERASURE/ACCESS
+                  created_at      TIMESTAMPTZ                     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMPTZ                     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_rights_request_user   ON data_rights_request(user_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_rights_request_status ON data_rights_request(status, due_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS data_rights_request CASCADE;
+              DROP TABLE IF EXISTS user_consent_record CASCADE;
+              DROP TABLE IF EXISTS privacy_notice_version CASCADE;
+              DROP TYPE IF EXISTS data_rights_request_status;
+              DROP TYPE IF EXISTS data_rights_request_type;
+              DROP TYPE IF EXISTS consent_purpose_code;
+
+  - changeSet:
+      id: "202612230511-024-v411__noc_requests"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V411__noc_requests.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: noc_requests
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- NOC (No Objection Certificate) requests issued by committee to residents
+              CREATE TABLE IF NOT EXISTS noc_requests (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  community_id     BIGINT       NOT NULL,
+                  resident_id      BIGINT       NOT NULL,
+                  noc_type         VARCHAR(50)  NOT NULL,
+                  -- RENOVATION, PET_REGISTRATION, SUBLETTING, EVENT, OTHER
+                  description      TEXT         NOT NULL,
+                  supporting_docs  JSONB,       -- [{url, name}]
+                  status           VARCHAR(30)  NOT NULL DEFAULT 'PENDING',
+                  -- PENDING, UNDER_REVIEW, APPROVED, REJECTED, WITHDRAWN
+                  reviewed_by      BIGINT,
+                  reviewer_notes   TEXT,
+                  decided_at       TIMESTAMPTZ,
+                  noc_number       VARCHAR(100) UNIQUE,   -- issued on approval: NOC/2025/0001
+                  valid_until      DATE,
+                  created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_noc_requests_community ON noc_requests(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_noc_requests_resident  ON noc_requests(resident_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS noc_requests CASCADE;
+
+  - changeSet:
+      id: "202612230511-025-v422__pilot_and_analytics_kpi"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V422__pilot_and_analytics_kpi.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V422__pilot_and_analytics_kpi.sql
+              -- Pilot community configuration and product analytics event log for pilot measurement
+
+              CREATE TABLE IF NOT EXISTS pilot_community_config (
+                  community_id BIGINT PRIMARY KEY REFERENCES community(id) ON DELETE CASCADE,
+                  is_pilot     BOOLEAN NOT NULL DEFAULT FALSE,
+                  cohort       VARCHAR(50),
+                  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS product_analytics_event (
+                  id           BIGSERIAL PRIMARY KEY,
+                  event_name   VARCHAR(100) NOT NULL,
+                  community_id BIGINT,
+                  user_hash    VARCHAR(64),
+                  cohort       VARCHAR(50),
+                  session_id   VARCHAR(64),
+                  props_json   TEXT,
+                  occurred_at  TIMESTAMPTZ NOT NULL,
+                  created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pae_comm_occurred  ON product_analytics_event(community_id, occurred_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_pae_event_occurred ON product_analytics_event(event_name, occurred_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_pae_cohort         ON product_analytics_event(cohort);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS product_analytics_event CASCADE;
+              DROP TABLE IF EXISTS pilot_community_config CASCADE;
+
+  - changeSet:
+      id: "202612230511-026-v440__kyc_verification"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V440__kyc_verification.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: kyc_verification_requests
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS kyc_verification_requests (
+                id                  BIGSERIAL PRIMARY KEY,
+                community_id        BIGINT NOT NULL,
+                resident_id         BIGINT NOT NULL,
+                household_member_id BIGINT,
+                verification_method VARCHAR(50) NOT NULL DEFAULT 'MANUAL_REVIEW',
+                id_type             VARCHAR(50),
+                id_number_hash      VARCHAR(100),
+                document_url        VARCHAR(500),
+                status              VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                verified_by         BIGINT,
+                rejection_reason    TEXT,
+                verified_at         TIMESTAMPTZ,
+                expires_at          TIMESTAMPTZ,
+                external_ref        VARCHAR(200),
+                created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_kyc_resident       ON kyc_verification_requests(resident_id, status);
+              CREATE INDEX IF NOT EXISTS idx_kyc_req_community  ON kyc_verification_requests(community_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS kyc_verification_requests CASCADE;
+
+  - changeSet:
+      id: "202612230511-027-v441__compliance_reports"
+      author: "mana-community-dev"
+      labels: "platform,dpdp,workflow,v2.1"
+      context: "default"
+      comment: "Sync from service V441__compliance_reports.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS compliance_report_configs (
+                id           BIGSERIAL PRIMARY KEY,
+                community_id BIGINT NOT NULL,
+                report_type  VARCHAR(50) NOT NULL,
+                frequency    VARCHAR(30) NOT NULL DEFAULT 'MONTHLY',
+                schedule_cron VARCHAR(100),
+                recipients   JSONB,
+                is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(community_id, report_type)
+              );
+
+              CREATE TABLE IF NOT EXISTS generated_reports (
+                id           BIGSERIAL PRIMARY KEY,
+                community_id BIGINT NOT NULL,
+                report_type  VARCHAR(50) NOT NULL,
+                report_period VARCHAR(30) NOT NULL,
+                file_url     VARCHAR(500),
+                file_format  VARCHAR(20) DEFAULT 'PDF',
+                generated_by BIGINT,
+                generated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                row_count    INT,
+                total_amount NUMERIC(15,2),
+                metadata     JSONB
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_reports_community ON generated_reports(community_id, report_type, generated_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS generated_reports CASCADE;
+              DROP TABLE IF EXISTS compliance_report_configs CASCADE;

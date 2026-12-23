@@ -6,8 +6,7 @@ databaseChangeLog:
   #
   #  Execution order MUST be maintained:
   #    1. Platform Layer  → shared infra, schemas, master data, audit
-  #    2. Domain Layer    → auth, sports, events, kitty, payments, maintenance,
-  #                         interiors, commute, governance, hrm
+  #    2. Domain Layer    → auth, core_baseline, all domain microservices, platform_ops
   #    3. Release Layer   → versioned bundling, rollups, performance patches
   #
   #  Usage:
@@ -23,6 +22,26 @@ databaseChangeLog:
   # ── Layer 2: Domains ─────────────────────────────────────────────────────
   - include:
       file: db/changelog/domains/auth/db.changelog-auth.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/core_baseline/db.changelog-core-baseline.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/home_services_facilities/db.changelog-home_services_facilities.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/finance/db.changelog-finance.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/procurement_vms/db.changelog-procurement_vms.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/commerce/db.changelog-commerce.yaml
       relativeToChangelogFile: false
 
   - include:
@@ -42,6 +61,10 @@ databaseChangeLog:
       relativeToChangelogFile: false
 
   - include:
+      file: db/changelog/domains/fresh_food/db.changelog-fresh_food.yaml
+      relativeToChangelogFile: false
+
+  - include:
       file: db/changelog/domains/maintenance/db.changelog-maintenance.yaml
       relativeToChangelogFile: false
 
@@ -54,11 +77,35 @@ databaseChangeLog:
       relativeToChangelogFile: false
 
   - include:
+      file: db/changelog/domains/workforce_staff/db.changelog-workforce_staff.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/security_gate/db.changelog-security_gate.yaml
+      relativeToChangelogFile: false
+
+  - include:
       file: db/changelog/domains/governance/db.changelog-governance.yaml
       relativeToChangelogFile: false
 
   - include:
       file: db/changelog/domains/hrm/db.changelog-hrm.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/health_wellness/db.changelog-health_wellness.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/education/db.changelog-education.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/communications/db.changelog-communications.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/cpos_realestate/db.changelog-cpos_realestate.yaml
       relativeToChangelogFile: false
 
   - include:
@@ -83,6 +130,14 @@ databaseChangeLog:
 
   - include:
       file: db/changelog/domains/forensics/db.changelog-forensics.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/recovery/db.changelog-recovery.yaml
+      relativeToChangelogFile: false
+
+  - include:
+      file: db/changelog/domains/platform_ops/db.changelog-platform_ops.yaml
       relativeToChangelogFile: false
 
   # ── Layer 3: Releases ────────────────────────────────────────────────────

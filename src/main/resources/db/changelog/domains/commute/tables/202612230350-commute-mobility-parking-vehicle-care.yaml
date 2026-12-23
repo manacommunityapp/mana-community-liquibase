@@ -1,0 +1,1645 @@
+databaseChangeLog:
+  # Commute, Mobility, Airport Rides, Carpool, Parking & Vehicle Care (V131-V739)
+
+  - changeSet:
+      id: "202612230350-001-v131__commute_module"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V131__commute_module.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Commute Vehicle table
+              CREATE TABLE IF NOT EXISTS manacommunity.commute_vehicle (
+                  id BIGSERIAL PRIMARY KEY,
+                  owner_id BIGINT NOT NULL,
+                  vehicle_type VARCHAR(50) NOT NULL,
+                  model VARCHAR(100),
+                  color VARCHAR(30),
+                  number_plate VARCHAR(20) NOT NULL,
+                  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at TIMESTAMP NOT NULL,
+                  updated_at TIMESTAMP NOT NULL,
+                  CONSTRAINT fk_commute_vehicle_owner FOREIGN KEY (owner_id) REFERENCES manacommunity.app_user(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_commute_vehicle_owner ON manacommunity.commute_vehicle(owner_id);
+
+              -- Commute Ride table
+              CREATE TABLE IF NOT EXISTS manacommunity.commute_ride (
+                  id BIGSERIAL PRIMARY KEY,
+                  driver_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  from_location VARCHAR(255) NOT NULL,
+                  to_location VARCHAR(255) NOT NULL,
+                  from_lat DOUBLE PRECISION,
+                  from_lng DOUBLE PRECISION,
+                  to_lat DOUBLE PRECISION,
+                  to_lng DOUBLE PRECISION,
+                  departure_time TIMESTAMP NOT NULL,
+                  ride_type VARCHAR(20) NOT NULL,
+                  total_seats INT NOT NULL,
+                  available_seats INT NOT NULL,
+                  price_per_seat DOUBLE PRECISION,
+                  is_free BOOLEAN NOT NULL DEFAULT TRUE,
+                  vehicle_type VARCHAR(50),
+                  vehicle_number VARCHAR(20),
+                  notes VARCHAR(500),
+                  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  is_recurring BOOLEAN NOT NULL DEFAULT FALSE,
+                  recurring_days VARCHAR(50),
+                  recurring_time TIME,
+                  ladies_only BOOLEAN NOT NULL DEFAULT FALSE,
+                  version BIGINT DEFAULT 0,
+                  distance_km DOUBLE PRECISION,
+                  actual_departure_time TIMESTAMP,
+                  actual_arrival_time TIMESTAMP,
+                  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+                  deleted_at TIMESTAMP,
+                  vehicle_id BIGINT,
+                  created_at TIMESTAMP NOT NULL,
+                  updated_at TIMESTAMP NOT NULL,
+                  CONSTRAINT fk_commute_ride_driver FOREIGN KEY (driver_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT fk_commute_ride_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_commute_ride_vehicle FOREIGN KEY (vehicle_id) REFERENCES manacommunity.commute_vehicle(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_commute_community_date ON manacommunity.commute_ride(community_id, departure_time DESC);
+              CREATE INDEX IF NOT EXISTS idx_commute_status ON manacommunity.commute_ride(status);
+              CREATE INDEX IF NOT EXISTS idx_commute_driver ON manacommunity.commute_ride(driver_id);
+              CREATE INDEX IF NOT EXISTS idx_commute_type ON manacommunity.commute_ride(ride_type);
+
+              -- Commute Booking table
+              CREATE TABLE IF NOT EXISTS manacommunity.commute_booking (
+                  id BIGSERIAL PRIMARY KEY,
+                  ride_id BIGINT NOT NULL,
+                  passenger_id BIGINT NOT NULL,
+                  seats_booked INT NOT NULL DEFAULT 1,
+                  pickup_note VARCHAR(255),
+                  status VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  created_at TIMESTAMP NOT NULL,
+                  updated_at TIMESTAMP NOT NULL,
+                  CONSTRAINT fk_commute_booking_ride FOREIGN KEY (ride_id) REFERENCES manacommunity.commute_ride(id),
+                  CONSTRAINT fk_commute_booking_passenger FOREIGN KEY (passenger_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT uk_commute_booking_ride_passenger UNIQUE (ride_id, passenger_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_booking_ride ON manacommunity.commute_booking(ride_id);
+              CREATE INDEX IF NOT EXISTS idx_booking_passenger ON manacommunity.commute_booking(passenger_id);
+              CREATE INDEX IF NOT EXISTS idx_booking_status ON manacommunity.commute_booking(status);
+
+              -- Commute Rating table
+              CREATE TABLE IF NOT EXISTS manacommunity.commute_rating (
+                  id BIGSERIAL PRIMARY KEY,
+                  ride_id BIGINT NOT NULL,
+                  rater_id BIGINT NOT NULL,
+                  rated_id BIGINT NOT NULL,
+                  score INT NOT NULL,
+                  comment VARCHAR(500),
+                  created_at TIMESTAMP NOT NULL,
+                  CONSTRAINT fk_commute_rating_ride FOREIGN KEY (ride_id) REFERENCES manacommunity.commute_ride(id),
+                  CONSTRAINT fk_commute_rating_rater FOREIGN KEY (rater_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT fk_commute_rating_rated FOREIGN KEY (rated_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT uk_commute_rating_ride_rater UNIQUE (ride_id, rater_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_commute_rating_ride ON manacommunity.commute_rating(ride_id);
+              CREATE INDEX IF NOT EXISTS idx_commute_rating_rated ON manacommunity.commute_rating(rated_id);
+
+              -- Commute Favourite Route table
+              CREATE TABLE IF NOT EXISTS manacommunity.commute_favourite_route (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  label VARCHAR(60) NOT NULL,
+                  from_location VARCHAR(255) NOT NULL,
+                  to_location VARCHAR(255) NOT NULL,
+                  from_lat DOUBLE PRECISION,
+                  from_lng DOUBLE PRECISION,
+                  to_lat DOUBLE PRECISION,
+                  to_lng DOUBLE PRECISION,
+                  created_at TIMESTAMP NOT NULL,
+                  CONSTRAINT fk_commute_fav_route_user FOREIGN KEY (user_id) REFERENCES manacommunity.app_user(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_commute_fav_user ON manacommunity.commute_favourite_route(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.commute_favourite_route CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commute_rating CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commute_booking CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commute_ride CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commute_vehicle CASCADE;
+
+  - changeSet:
+      id: "202612230350-002-v138__parking_management"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V138__parking_management.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V138__parking_management.sql
+              -- Parking management tables and initial seed data
+
+              CREATE TABLE IF NOT EXISTS manacommunity.parking_spot (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  spot_number VARCHAR(50) NOT NULL,
+                  level VARCHAR(50) NOT NULL,
+                  spot_type VARCHAR(20) NOT NULL DEFAULT 'CAR',
+                  status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
+                  vehicle_number VARCHAR(50),
+                  owner_name VARCHAR(100),
+                  owner_flat VARCHAR(50),
+                  assigned_user_id BIGINT,
+                  notes VARCHAR(255),
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT,
+                  CONSTRAINT fk_parking_spot_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_parking_spot_user FOREIGN KEY (assigned_user_id) REFERENCES manacommunity.app_user(id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_parking_spot_community ON manacommunity.parking_spot(community_id);
+              CREATE INDEX IF NOT EXISTS idx_parking_spot_user ON manacommunity.parking_spot(assigned_user_id);
+              CREATE INDEX IF NOT EXISTS idx_parking_spot_status ON manacommunity.parking_spot(status);
+              CREATE INDEX IF NOT EXISTS idx_parking_spot_type ON manacommunity.parking_spot(spot_type);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.parking_visitor_pass (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  pass_code VARCHAR(50) NOT NULL UNIQUE,
+                  visitor_name VARCHAR(100) NOT NULL,
+                  visitor_phone VARCHAR(20),
+                  vehicle_number VARCHAR(50) NOT NULL,
+                  vehicle_type VARCHAR(20) NOT NULL DEFAULT 'CAR',
+                  spot_id BIGINT,
+                  valid_from TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  valid_until TIMESTAMP NOT NULL,
+                  purpose VARCHAR(255),
+                  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT,
+                  CONSTRAINT fk_parking_visitor_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_parking_visitor_user FOREIGN KEY (user_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT fk_parking_visitor_spot FOREIGN KEY (spot_id) REFERENCES manacommunity.parking_spot(id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_parking_visitor_community ON manacommunity.parking_visitor_pass(community_id);
+              CREATE INDEX IF NOT EXISTS idx_parking_visitor_user ON manacommunity.parking_visitor_pass(user_id);
+              CREATE INDEX IF NOT EXISTS idx_parking_visitor_pass_code ON manacommunity.parking_visitor_pass(pass_code);
+              CREATE INDEX IF NOT EXISTS idx_parking_visitor_status ON manacommunity.parking_visitor_pass(status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.parking_visitor_pass CASCADE;
+              DROP TABLE IF EXISTS manacommunity.parking_spot CASCADE;
+
+  - changeSet:
+      id: "202612230350-003-v139__community_trips"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V139__community_trips.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V139__community_trips.sql
+              -- Community trips and resident bookings
+
+              CREATE TABLE IF NOT EXISTS manacommunity.community_trip (
+                  id VARCHAR(50) PRIMARY KEY,
+                  community_id BIGINT,
+                  title VARCHAR(200) NOT NULL,
+                  category VARCHAR(50) NOT NULL,
+                  destination VARCHAR(200) NOT NULL,
+                  departure_date VARCHAR(100) NOT NULL,
+                  departure_point VARCHAR(200) NOT NULL,
+                  duration VARCHAR(100),
+                  total_seats INT NOT NULL DEFAULT 20,
+                  booked_seats INT NOT NULL DEFAULT 0,
+                  price_per_person DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                  host_name VARCHAR(150),
+                  host_flat VARCHAR(50),
+                  transport VARCHAR(100),
+                  status VARCHAR(30) NOT NULL DEFAULT 'UPCOMING',
+                  description TEXT,
+                  highlights TEXT,
+                  includes TEXT,
+                  excludes TEXT,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.community_trip_booking (
+                  id VARCHAR(50) PRIMARY KEY,
+                  trip_id VARCHAR(50) NOT NULL,
+                  user_id BIGINT,
+                  trip_title VARCHAR(200) NOT NULL,
+                  destination VARCHAR(200) NOT NULL,
+                  departure_date VARCHAR(100) NOT NULL,
+                  participant_count INT NOT NULL DEFAULT 1,
+                  passengers_json TEXT,
+                  selected_pickup_point VARCHAR(200),
+                  selected_room_type VARCHAR(100),
+                  total_amount DECIMAL(10,2) NOT NULL DEFAULT 0.00,
+                  status VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
+                  boarding_pass_qr VARCHAR(150),
+                  host_name VARCHAR(150),
+                  booked_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  checked_in BOOLEAN NOT NULL DEFAULT FALSE,
+                  checked_in_at TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_trip_category ON manacommunity.community_trip(category);
+              CREATE INDEX IF NOT EXISTS idx_community_trip_booking_user ON manacommunity.community_trip_booking(user_id);
+              CREATE INDEX IF NOT EXISTS idx_community_trip_booking_trip ON manacommunity.community_trip_booking(trip_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.community_trip_booking CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_trip CASCADE;
+
+  - changeSet:
+      id: "202612230350-004-v142__trip_module"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V142__trip_module.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: trips
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Trip booking module
+
+              CREATE TABLE IF NOT EXISTS manacommunity.trips (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  community_id          BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  organizer_id          BIGINT        NOT NULL REFERENCES manacommunity.app_user(id),
+                  title                 VARCHAR(150)  NOT NULL,
+                  description           TEXT,
+                  destination           VARCHAR(200)  NOT NULL,
+                  trip_type             VARCHAR(20)   NOT NULL DEFAULT 'DAY_TRIP',
+                  start_date            DATE          NOT NULL,
+                  end_date              DATE,
+                  max_participants      INT,
+                  current_participants  INT           NOT NULL DEFAULT 0,
+                  estimated_cost        NUMERIC(12,2),
+                  meeting_point         VARCHAR(200),
+                  status                VARCHAR(20)   NOT NULL DEFAULT 'DRAFT',
+                  notes                 TEXT,
+                  created_at            TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at            TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_trip_community  ON manacommunity.trips(community_id);
+              CREATE INDEX IF NOT EXISTS idx_trip_organizer  ON manacommunity.trips(organizer_id);
+              CREATE INDEX IF NOT EXISTS idx_trip_start_date ON manacommunity.trips(start_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.trips CASCADE;
+
+  - changeSet:
+      id: "202612230350-005-v144__parking_slot_and_vehicle"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V144__parking_slot_and_vehicle.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Parking slots belonging to a community
+              CREATE TABLE IF NOT EXISTS manacommunity.parking_slot (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  slot_number VARCHAR(20) NOT NULL,
+                  zone VARCHAR(40),
+                  floor VARCHAR(20),
+                  slot_type VARCHAR(20) NOT NULL DEFAULT 'COVERED',
+                  status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
+                  assigned_to_id BIGINT,
+                  vehicle_id BIGINT,
+                  notes VARCHAR(500),
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_parking_slot_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_parking_slot_assigned FOREIGN KEY (assigned_to_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT uk_parking_slot_community_number UNIQUE (community_id, slot_number)
+              );
+              CREATE INDEX IF NOT EXISTS idx_parking_slot_community ON manacommunity.parking_slot(community_id);
+              CREATE INDEX IF NOT EXISTS idx_parking_slot_status ON manacommunity.parking_slot(status);
+              CREATE INDEX IF NOT EXISTS idx_parking_slot_assigned ON manacommunity.parking_slot(assigned_to_id);
+
+              -- Resident vehicles registered in a community
+              CREATE TABLE IF NOT EXISTS manacommunity.resident_vehicle (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  owner_id BIGINT NOT NULL,
+                  vehicle_type VARCHAR(30) NOT NULL DEFAULT 'CAR',
+                  make VARCHAR(60),
+                  model VARCHAR(60),
+                  color VARCHAR(30),
+                  number_plate VARCHAR(20) NOT NULL,
+                  parking_slot_id BIGINT,
+                  sticker_number VARCHAR(30),
+                  is_primary BOOLEAN NOT NULL DEFAULT FALSE,
+                  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_resident_vehicle_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_resident_vehicle_owner FOREIGN KEY (owner_id) REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT fk_resident_vehicle_slot FOREIGN KEY (parking_slot_id) REFERENCES manacommunity.parking_slot(id),
+                  CONSTRAINT uk_resident_vehicle_community_plate UNIQUE (community_id, number_plate)
+              );
+              CREATE INDEX IF NOT EXISTS idx_resident_vehicle_community ON manacommunity.resident_vehicle(community_id);
+              CREATE INDEX IF NOT EXISTS idx_resident_vehicle_owner ON manacommunity.resident_vehicle(owner_id);
+              CREATE INDEX IF NOT EXISTS idx_resident_vehicle_slot ON manacommunity.resident_vehicle(parking_slot_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.resident_vehicle CASCADE;
+              DROP TABLE IF EXISTS manacommunity.parking_slot CASCADE;
+
+  - changeSet:
+      id: "202612230350-006-v171__trip_split"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V171__trip_split.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V171__trip_split.sql
+              -- Mana Trip Split: group trip expenses, split engine inputs/outputs, settlement payments, budget,
+              -- and per-user My Money integration preference. All money columns are integer paise.
+
+              ALTER TABLE manacommunity.community_trip
+                  ADD COLUMN IF NOT EXISTS organizer_user_id BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_community_trip_organizer ON manacommunity.community_trip(organizer_user_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_expense (
+                  id               BIGSERIAL PRIMARY KEY,
+                  trip_id          VARCHAR(50)  NOT NULL REFERENCES manacommunity.community_trip(id),
+                  category_code    VARCHAR(30)  NOT NULL,
+                  description      VARCHAR(255) NOT NULL,
+                  total_paise      BIGINT       NOT NULL CHECK (total_paise > 0),
+                  currency         VARCHAR(10)  NOT NULL DEFAULT 'INR',
+                  paid_by_user_id  BIGINT       NOT NULL,
+                  expense_date     DATE         NOT NULL,
+                  status           VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',   -- ACTIVE | UNSPLIT | VOIDED
+                  split_method     VARCHAR(20),                               -- EQUAL | PERCENTAGE | EXACT | QUANTITY | SHARES (null while UNSPLIT)
+                  receipt_url      VARCHAR(1000),
+                  created_by       BIGINT       NOT NULL,
+                  created_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_trip_expense_trip  ON manacommunity.trip_expense(trip_id);
+              CREATE INDEX IF NOT EXISTS idx_trip_expense_payer ON manacommunity.trip_expense(paid_by_user_id);
+
+              -- The inputs the user chose for each participant (weight / quantity / percentage / exact amount).
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_expense_participant (
+                  id             BIGSERIAL PRIMARY KEY,
+                  expense_id     BIGINT NOT NULL REFERENCES manacommunity.trip_expense(id) ON DELETE CASCADE,
+                  user_id        BIGINT NOT NULL,
+                  weight         BIGINT NOT NULL DEFAULT 1,
+                  quantity       BIGINT NOT NULL DEFAULT 1,
+                  percentage_bp  BIGINT NOT NULL DEFAULT 0,   -- basis points, 10000 = 100%
+                  exact_paise    BIGINT NOT NULL DEFAULT 0,
+                  UNIQUE (expense_id, user_id)
+              );
+
+              -- The computed output: what each person owes for the expense. Sum(share_paise) == expense.total_paise.
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_expense_split (
+                  id           BIGSERIAL PRIMARY KEY,
+                  expense_id   BIGINT NOT NULL REFERENCES manacommunity.trip_expense(id) ON DELETE CASCADE,
+                  user_id      BIGINT NOT NULL,
+                  share_paise  BIGINT NOT NULL CHECK (share_paise >= 0),
+                  UNIQUE (expense_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_trip_expense_split_user ON manacommunity.trip_expense_split(user_id);
+
+              -- Real reimbursements between participants. Only CONFIRMED rows affect balances.
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_settlement_payment (
+                  id            BIGSERIAL PRIMARY KEY,
+                  trip_id       VARCHAR(50) NOT NULL REFERENCES manacommunity.community_trip(id),
+                  from_user_id  BIGINT      NOT NULL,
+                  to_user_id    BIGINT      NOT NULL,
+                  amount_paise  BIGINT      NOT NULL CHECK (amount_paise > 0),
+                  status        VARCHAR(20) NOT NULL DEFAULT 'PENDING',      -- PENDING | CONFIRMED | REJECTED
+                  method        VARCHAR(30),
+                  reference     VARCHAR(100),
+                  created_at    TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  confirmed_at  TIMESTAMP,
+                  CHECK (from_user_id <> to_user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_trip_settlement_payment_trip ON manacommunity.trip_settlement_payment(trip_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_budget (
+                  trip_id          VARCHAR(50) PRIMARY KEY REFERENCES manacommunity.community_trip(id),
+                  estimated_paise  BIGINT      NOT NULL CHECK (estimated_paise >= 0),
+                  currency         VARCHAR(10) NOT NULL DEFAULT 'INR',
+                  updated_at       TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+
+              -- Opt-in My Money integration, per user per trip. Default (no row) is OFF.
+              -- mode: OFF | SHARE (record my share of each expense) | SETTLEMENTS (record settlement payments I send/receive).
+              -- One mode at a time on purpose: recording both would double-count the same money.
+              CREATE TABLE IF NOT EXISTS manacommunity.trip_my_money_pref (
+                  id        BIGSERIAL PRIMARY KEY,
+                  trip_id   VARCHAR(50) NOT NULL REFERENCES manacommunity.community_trip(id),
+                  user_id   BIGINT      NOT NULL,
+                  mode      VARCHAR(20) NOT NULL DEFAULT 'OFF',
+                  UNIQUE (trip_id, user_id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.trip_my_money_pref CASCADE;
+              DROP TABLE IF EXISTS manacommunity.trip_budget CASCADE;
+              DROP TABLE IF EXISTS manacommunity.trip_settlement_payment CASCADE;
+              DROP TABLE IF EXISTS manacommunity.trip_expense_split CASCADE;
+              DROP TABLE IF EXISTS manacommunity.trip_expense_participant CASCADE;
+              DROP TABLE IF EXISTS manacommunity.trip_expense CASCADE;
+              DROP INDEX IF EXISTS idx_community_trip_organizer;
+              ALTER TABLE manacommunity.community_trip DROP COLUMN IF EXISTS organizer_user_id;
+
+  - changeSet:
+      id: "202612230350-007-v199__add_flight_fields_to_community_trip"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V199__add_flight_fields_to_community_trip.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 2 flight booking integration: add flight-specific columns to community_trip.
+              -- Columns are nullable so existing road/bus trips are unaffected.
+
+              ALTER TABLE manacommunity.community_trip
+                  ADD COLUMN IF NOT EXISTS flight_origin_iata VARCHAR(3)    DEFAULT NULL,
+                  ADD COLUMN IF NOT EXISTS flight_dest_iata   VARCHAR(3)    DEFAULT NULL,
+                  ADD COLUMN IF NOT EXISTS group_pnr          VARCHAR(20)   DEFAULT NULL,
+                  ADD COLUMN IF NOT EXISTS fare_per_person     NUMERIC(10,2) DEFAULT NULL;
+
+              COMMENT ON COLUMN manacommunity.community_trip.flight_origin_iata IS 'IATA departure airport code (FLIGHT / GROUP_FLIGHT trips)';
+              COMMENT ON COLUMN manacommunity.community_trip.flight_dest_iata   IS 'IATA arrival airport code (FLIGHT / GROUP_FLIGHT trips)';
+              COMMENT ON COLUMN manacommunity.community_trip.group_pnr          IS 'Airline group PNR locked by organizer via group desk (GROUP_FLIGHT only)';
+              COMMENT ON COLUMN manacommunity.community_trip.fare_per_person     IS 'Locked flight fare per seat at time of group PNR creation (GROUP_FLIGHT only)';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.community_trip DROP COLUMN IF EXISTS flight_origin_iata;
+              ALTER TABLE manacommunity.community_trip DROP COLUMN IF EXISTS flight_dest_iata;
+              ALTER TABLE manacommunity.community_trip DROP COLUMN IF EXISTS group_pnr;
+              ALTER TABLE manacommunity.community_trip DROP COLUMN IF EXISTS fare_per_person;
+
+  - changeSet:
+      id: "202612230350-008-v203__mobility_module"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V203__mobility_module.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ─────────────────────────────────────────────────────────────────
+              -- V200 · Mana Mobility Hub
+              --   Tables: mobility_driver, mobility_vehicle, mobility_driver_document,
+              --           mobility_service_zone, mobility_trip, mobility_driver_offer,
+              --           mobility_carpool_offer, mobility_carpool_booking,
+              --           mobility_driver_earnings_daily
+              -- ─────────────────────────────────────────────────────────────────
+
+              -- Driver profile (one per app_user)
+              CREATE TABLE IF NOT EXISTS mobility_driver (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  user_id             BIGINT       NOT NULL UNIQUE REFERENCES app_user(id),
+                  status              VARCHAR(30)  NOT NULL DEFAULT 'PENDING',
+                  availability        VARCHAR(10)  NOT NULL DEFAULT 'OFFLINE',
+                  current_lat         DOUBLE PRECISION,
+                  current_lng         DOUBLE PRECISION,
+                  location_updated_at TIMESTAMPTZ,
+                  avg_rating          NUMERIC(3,2) NOT NULL DEFAULT 0,
+                  total_trips         INT          NOT NULL DEFAULT 0,
+                  created_at          TIMESTAMPTZ  NOT NULL DEFAULT now(),
+                  updated_at          TIMESTAMPTZ  NOT NULL DEFAULT now()
+              );
+
+              -- Vehicles registered by a driver
+              CREATE TABLE IF NOT EXISTS mobility_vehicle (
+                  id            BIGSERIAL PRIMARY KEY,
+                  driver_id     BIGINT      NOT NULL REFERENCES mobility_driver(id),
+                  vehicle_type  VARCHAR(20) NOT NULL,  -- BIKE, AUTO, CAB, VAN, BUS
+                  make          VARCHAR(60),
+                  model         VARCHAR(60) NOT NULL,
+                  number_plate  VARCHAR(20) NOT NULL,
+                  color         VARCHAR(40),
+                  year          INT,
+                  is_active     BOOLEAN     NOT NULL DEFAULT true,
+                  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              -- KYC documents uploaded by a driver
+              CREATE TABLE IF NOT EXISTS mobility_driver_document (
+                  id            BIGSERIAL PRIMARY KEY,
+                  driver_id     BIGINT      NOT NULL REFERENCES mobility_driver(id),
+                  doc_type      VARCHAR(30) NOT NULL,  -- DRIVING_LICENCE, VEHICLE_RC, INSURANCE, PAN_CARD, AADHAAR
+                  file_url      TEXT        NOT NULL,
+                  status        VARCHAR(20) NOT NULL DEFAULT 'PENDING',  -- PENDING, APPROVED, REJECTED
+                  reject_reason TEXT,
+                  reviewed_by   BIGINT      REFERENCES app_user(id),
+                  reviewed_at   TIMESTAMPTZ,
+                  uploaded_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              -- Service zones (geo-fenced areas where mobility is active)
+              CREATE TABLE IF NOT EXISTS mobility_service_zone (
+                  id             BIGSERIAL PRIMARY KEY,
+                  community_id   BIGINT      NOT NULL REFERENCES community(id),
+                  name           VARCHAR(100) NOT NULL,
+                  center_lat     DOUBLE PRECISION NOT NULL,
+                  center_lng     DOUBLE PRECISION NOT NULL,
+                  radius_km      NUMERIC(5,2) NOT NULL DEFAULT 5.0,
+                  is_active      BOOLEAN     NOT NULL DEFAULT true,
+                  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              -- Core trip table
+              CREATE TABLE IF NOT EXISTS mobility_trip (
+                  id               BIGSERIAL PRIMARY KEY,
+                  trip_ref         VARCHAR(16)  NOT NULL UNIQUE,  -- e.g. MB-20241801-0001
+                  community_id     BIGINT       NOT NULL REFERENCES community(id),
+                  passenger_id     BIGINT       NOT NULL REFERENCES app_user(id),
+                  driver_id        BIGINT       REFERENCES mobility_driver(id),
+                  vehicle_id       BIGINT       REFERENCES mobility_vehicle(id),
+
+                  service_type     VARCHAR(20)  NOT NULL,  -- CARPOOL, GROUP_RIDE, BIKE, AUTO, CAB
+                  status           VARCHAR(25)  NOT NULL DEFAULT 'REQUESTED',
+
+                  pickup_lat       DOUBLE PRECISION NOT NULL,
+                  pickup_lng       DOUBLE PRECISION NOT NULL,
+                  pickup_address   TEXT         NOT NULL,
+                  dest_lat         DOUBLE PRECISION NOT NULL,
+                  dest_lng         DOUBLE PRECISION NOT NULL,
+                  dest_address     TEXT         NOT NULL,
+
+                  pickup_pin       VARCHAR(6),
+                  idempotency_key  VARCHAR(64)  NOT NULL,
+
+                  -- Fare snapshot from quote
+                  quote_id         VARCHAR(64),
+                  base_fare        NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  distance_fare    NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  duration_fare    NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  taxes            NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  quoted_total     NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  final_fare       NUMERIC(10,2),
+
+                  distance_km      NUMERIC(7,2),
+                  eta_minutes      INT,
+                  payment_method   VARCHAR(20)  NOT NULL DEFAULT 'CASH',
+                  promo_code       VARCHAR(30),
+                  cancel_reason    TEXT,
+                  passenger_rating SMALLINT,
+                  driver_rating    SMALLINT,
+
+                  requested_at     TIMESTAMPTZ  NOT NULL DEFAULT now(),
+                  assigned_at      TIMESTAMPTZ,
+                  arrived_at       TIMESTAMPTZ,
+                  picked_up_at     TIMESTAMPTZ,
+                  completed_at     TIMESTAMPTZ,
+                  cancelled_at     TIMESTAMPTZ
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_mobility_trip_idempotency ON mobility_trip(passenger_id, idempotency_key);
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_passenger   ON mobility_trip(passenger_id, requested_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_driver      ON mobility_trip(driver_id, requested_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_status      ON mobility_trip(status);
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_community   ON mobility_trip(community_id, requested_at DESC);
+
+              -- Pending driver offer (point-in-time dispatch row; deleted once accepted/declined/expired)
+              CREATE TABLE IF NOT EXISTS mobility_driver_offer (
+                  id           BIGSERIAL PRIMARY KEY,
+                  trip_id      BIGINT      NOT NULL REFERENCES mobility_trip(id),
+                  driver_id    BIGINT      NOT NULL REFERENCES mobility_driver(id),
+                  offered_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  expires_at   TIMESTAMPTZ NOT NULL,
+                  accepted     BOOLEAN     -- null=pending, true=accepted, false=declined
+              );
+              CREATE INDEX IF NOT EXISTS idx_mobility_offer_driver ON mobility_driver_offer(driver_id, offered_at DESC);
+
+              -- Community carpool offers (separate from on-demand trips)
+              CREATE TABLE IF NOT EXISTS mobility_carpool_offer (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL REFERENCES community(id),
+                  driver_user_id  BIGINT       NOT NULL REFERENCES app_user(id),
+                  origin          TEXT         NOT NULL,
+                  destination     TEXT         NOT NULL,
+                  departure_time  TIMESTAMPTZ  NOT NULL,
+                  total_seats     SMALLINT     NOT NULL DEFAULT 3,
+                  available_seats SMALLINT     NOT NULL DEFAULT 3,
+                  price_per_seat  NUMERIC(7,2) NOT NULL DEFAULT 0,
+                  vehicle_model   VARCHAR(80),
+                  vehicle_number  VARCHAR(20),
+                  driver_rating   NUMERIC(3,2) NOT NULL DEFAULT 0,
+                  status          VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE, FULL, COMPLETED, CANCELLED
+                  created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+              );
+              CREATE INDEX IF NOT EXISTS idx_mobility_carpool_community ON mobility_carpool_offer(community_id, departure_time);
+
+              CREATE TABLE IF NOT EXISTS mobility_carpool_booking (
+                  id          BIGSERIAL PRIMARY KEY,
+                  offer_id    BIGINT      NOT NULL REFERENCES mobility_carpool_offer(id),
+                  user_id     BIGINT      NOT NULL REFERENCES app_user(id),
+                  seats       SMALLINT    NOT NULL DEFAULT 1,
+                  status      VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED',
+                  booked_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  UNIQUE (offer_id, user_id)
+              );
+
+              -- Daily earnings ledger per driver
+              CREATE TABLE IF NOT EXISTS mobility_driver_earnings_daily (
+                  id          BIGSERIAL PRIMARY KEY,
+                  driver_id   BIGINT       NOT NULL REFERENCES mobility_driver(id),
+                  date        DATE         NOT NULL,
+                  trips       INT          NOT NULL DEFAULT 0,
+                  gross       NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  platform_cut NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  net         NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  settled     BOOLEAN      NOT NULL DEFAULT false,
+                  UNIQUE (driver_id, date)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mobility_driver_earnings_daily CASCADE;
+              DROP TABLE IF EXISTS mobility_carpool_booking CASCADE;
+              DROP TABLE IF EXISTS mobility_carpool_offer CASCADE;
+              DROP TABLE IF EXISTS mobility_driver_offer CASCADE;
+              DROP TABLE IF EXISTS mobility_trip CASCADE;
+              DROP TABLE IF EXISTS mobility_service_zone CASCADE;
+              DROP TABLE IF EXISTS mobility_driver_document CASCADE;
+              DROP TABLE IF EXISTS mobility_vehicle CASCADE;
+              DROP TABLE IF EXISTS mobility_driver CASCADE;
+
+  - changeSet:
+      id: "202612230350-009-v225__vehicle_care_module"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V225__vehicle_care_module.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Vehicle Care Module (Washcaro integration)
+              -- Resident vehicle profiles, service catalog, slot bookings, and recurring wash plans
+
+              CREATE TABLE IF NOT EXISTS vehicle_profile (
+                  id              BIGSERIAL PRIMARY KEY,
+                  owner_id        BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id    BIGINT       NOT NULL,
+                  nickname        VARCHAR(80)  NOT NULL,
+                  vehicle_type    VARCHAR(20)  NOT NULL,
+                  make            VARCHAR(50)  NOT NULL,
+                  model           VARCHAR(80)  NOT NULL,
+                  color           VARCHAR(30),
+                  plate_number    VARCHAR(20)  NOT NULL,
+                  is_default      BOOLEAN      NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vehicle_profile_owner     ON vehicle_profile(owner_id);
+              CREATE INDEX IF NOT EXISTS idx_vehicle_profile_community ON vehicle_profile(community_id);
+
+              CREATE TABLE IF NOT EXISTS vehicle_service_catalog (
+                  id               BIGSERIAL PRIMARY KEY,
+                  name             VARCHAR(100)   NOT NULL,
+                  description      TEXT,
+                  vehicle_types    VARCHAR(200),
+                  duration_minutes INT            NOT NULL,
+                  base_price       NUMERIC(10,2)  NOT NULL,
+                  community_price  NUMERIC(10,2)  NOT NULL,
+                  is_popular       BOOLEAN        NOT NULL DEFAULT FALSE,
+                  is_active        BOOLEAN        NOT NULL DEFAULT TRUE,
+                  gradient_start   VARCHAR(20),
+                  gradient_end     VARCHAR(20),
+                  sort_order       INT            NOT NULL DEFAULT 0,
+                  created_at       TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS vehicle_service_addon (
+                  id         BIGSERIAL PRIMARY KEY,
+                  service_id BIGINT         NOT NULL REFERENCES vehicle_service_catalog(id),
+                  name       VARCHAR(100)   NOT NULL,
+                  price      NUMERIC(10,2)  NOT NULL,
+                  is_active  BOOLEAN        NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vc_addon_service ON vehicle_service_addon(service_id);
+
+              CREATE TABLE IF NOT EXISTS vehicle_service_slot (
+                  id              BIGSERIAL PRIMARY KEY,
+                  slot_date       DATE         NOT NULL,
+                  start_time      TIME         NOT NULL,
+                  end_time        TIME         NOT NULL,
+                  service_id      BIGINT       REFERENCES vehicle_service_catalog(id),
+                  total_capacity  INT          NOT NULL,
+                  booked_count    INT          NOT NULL DEFAULT 0,
+                  community_id    BIGINT       NOT NULL,
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vc_slot_date_service ON vehicle_service_slot(slot_date, service_id);
+
+              CREATE TABLE IF NOT EXISTS vehicle_care_booking (
+                  id               BIGSERIAL PRIMARY KEY,
+                  booking_number   VARCHAR(30)    NOT NULL UNIQUE,
+                  resident_id      BIGINT         NOT NULL REFERENCES app_user(id),
+                  community_id     BIGINT         NOT NULL,
+                  vehicle_id       BIGINT         NOT NULL REFERENCES vehicle_profile(id),
+                  service_id       BIGINT         NOT NULL REFERENCES vehicle_service_catalog(id),
+                  slot_id          BIGINT         NOT NULL REFERENCES vehicle_service_slot(id),
+                  technician_id    BIGINT         REFERENCES app_user(id),
+                  status           VARCHAR(30)    NOT NULL DEFAULT 'PENDING_PAYMENT',
+                  base_amount      NUMERIC(10,2)  NOT NULL,
+                  addon_amount     NUMERIC(10,2)  NOT NULL DEFAULT 0,
+                  total_amount     NUMERIC(10,2)  NOT NULL,
+                  payment_order_id VARCHAR(100),
+                  payment_reference VARCHAR(100),
+                  location_notes   VARCHAR(300),
+                  technician_notes TEXT,
+                  rating           INT,
+                  review_text      TEXT,
+                  eta_minutes      INT,
+                  created_at       TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vc_booking_resident  ON vehicle_care_booking(resident_id);
+              CREATE INDEX IF NOT EXISTS idx_vc_booking_community ON vehicle_care_booking(community_id);
+              CREATE INDEX IF NOT EXISTS idx_vc_booking_slot      ON vehicle_care_booking(slot_id);
+              CREATE INDEX IF NOT EXISTS idx_vc_booking_status    ON vehicle_care_booking(status);
+
+              CREATE TABLE IF NOT EXISTS vehicle_booking_addon (
+                  id         BIGSERIAL PRIMARY KEY,
+                  booking_id BIGINT        NOT NULL REFERENCES vehicle_care_booking(id) ON DELETE CASCADE,
+                  addon_id   BIGINT        NOT NULL REFERENCES vehicle_service_addon(id),
+                  price      NUMERIC(10,2) NOT NULL,
+                  created_at TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vc_booking_addon_booking ON vehicle_booking_addon(booking_id);
+
+              CREATE TABLE IF NOT EXISTS vehicle_care_plan_catalog (
+                  id               BIGSERIAL PRIMARY KEY,
+                  name             VARCHAR(100)   NOT NULL,
+                  description      TEXT,
+                  frequency_label  VARCHAR(50)    NOT NULL,
+                  washes_per_month INT            NOT NULL,
+                  price            NUMERIC(10,2)  NOT NULL,
+                  original_price   NUMERIC(10,2)  NOT NULL,
+                  vehicle_types    VARCHAR(200),
+                  is_active        BOOLEAN        NOT NULL DEFAULT TRUE,
+                  sort_order       INT            NOT NULL DEFAULT 0,
+                  created_at       TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS vehicle_care_plan (
+                  id              BIGSERIAL PRIMARY KEY,
+                  resident_id     BIGINT        NOT NULL REFERENCES app_user(id),
+                  community_id    BIGINT        NOT NULL,
+                  plan_catalog_id BIGINT        NOT NULL REFERENCES vehicle_care_plan_catalog(id),
+                  vehicle_id      BIGINT        NOT NULL REFERENCES vehicle_profile(id),
+                  status          VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',
+                  credits_total   INT           NOT NULL,
+                  credits_used    INT           NOT NULL DEFAULT 0,
+                  start_date      DATE          NOT NULL,
+                  end_date        DATE          NOT NULL,
+                  payment_reference VARCHAR(100),
+                  created_at      TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vc_plan_resident  ON vehicle_care_plan(resident_id);
+              CREATE INDEX IF NOT EXISTS idx_vc_plan_community ON vehicle_care_plan(community_id);
+
+              -- Seed catalog: 6 services
+              INSERT INTO vehicle_service_catalog
+                  (name, description, vehicle_types, duration_minutes, base_price, community_price, is_popular, gradient_start, gradient_end, sort_order)
+              VALUES
+                  ('Express Exterior Wash',  'Quick foam wash + rinse',                 'CAR,BIKE,SUV', 30,  299, 249, TRUE,  '#0284C7', '#0EA5E9', 1),
+                  ('Interior Vacuum',        'Deep vacuum seats, mats & dashboard',      'CAR,SUV',      45,  349, 299, FALSE, '#7C3AED', '#8B5CF6', 2),
+                  ('Full Detail Wash',       'Exterior + interior + tyre shine',         'CAR,SUV',      90,  699, 599, TRUE,  '#0F766E', '#0D9488', 3),
+                  ('Ceramic Coating',        'Long-lasting nano-ceramic protective coat', 'CAR,SUV',     240, 3999,3499,FALSE, '#D97706', '#F59E0B', 4),
+                  ('Bike Full Service Wash', 'Frame, chain, wheels & seat',              'BIKE',          45,  249, 199, TRUE,  '#DC2626', '#EF4444', 5),
+                  ('Engine Bay Cleaning',    'Degrease & clean engine bay',              'CAR,SUV',       60,  799, 699, FALSE, '#374151', '#6B7280', 6);
+
+              -- Seed addons
+              INSERT INTO vehicle_service_addon (service_id, name, price)
+              SELECT id, 'Tyre Dressing', 79  FROM vehicle_service_catalog WHERE name = 'Express Exterior Wash'
+              UNION ALL
+              SELECT id, 'Dashboard Polish', 99 FROM vehicle_service_catalog WHERE name = 'Interior Vacuum'
+              UNION ALL
+              SELECT id, 'Fragrance Treatment', 49 FROM vehicle_service_catalog WHERE name = 'Full Detail Wash'
+              UNION ALL
+              SELECT id, 'Windshield Treatment', 149 FROM vehicle_service_catalog WHERE name = 'Full Detail Wash';
+
+              -- Seed plan catalog
+              INSERT INTO vehicle_care_plan_catalog
+                  (name, frequency_label, washes_per_month, price, original_price, vehicle_types, sort_order)
+              VALUES
+                  ('Basic Plan',    'Every 4 Days',  8,  999, 1400, 'CAR,BIKE,SUV', 1),
+                  ('Standard Plan', 'Every 3 Days', 10, 1299, 1800, 'CAR,SUV',      2),
+                  ('Premium Plan',  'Every 2 Days', 15, 1799, 2500, 'CAR,SUV',      3),
+                  ('Daily Shine',   'Daily',        30, 2999, 4200, 'CAR,SUV',      4);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS vehicle_care_plan CASCADE;
+              DROP TABLE IF EXISTS vehicle_care_plan_catalog CASCADE;
+              DROP TABLE IF EXISTS vehicle_booking_addon CASCADE;
+              DROP TABLE IF EXISTS vehicle_care_booking CASCADE;
+              DROP TABLE IF EXISTS vehicle_service_slot CASCADE;
+              DROP TABLE IF EXISTS vehicle_service_addon CASCADE;
+              DROP TABLE IF EXISTS vehicle_service_catalog CASCADE;
+              DROP TABLE IF EXISTS vehicle_profile CASCADE;
+
+  - changeSet:
+      id: "202612230350-010-v248__airport_rides"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V248__airport_rides.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE mobility_carpool_offer
+                  ADD COLUMN IF NOT EXISTS airport_direction VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS airport_code VARCHAR(3),
+                  ADD COLUMN IF NOT EXISTS airport_name VARCHAR(160),
+                  ADD COLUMN IF NOT EXISTS flight_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS terminal VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS luggage_capacity SMALLINT;
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_airport_rides
+                  ON mobility_carpool_offer (community_id, airport_code, airport_direction, departure_time)
+                  WHERE airport_code IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_mobility_airport_rides;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS airport_direction;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS airport_code;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS airport_name;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS flight_number;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS terminal;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS luggage_capacity;
+
+  - changeSet:
+      id: "202612230350-011-v249__airport_ride_demand_pool"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V249__airport_ride_demand_pool.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: mobility_airport_ride_request
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS mobility_airport_ride_request (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  community_id        BIGINT      NOT NULL REFERENCES community(id),
+                  requester_id        BIGINT      NOT NULL REFERENCES app_user(id),
+                  direction           VARCHAR(20) NOT NULL,
+                  airport_code        VARCHAR(3)  NOT NULL,
+                  area                TEXT        NOT NULL,
+                  travel_at           TIMESTAMPTZ NOT NULL,
+                  time_window_minutes SMALLINT    NOT NULL DEFAULT 30,
+                  seats               SMALLINT    NOT NULL DEFAULT 1,
+                  luggage_count       SMALLINT    NOT NULL DEFAULT 0,
+                  flight_number       VARCHAR(20),
+                  terminal            VARCHAR(20),
+                  status              VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+                  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_airport_request_match
+                  ON mobility_airport_ride_request (community_id, airport_code, direction, travel_at, status);
+              CREATE INDEX IF NOT EXISTS idx_airport_request_user
+                  ON mobility_airport_ride_request (requester_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mobility_airport_ride_request CASCADE;
+
+  - changeSet:
+      id: "202612230350-012-v298__generic_journey_sharing"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V298__generic_journey_sharing.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE mobility_carpool_offer
+                  ADD COLUMN IF NOT EXISTS journey_type VARCHAR(30) NOT NULL DEFAULT 'GENERIC',
+                  ADD COLUMN IF NOT EXISTS hub_code VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS context_name VARCHAR(160);
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_journey_offers
+                  ON mobility_carpool_offer (community_id, journey_type, hub_code, departure_time);
+
+              ALTER TABLE mobility_airport_ride_request
+                  ALTER COLUMN airport_code DROP NOT NULL;
+
+              ALTER TABLE mobility_airport_ride_request
+                  ADD COLUMN IF NOT EXISTS journey_type VARCHAR(30) NOT NULL DEFAULT 'AIRPORT',
+                  ADD COLUMN IF NOT EXISTS hub_code VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS context_name VARCHAR(160);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_mobility_journey_offers;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS journey_type;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS hub_code;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS context_name;
+              ALTER TABLE mobility_airport_ride_request DROP COLUMN IF EXISTS journey_type;
+              ALTER TABLE mobility_airport_ride_request DROP COLUMN IF EXISTS hub_code;
+              ALTER TABLE mobility_airport_ride_request DROP COLUMN IF EXISTS context_name;
+
+  - changeSet:
+      id: "202612230350-013-v300__carpool_booking_entity"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V300__carpool_booking_entity.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: mobility_carpool_booking
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS mobility_carpool_booking (
+                  id         BIGSERIAL PRIMARY KEY,
+                  offer_id   BIGINT      NOT NULL REFERENCES mobility_carpool_offer(id),
+                  user_id    BIGINT      NOT NULL REFERENCES app_user(id),
+                  seats      SMALLINT    NOT NULL DEFAULT 1,
+                  status     VARCHAR(20) NOT NULL DEFAULT 'CONFIRMED',
+                  booked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uk_mobility_carpool_booking_offer_user UNIQUE (offer_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_carpool_booking_user
+                  ON mobility_carpool_booking (user_id, booked_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mobility_carpool_booking CASCADE;
+
+  - changeSet:
+      id: "202612230350-014-v301__journey_slots"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V301__journey_slots.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: mobility_journey_slot
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS mobility_journey_slot (
+                  id                BIGSERIAL PRIMARY KEY,
+                  community_id      BIGINT      NOT NULL REFERENCES community(id),
+                  created_by        BIGINT      NOT NULL REFERENCES app_user(id),
+                  journey_type      VARCHAR(30) NOT NULL,
+                  direction         VARCHAR(20) NOT NULL,
+                  hub_code          VARCHAR(30) NOT NULL,
+                  origin            TEXT        NOT NULL,
+                  destination       TEXT        NOT NULL,
+                  departure_time    TIME        NOT NULL,
+                  days_of_week      VARCHAR(40) NOT NULL,
+                  seat_capacity     SMALLINT    NOT NULL DEFAULT 4,
+                  luggage_capacity  SMALLINT    NOT NULL DEFAULT 0,
+                  price_per_seat    NUMERIC(7,2) NOT NULL DEFAULT 0,
+                  status            VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_journey_slot_lookup
+                  ON mobility_journey_slot (community_id, journey_type, hub_code, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mobility_journey_slot CASCADE;
+
+  - changeSet:
+      id: "202612230350-015-v303__journey_match_notifications"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V303__journey_match_notifications.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE mobility_airport_ride_request
+                  ADD COLUMN IF NOT EXISTS last_match_notified_at TIMESTAMPTZ;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE mobility_airport_ride_request DROP COLUMN IF EXISTS last_match_notified_at;
+
+  - changeSet:
+      id: "202612230350-016-v305__journey_match_proposals"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V305__journey_match_proposals.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: mobility_journey_match
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS mobility_journey_match (
+                  id           BIGSERIAL PRIMARY KEY,
+                  request_id   BIGINT      NOT NULL REFERENCES mobility_airport_ride_request(id),
+                  offer_id     BIGINT      NOT NULL REFERENCES mobility_carpool_offer(id),
+                  requester_id BIGINT      NOT NULL REFERENCES app_user(id),
+                  status       VARCHAR(20) NOT NULL DEFAULT 'PROPOSED',
+                  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  responded_at TIMESTAMPTZ,
+                  CONSTRAINT uk_mobility_journey_match_request_offer UNIQUE (request_id, offer_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_journey_match_requester
+                  ON mobility_journey_match (requester_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mobility_journey_match CASCADE;
+
+  - changeSet:
+      id: "202612230350-017-v308__journey_direction"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V308__journey_direction.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE mobility_carpool_offer
+                  ADD COLUMN IF NOT EXISTS journey_direction VARCHAR(20);
+
+              UPDATE mobility_carpool_offer
+              SET journey_direction = airport_direction
+              WHERE journey_direction IS NULL AND airport_direction IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_journey_direction
+                  ON mobility_carpool_offer (community_id, journey_type, hub_code, journey_direction, departure_time);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_mobility_journey_direction;
+              ALTER TABLE mobility_carpool_offer DROP COLUMN IF EXISTS journey_direction;
+
+  - changeSet:
+      id: "202612230350-018-v405__household_vehicle_flat_link"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V405__household_vehicle_flat_link.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V405: Link vehicle_profile to community_flat for household graph
+              -- vehicle_profile already exists (V225); this adds the flat dimension
+
+              ALTER TABLE vehicle_profile
+                ADD COLUMN IF NOT EXISTS flat_id       BIGINT REFERENCES community_flat(id),
+                ADD COLUMN IF NOT EXISTS rfid_tag      VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS parking_slot  VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS registered_at TIMESTAMPTZ DEFAULT NOW();
+
+              CREATE INDEX IF NOT EXISTS idx_vehicle_profile_flat ON vehicle_profile(flat_id) WHERE flat_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_vehicle_profile_flat;
+              ALTER TABLE vehicle_profile DROP COLUMN IF EXISTS flat_id;
+              ALTER TABLE vehicle_profile DROP COLUMN IF EXISTS rfid_tag;
+              ALTER TABLE vehicle_profile DROP COLUMN IF EXISTS parking_slot;
+              ALTER TABLE vehicle_profile DROP COLUMN IF EXISTS is_active;
+              ALTER TABLE vehicle_profile DROP COLUMN IF EXISTS registered_at;
+
+  - changeSet:
+      id: "202612230350-019-v407__parking_sessions_bookings"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V407__parking_sessions_bookings.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V405: Parking session entry/exit tracking and advance visitor slot bookings
+              -- Extends the existing parking_slot (V144) and parking_visitor_pass (V138) tables.
+
+              CREATE TABLE IF NOT EXISTS parking_session (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT NOT NULL,
+                  slot_id          BIGINT REFERENCES parking_slot(id),
+                  vehicle_number   VARCHAR(30) NOT NULL,
+                  entry_time       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  exit_time        TIMESTAMPTZ,
+                  session_type     VARCHAR(30) NOT NULL DEFAULT 'VISITOR',
+                                   -- RESIDENT, VISITOR, DELIVERY, STAFF
+                  authorized_by    BIGINT,              -- resident user_id who pre-approved
+                  overstay_flag    BOOLEAN NOT NULL DEFAULT FALSE,
+                  overstay_notified_at TIMESTAMPTZ,
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_parking_session_community ON parking_session(community_id, entry_time DESC);
+              CREATE INDEX IF NOT EXISTS idx_parking_session_active     ON parking_session(community_id) WHERE exit_time IS NULL;
+              CREATE INDEX IF NOT EXISTS idx_parking_session_slot       ON parking_session(slot_id, entry_time DESC);
+
+              CREATE TABLE IF NOT EXISTS parking_slot_booking (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT NOT NULL,
+                  slot_id          BIGINT REFERENCES parking_slot(id),
+                  booked_by        BIGINT NOT NULL,     -- resident user_id
+                  guest_name       VARCHAR(200),
+                  guest_vehicle    VARCHAR(30),
+                  booking_date     DATE NOT NULL,
+                  start_time       TIME NOT NULL,
+                  end_time         TIME NOT NULL,
+                  status           VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
+                                   -- CONFIRMED, CHECKED_IN, COMPLETED, CANCELLED
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_parking_slot_booking_date ON parking_slot_booking(community_id, booking_date, status);
+              CREATE INDEX IF NOT EXISTS idx_parking_slot_booking_user ON parking_slot_booking(booked_by, booking_date DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS parking_slot_booking CASCADE;
+              DROP TABLE IF EXISTS parking_session CASCADE;
+
+  - changeSet:
+      id: "202612230350-020-v523__mobility_zones_payments_safeguarding"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V523__mobility_zones_payments_safeguarding.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V523: Mana Mobility Complete Feature Hardening
+              --   1. P1 Service-Zone Operations: seed default zones per community, driver zone
+              --      assignment (mobility_driver.service_zone_id), and trip zone linkage.
+              --   2. P1 Online Payments, Refunds, Receipts & Driver Settlements on
+              --      mobility_trip and mobility_carpool_booking.
+              --   3. P1 Journey Automation (recurring slot instances), Geo/Detour Matching,
+              --      Cross-Community Opt-In, and School Travel Safeguarding / Consent.
+              -- ============================================================================
+
+              -- 1. Seed default service zones for communities lacking active zones
+              INSERT INTO manacommunity.mobility_service_zone (
+                  community_id, name, center_lat, center_lng, radius_km, is_active
+              )
+              SELECT
+                  c.id,
+                  c.name || ' Core Zone',
+                  CASE
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%bengaluru%' OR LOWER(COALESCE(c.city, '')) LIKE '%bangalore%' THEN 12.9716
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%mumbai%' THEN 19.0760
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%delhi%' OR LOWER(COALESCE(c.city, '')) LIKE '%gurgaon%' OR LOWER(COALESCE(c.city, '')) LIKE '%noida%' THEN 28.6139
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%chennai%' THEN 13.0827
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%pune%' THEN 18.5204
+                      ELSE 17.4400
+                  END,
+                  CASE
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%bengaluru%' OR LOWER(COALESCE(c.city, '')) LIKE '%bangalore%' THEN 77.5946
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%mumbai%' THEN 72.8777
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%delhi%' OR LOWER(COALESCE(c.city, '')) LIKE '%gurgaon%' OR LOWER(COALESCE(c.city, '')) LIKE '%noida%' THEN 77.2090
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%chennai%' THEN 80.2707
+                      WHEN LOWER(COALESCE(c.city, '')) LIKE '%pune%' THEN 73.8567
+                      ELSE 78.3489
+                  END,
+                  25.00,
+                  TRUE
+              FROM manacommunity.community c
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM manacommunity.mobility_service_zone z WHERE z.community_id = c.id
+              );
+
+              -- 2. Driver service-zone assignment
+              ALTER TABLE manacommunity.mobility_driver
+                  ADD COLUMN IF NOT EXISTS service_zone_id BIGINT REFERENCES manacommunity.mobility_service_zone(id);
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_driver_service_zone
+                  ON manacommunity.mobility_driver (service_zone_id);
+
+              -- 3. MobilityTrip payment, refund, receipt & driver settlement columns
+              ALTER TABLE manacommunity.mobility_trip
+                  ADD COLUMN IF NOT EXISTS service_zone_id BIGINT REFERENCES manacommunity.mobility_service_zone(id),
+                  ADD COLUMN IF NOT EXISTS payment_status VARCHAR(25) NOT NULL DEFAULT 'PENDING',
+                  ADD COLUMN IF NOT EXISTS payment_order_id VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS payment_ref VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS gateway VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS refund_status VARCHAR(25) NOT NULL DEFAULT 'NONE',
+                  ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(10,2),
+                  ADD COLUMN IF NOT EXISTS refund_ref VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS platform_fee NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS driver_payout NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS settled BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS settled_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS receipt_number VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS paid_at TIMESTAMPTZ;
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_payment_order
+                  ON manacommunity.mobility_trip (payment_order_id)
+                  WHERE payment_order_id IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_mobility_trip_driver_settled
+                  ON manacommunity.mobility_trip (driver_id, settled, status);
+
+              -- 4. Carpool / Journey Offer geo coordinates, detour limit, cross-community, slot linkage, school safeguarding
+              ALTER TABLE manacommunity.mobility_carpool_offer
+                  ADD COLUMN IF NOT EXISTS origin_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS origin_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS max_detour_km DOUBLE PRECISION NOT NULL DEFAULT 5.0,
+                  ADD COLUMN IF NOT EXISTS allow_cross_community BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS source_slot_id BIGINT REFERENCES manacommunity.mobility_journey_slot(id),
+                  ADD COLUMN IF NOT EXISTS scheduled_date DATE,
+                  ADD COLUMN IF NOT EXISTS parent_consent_required BOOLEAN NOT NULL DEFAULT FALSE;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uk_mob_carpool_slot_date
+                  ON manacommunity.mobility_carpool_offer (source_slot_id, scheduled_date)
+                  WHERE source_slot_id IS NOT NULL AND scheduled_date IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_mob_carpool_cross_community
+                  ON manacommunity.mobility_carpool_offer (allow_cross_community, journey_type, hub_code, status, departure_time);
+
+              -- 5. Journey Request geo coordinates, detour limit, cross-community, auto-reserve & school guardian consent
+              ALTER TABLE manacommunity.mobility_airport_ride_request
+                  ADD COLUMN IF NOT EXISTS pickup_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS pickup_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS max_detour_km DOUBLE PRECISION NOT NULL DEFAULT 5.0,
+                  ADD COLUMN IF NOT EXISTS allow_cross_community BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS auto_reserve BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS parent_consent_required BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(25),
+                  ADD COLUMN IF NOT EXISTS guardian_consent_status VARCHAR(20) NOT NULL DEFAULT 'NOT_REQUIRED',
+                  ADD COLUMN IF NOT EXISTS guardian_consented_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS guardian_approved_by BIGINT;
+
+              -- 6. Carpool Booking payment & guardian consent state
+              ALTER TABLE manacommunity.mobility_carpool_booking
+                  ADD COLUMN IF NOT EXISTS total_amount NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS payment_status VARCHAR(25) NOT NULL DEFAULT 'CASH',
+                  ADD COLUMN IF NOT EXISTS payment_order_id VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS payment_ref VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(10,2),
+                  ADD COLUMN IF NOT EXISTS guardian_consent_status VARCHAR(20) NOT NULL DEFAULT 'NOT_REQUIRED',
+                  ADD COLUMN IF NOT EXISTS guardian_name VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS guardian_phone VARCHAR(25),
+                  ADD COLUMN IF NOT EXISTS guardian_consented_at TIMESTAMPTZ;
+
+              -- 7. Recurring Journey Slot automation defaults
+              ALTER TABLE manacommunity.mobility_journey_slot
+                  ADD COLUMN IF NOT EXISTS origin_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS origin_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lat DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS dest_lng DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS max_detour_km DOUBLE PRECISION NOT NULL DEFAULT 5.0,
+                  ADD COLUMN IF NOT EXISTS allow_cross_community BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS auto_generate BOOLEAN NOT NULL DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS last_generated_date DATE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_mobility_driver_service_zone;
+              DROP INDEX IF EXISTS idx_mobility_trip_payment_order;
+              DROP INDEX IF EXISTS idx_mobility_trip_driver_settled;
+              DROP INDEX IF EXISTS uk_mob_carpool_slot_date;
+              DROP INDEX IF EXISTS idx_mob_carpool_cross_community;
+              ALTER TABLE manacommunity.mobility_driver DROP COLUMN IF EXISTS service_zone_id;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS service_zone_id;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS payment_status;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS payment_order_id;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS payment_ref;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS gateway;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS refund_status;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS refund_amount;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS refund_ref;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS platform_fee;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS driver_payout;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS settled;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS settled_at;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS receipt_number;
+              ALTER TABLE manacommunity.mobility_trip DROP COLUMN IF EXISTS paid_at;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS origin_lat;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS origin_lng;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS dest_lat;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS dest_lng;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS max_detour_km;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS allow_cross_community;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS source_slot_id;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS scheduled_date;
+              ALTER TABLE manacommunity.mobility_carpool_offer DROP COLUMN IF EXISTS parent_consent_required;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS pickup_lat;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS pickup_lng;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS dest_lat;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS dest_lng;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS max_detour_km;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS allow_cross_community;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS auto_reserve;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS parent_consent_required;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS guardian_name;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS guardian_phone;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS guardian_consent_status;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS guardian_consented_at;
+              ALTER TABLE manacommunity.mobility_airport_ride_request DROP COLUMN IF EXISTS guardian_approved_by;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS total_amount;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS payment_status;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS payment_order_id;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS payment_ref;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS refund_amount;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS guardian_consent_status;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS guardian_name;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS guardian_phone;
+              ALTER TABLE manacommunity.mobility_carpool_booking DROP COLUMN IF EXISTS guardian_consented_at;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS origin_lat;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS origin_lng;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS dest_lat;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS dest_lng;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS max_detour_km;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS allow_cross_community;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS auto_generate;
+              ALTER TABLE manacommunity.mobility_journey_slot DROP COLUMN IF EXISTS last_generated_date;
+
+  - changeSet:
+      id: "202612230350-021-v739__vehicle_care_plan_washes"
+      author: "mana-community-dev"
+      labels: "commute,mobility,parking,v2.1"
+      context: "default"
+      comment: "Sync from service V739__vehicle_care_plan_washes.sql"
+      logicalFilePath: "db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Vehicle care (Washcaro): which services a wash plan covers, and which plan paid for a
+              -- booking, so a cancelled or expired booking can give the wash back.
+              ALTER TABLE vehicle_service_catalog
+                  ADD COLUMN IF NOT EXISTS plan_eligible BOOLEAN NOT NULL DEFAULT FALSE;
+
+              -- A plan wash is the everyday wash: the express exterior wash for cars and SUVs, and the
+              -- full wash for bikes. Deeper services (interior, detailing, coating) are paid for.
+              UPDATE vehicle_service_catalog
+                 SET plan_eligible = TRUE
+               WHERE name IN ('Express Exterior Wash', 'Bike Full Service Wash');
+
+              ALTER TABLE vehicle_care_booking
+                  ADD COLUMN IF NOT EXISTS plan_id BIGINT REFERENCES vehicle_care_plan(id);
+
+              CREATE INDEX IF NOT EXISTS idx_vehicle_care_booking_open
+                  ON vehicle_care_booking(community_id, status) WHERE technician_id IS NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_vehicle_care_booking_open;
+              ALTER TABLE vehicle_service_catalog DROP COLUMN IF EXISTS plan_eligible;
+              ALTER TABLE vehicle_care_booking DROP COLUMN IF EXISTS plan_id;

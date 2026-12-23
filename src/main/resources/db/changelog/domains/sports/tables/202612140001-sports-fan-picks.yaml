@@ -1,0 +1,308 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Sports — Fan Picks, Power Picks, Fan Leaderboard & Fan Badges
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ── Table 1: sports_fan_pick ─────────────────────────────────────────────
+  - changeSet:
+      id: "202612140001-create-sports-fan-pick"
+      author: "mana-community-dev"
+      labels: "sports,fan-picks,predictions,v2.1"
+      context: "default,dev"
+      comment: "Create sports_fan_pick table for resident match predictions and power picks"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612140001-sports-fan-picks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_fan_pick
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_fan_pick
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_fan_pick
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: match_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: picked_side
+                  type: VARCHAR(16)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: picked_team_id
+                  type: BIGINT
+              - column:
+                  name: picked_team_name
+                  type: VARCHAR(200)
+              - column:
+                  name: is_power_pick
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(16)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: points_awarded
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resolved_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_fan_pick
+            columnNames: match_id, user_id
+            constraintName: uq_sports_fan_pick_match_user
+        - createIndex:
+            indexName: idx_sports_fan_pick_community_user
+            schemaName: manacommunity
+            tableName: sports_fan_pick
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: user_id
+        - createIndex:
+            indexName: idx_sports_fan_pick_match
+            schemaName: manacommunity
+            tableName: sports_fan_pick
+            columns:
+              - column:
+                  name: match_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_fan_pick
+            cascadeConstraints: true
+
+  # ── Table 2: sports_fan_stats ────────────────────────────────────────────
+  - changeSet:
+      id: "202612140001-create-sports-fan-stats"
+      author: "mana-community-dev"
+      labels: "sports,fan-leaderboard,streaks,v2.1"
+      context: "default,dev"
+      comment: "Create sports_fan_stats table for fan leaderboard points and prediction streaks"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612140001-sports-fan-picks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_fan_stats
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_fan_stats
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_fan_stats
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_picks
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: correct_picks
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: power_picks_used
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: power_picks_won
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_points
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_streak
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: best_streak
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_fan_stats
+            columnNames: community_id, user_id
+            constraintName: uq_sports_fan_stats_comm_user
+        - createIndex:
+            indexName: idx_sports_fan_stats_leaderboard
+            schemaName: manacommunity
+            tableName: sports_fan_stats
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: total_points
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_fan_stats
+            cascadeConstraints: true
+
+  # ── Table 3: sports_fan_badge ────────────────────────────────────────────
+  - changeSet:
+      id: "202612140001-create-sports-fan-badge"
+      author: "mana-community-dev"
+      labels: "sports,fan-badges,v2.1"
+      context: "default,dev"
+      comment: "Create sports_fan_badge table for earned fan prediction and streak badges"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612140001-sports-fan-picks.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_fan_badge
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_fan_badge
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_fan_badge
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: badge_code
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: badge_name
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: badge_description
+                  type: VARCHAR(300)
+              - column:
+                  name: badge_icon
+                  type: VARCHAR(32)
+              - column:
+                  name: rarity
+                  type: VARCHAR(20)
+                  defaultValue: "common"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: earned_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_fan_badge
+            columnNames: community_id, user_id, badge_code
+            constraintName: uq_sports_fan_badge_user_code
+        - createIndex:
+            indexName: idx_sports_fan_badge_user
+            schemaName: manacommunity
+            tableName: sports_fan_badge
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_fan_badge
+            cascadeConstraints: true

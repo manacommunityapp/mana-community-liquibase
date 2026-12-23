@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612230511-platform-outbox-dpdp-workflow.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612230513-platform-entity-alignment-v593-v611.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612230514-platform-indexes-rls-matviews.yaml
+      relativeToChangelogFile: false

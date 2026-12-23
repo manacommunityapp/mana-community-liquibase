@@ -1,0 +1,151 @@
+databaseChangeLog:
+  # --------------------------------------------------------------------------
+  #  Domain: Sports - Open Partner Pool & Pairing Requests
+  #  Lets a solo doubles entry opt into the open pool and lets other players
+  #  ask to pair with it. The pool owner accepts (first acceptance wins) or
+  #  declines; accepting binds the partner on the existing registration.
+  #  Schema: manacommunity
+  # --------------------------------------------------------------------------
+
+  - changeSet:
+      id: "202612150002-add-partner-search-to-sports-event-registration"
+      author: "mana-community-dev"
+      labels: "sports,partner-pool,v2.1"
+      context: "default,dev"
+      comment: "Add open-pool flag and timestamp to sports_event_registration"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612150002-sports-partner-requests.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_event_registration
+                columnName: looking_for_partner
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_event_registration
+            columns:
+              - column:
+                  name: looking_for_partner
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: partner_search_updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event_registration
+            columnName: looking_for_partner
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event_registration
+            columnName: partner_search_updated_at
+
+  - changeSet:
+      id: "202612150002-create-sports-partner-request"
+      author: "mana-community-dev"
+      labels: "sports,partner-pool,v2.1"
+      context: "default,dev"
+      comment: "Create sports_partner_request table"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612150002-sports-partner-requests.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_partner_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_partner_request
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_partner_request
+              - column:
+                  name: event_id
+                  type: BIGINT
+              - column:
+                  name: community_id
+                  type: BIGINT
+              - column:
+                  name: target_registration_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: requester_user_id
+                  type: BIGINT
+              - column:
+                  name: requester_family_member_id
+                  type: BIGINT
+              - column:
+                  name: message
+                  type: VARCHAR(500)
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "REQUESTED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: decline_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: responded_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: responded_by_user_id
+                  type: BIGINT
+        - createIndex:
+            schemaName: manacommunity
+            tableName: sports_partner_request
+            indexName: idx_partner_request_event
+            columns:
+              - column:
+                  name: event_id
+        - createIndex:
+            schemaName: manacommunity
+            tableName: sports_partner_request
+            indexName: idx_partner_request_target
+            columns:
+              - column:
+                  name: target_registration_id
+        - createIndex:
+            schemaName: manacommunity
+            tableName: sports_partner_request
+            indexName: idx_partner_request_requester
+            columns:
+              - column:
+                  name: requester_user_id
+        - createIndex:
+            schemaName: manacommunity
+            tableName: sports_partner_request
+            indexName: idx_partner_request_status
+            columns:
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_partner_request

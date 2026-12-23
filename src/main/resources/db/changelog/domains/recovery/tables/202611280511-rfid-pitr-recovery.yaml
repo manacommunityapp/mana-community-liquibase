@@ -1,0 +1,70 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280511-rfid-pitr-recovery"
+      author: "mana-community-dev"
+      labels: "recovery,tables,rfid,pitr,v1.0"
+      context: "default"
+      comment: "Create RFID snapshot/PITR recovery tables, emergency gate override flags, and bulk mutation guardrails"
+      logicalFilePath: "db/changelog/domains/recovery/tables/202611280511-rfid-pitr-recovery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: recovery
+                tableName: rfid_tag_snapshots
+      changes:
+        - createTable:
+            schemaName: recovery
+            tableName: rfid_tag_snapshots
+            columns:
+              - column: { name: tag_id, type: VARCHAR(64), constraints: { primaryKey: true, primaryKeyName: pk_recovery_rfid_tags } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: vehicle_number, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: flat_unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: tag_status, type: VARCHAR(24), constraints: { nullable: false } }
+              - column: { name: pre_incident_status, type: VARCHAR(24), constraints: { nullable: false } }
+              - column: { name: blacklisted, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: updated_by, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: recovery
+            tableName: emergency_gate_overrides
+            columns:
+              - column: { name: override_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_recovery_gate_overrides } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: feature_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: enabled, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: deactivated_since, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: max_rows_guardrail, type: INTEGER, defaultValueNumeric: 50, constraints: { nullable: false } }
+              - column: { name: canary_abort_threshold_pct, type: INTEGER, defaultValueNumeric: 5, constraints: { nullable: false } }
+              - column: { name: activated_by, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: activated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: deactivated_at, type: TIMESTAMP WITH TIME ZONE }
+
+        - createTable:
+            schemaName: recovery
+            tableName: bulk_mutation_guardrails
+            columns:
+              - column: { name: guard_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_recovery_bulk_guardrails } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: operation_name, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: requested_rows, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: canary_rows, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: gate_drop_pct, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: maker_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: checker_id, type: BIGINT }
+              - column: { name: decision, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: reason, type: VARCHAR(300), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE recovery.emergency_gate_overrides
+              ADD CONSTRAINT uq_recovery_override_flag UNIQUE (society_id, feature_key);
+      rollback:
+        - dropTable: { schemaName: recovery, tableName: bulk_mutation_guardrails }
+        - dropTable: { schemaName: recovery, tableName: emergency_gate_overrides }
+        - dropTable: { schemaName: recovery, tableName: rfid_tag_snapshots }

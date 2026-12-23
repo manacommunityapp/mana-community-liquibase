@@ -1,0 +1,1052 @@
+databaseChangeLog:
+  # Helpdesk Assets, AMC, QR Inspections, Facilities, Quotas & Resource Slots (V172-V669)
+
+  - changeSet:
+      id: "202612230402-001-v172__helpdesk_ai_closed_loop"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V172__helpdesk_ai_closed_loop.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V172__helpdesk_ai_closed_loop.sql
+              -- Closed-Loop AI Helpdesk Workflow: AI Triage, dynamic SLA tracking, resolution verification, and resident confirmation rework loop
+
+              ALTER TABLE manacommunity.helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS ai_classification_json TEXT,
+                  ADD COLUMN IF NOT EXISTS urgency_score           INT          DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS sla_status              VARCHAR(20)  DEFAULT 'ON_TRACK', -- ON_TRACK | AT_RISK | BREACHED
+                  ADD COLUMN IF NOT EXISTS resolution_notes        TEXT,
+                  ADD COLUMN IF NOT EXISTS resolution_proof_url    VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS resolution_code         VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS reopen_count            INT          DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS last_escalated_at       TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_helpdesk_ticket_sla_status ON manacommunity.helpdesk_ticket(sla_status);
+              CREATE INDEX IF NOT EXISTS idx_helpdesk_ticket_active_sla ON manacommunity.helpdesk_ticket(status, sla_due_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_helpdesk_ticket_sla_status;
+              DROP INDEX IF EXISTS idx_helpdesk_ticket_active_sla;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS ai_classification_json;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS urgency_score;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS sla_status;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS resolution_notes;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS resolution_proof_url;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS resolution_code;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS reopen_count;
+              ALTER TABLE manacommunity.helpdesk_ticket DROP COLUMN IF EXISTS last_escalated_at;
+
+  - changeSet:
+      id: "202612230402-002-v546__helpdesk_attachments_and_amenity_waitlist_hardening"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V546__helpdesk_attachments_and_amenity_waitlist_hardening.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V546: Create tables and columns for Amenity Booking & Helpdesk SLA/Dispatch,
+              -- plus attachment URLs and waitlist lookup index.
+
+              -- 1. Amenity Booking Tables
+
+              CREATE TABLE IF NOT EXISTS facilities (
+                  id                             BIGSERIAL PRIMARY KEY,
+                  community_id                   BIGINT NOT NULL,
+                  facility_code                  VARCHAR(40) NOT NULL,
+                  name                           VARCHAR(120) NOT NULL,
+                  description                    VARCHAR(500),
+                  facility_type                  VARCHAR(40) NOT NULL,
+                  capacity                       INTEGER,
+                  slot_duration_minutes          INTEGER NOT NULL DEFAULT 60,
+                  open_hour                      INTEGER NOT NULL DEFAULT 6,
+                  close_hour                     INTEGER NOT NULL DEFAULT 22,
+                  peak_start_hour                INTEGER DEFAULT 6,
+                  peak_end_hour                  INTEGER DEFAULT 10,
+                  hourly_rate                    NUMERIC(10, 2) DEFAULT 0.00,
+                  max_bookings_per_flat_per_week INTEGER NOT NULL DEFAULT 3,
+                  max_concurrent_peak_bookings   INTEGER NOT NULL DEFAULT 1,
+                  advance_booking_days           INTEGER NOT NULL DEFAULT 7,
+                  cancellation_cutoff_hours      INTEGER NOT NULL DEFAULT 2,
+                  linked_resource_id             BIGINT,
+                  active                         BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at                     TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at                     TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by                     BIGINT,
+                  updated_by                     BIGINT,
+                  CONSTRAINT uq_facility_code UNIQUE (community_id, facility_code)
+              );
+
+              ALTER TABLE facilities
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS facility_code VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS description VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS facility_type VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS capacity INTEGER,
+                  ADD COLUMN IF NOT EXISTS slot_duration_minutes INTEGER DEFAULT 60,
+                  ADD COLUMN IF NOT EXISTS open_hour INTEGER DEFAULT 6,
+                  ADD COLUMN IF NOT EXISTS close_hour INTEGER DEFAULT 22,
+                  ADD COLUMN IF NOT EXISTS peak_start_hour INTEGER DEFAULT 6,
+                  ADD COLUMN IF NOT EXISTS peak_end_hour INTEGER DEFAULT 10,
+                  ADD COLUMN IF NOT EXISTS hourly_rate NUMERIC(10, 2) DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS max_bookings_per_flat_per_week INTEGER DEFAULT 3,
+                  ADD COLUMN IF NOT EXISTS max_concurrent_peak_bookings INTEGER DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS advance_booking_days INTEGER DEFAULT 7,
+                  ADD COLUMN IF NOT EXISTS cancellation_cutoff_hours INTEGER DEFAULT 2,
+                  ADD COLUMN IF NOT EXISTS linked_resource_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_facilities_community ON facilities (community_id);
+
+              CREATE TABLE IF NOT EXISTS facility_slots (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  facility_id           BIGINT NOT NULL,
+                  community_id          BIGINT NOT NULL,
+                  slot_date             DATE NOT NULL,
+                  start_time            TIME NOT NULL,
+                  end_time              TIME NOT NULL,
+                  status                VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
+                  booked_by_resident_id BIGINT,
+                  booked_by_flat_no     VARCHAR(20),
+                  booking_reference     VARCHAR(40),
+                  is_peak_hour          BOOLEAN NOT NULL DEFAULT FALSE,
+                  capacity              INTEGER NOT NULL DEFAULT 1,
+                  booked_count          INTEGER NOT NULL DEFAULT 0,
+                  version               BIGINT DEFAULT 0,
+                  CONSTRAINT uq_slot UNIQUE (facility_id, slot_date, start_time)
+              );
+
+              ALTER TABLE facility_slots
+                  ADD COLUMN IF NOT EXISTS facility_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS slot_date DATE,
+                  ADD COLUMN IF NOT EXISTS start_time TIME,
+                  ADD COLUMN IF NOT EXISTS end_time TIME,
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'AVAILABLE',
+                  ADD COLUMN IF NOT EXISTS booked_by_resident_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS booked_by_flat_no VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS booking_reference VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS is_peak_hour BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS capacity INTEGER DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS booked_count INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS version BIGINT DEFAULT 0;
+
+              CREATE INDEX IF NOT EXISTS idx_slot_lookup
+                  ON facility_slots (facility_id, slot_date, status);
+
+              CREATE INDEX IF NOT EXISTS idx_facility_slots_waitlist_lookup
+                  ON facility_slots (facility_id, slot_date, status);
+
+              CREATE TABLE IF NOT EXISTS booking_waitlist (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  slot_id              BIGINT,
+                  facility_id          BIGINT,
+                  community_id         BIGINT NOT NULL,
+                  resident_id          BIGINT,
+                  flat_no              VARCHAR(20),
+                  position             INTEGER NOT NULL,
+                  status               VARCHAR(20) NOT NULL DEFAULT 'WAITING',
+                  offered_at           TIMESTAMP WITH TIME ZONE,
+                  offer_expires_at     TIMESTAMP WITH TIME ZONE,
+                  resource_id          BIGINT,
+                  user_id              BIGINT,
+                  requested_date       DATE,
+                  requested_start_time TIME,
+                  requested_end_time   TIME,
+                  notified_at          TIMESTAMP,
+                  expires_at           TIMESTAMP,
+                  created_at           TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP
+              );
+
+              ALTER TABLE booking_waitlist
+                  ADD COLUMN IF NOT EXISTS slot_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS facility_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS resident_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS flat_no VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS position INTEGER,
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'WAITING',
+                  ADD COLUMN IF NOT EXISTS offered_at TIMESTAMP WITH TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS offer_expires_at TIMESTAMP WITH TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS resource_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS requested_date DATE,
+                  ADD COLUMN IF NOT EXISTS requested_start_time TIME,
+                  ADD COLUMN IF NOT EXISTS requested_end_time TIME,
+                  ADD COLUMN IF NOT EXISTS notified_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_waitlist_slot
+                  ON booking_waitlist (slot_id, position);
+
+              CREATE INDEX IF NOT EXISTS idx_waitlist_resident
+                  ON booking_waitlist (resident_id);
+
+              CREATE TABLE IF NOT EXISTS flat_booking_quotas (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  community_id         BIGINT NOT NULL,
+                  flat_no              VARCHAR(20) NOT NULL,
+                  facility_id          BIGINT NOT NULL,
+                  week_start           DATE NOT NULL,
+                  bookings_used        INTEGER NOT NULL DEFAULT 0,
+                  active_peak_bookings INTEGER NOT NULL DEFAULT 0,
+                  version              BIGINT DEFAULT 0,
+                  CONSTRAINT uq_flat_quota UNIQUE (community_id, flat_no, facility_id, week_start)
+              );
+
+              ALTER TABLE flat_booking_quotas
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS flat_no VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS facility_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS week_start DATE,
+                  ADD COLUMN IF NOT EXISTS bookings_used INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS active_peak_bookings INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS version BIGINT DEFAULT 0;
+
+              CREATE INDEX IF NOT EXISTS idx_flat_booking_quotas_lookup
+                  ON flat_booking_quotas (community_id, flat_no, facility_id, week_start);
+
+              -- 2. Helpdesk SLA Escalation & Smart Dispatch Tables
+
+              CREATE TABLE IF NOT EXISTS helpdesk_tickets (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  community_id           BIGINT NOT NULL,
+                  resident_id            BIGINT NOT NULL,
+                  flat_no                VARCHAR(20),
+                  tower                  VARCHAR(20),
+                  title                  VARCHAR(200) NOT NULL,
+                  description            VARCHAR(2000),
+                  category               VARCHAR(40) NOT NULL,
+                  priority               VARCHAR(20) NOT NULL DEFAULT 'MEDIUM',
+                  status                 VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+                  escalation_level       INTEGER NOT NULL DEFAULT 0,
+                  sla_minutes            INTEGER NOT NULL DEFAULT 120,
+                  sla_deadline           TIMESTAMP WITH TIME ZONE,
+                  sla_paused             BOOLEAN NOT NULL DEFAULT FALSE,
+                  sla_elapsed_minutes    INTEGER NOT NULL DEFAULT 0,
+                  sla_pause_start        TIMESTAMP WITH TIME ZONE,
+                  parent_incident_id     BIGINT,
+                  is_parent_incident     BOOLEAN NOT NULL DEFAULT FALSE,
+                  child_count            INTEGER NOT NULL DEFAULT 0,
+                  assigned_technician_id BIGINT,
+                  resolved_at            TIMESTAMP WITH TIME ZONE,
+                  resolution_notes       VARCHAR(1000),
+                  attachment_urls        TEXT,
+                  created_at             TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by             BIGINT,
+                  updated_by             BIGINT
+              );
+
+              ALTER TABLE helpdesk_tickets
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS resident_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS flat_no VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS tower VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS title VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS description VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS category VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS priority VARCHAR(20) DEFAULT 'MEDIUM',
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) DEFAULT 'OPEN',
+                  ADD COLUMN IF NOT EXISTS escalation_level INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS sla_minutes INTEGER DEFAULT 120,
+                  ADD COLUMN IF NOT EXISTS sla_deadline TIMESTAMP WITH TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS sla_paused BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS sla_elapsed_minutes INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS sla_pause_start TIMESTAMP WITH TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS parent_incident_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS is_parent_incident BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS child_count INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS assigned_technician_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS resolved_at TIMESTAMP WITH TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS resolution_notes VARCHAR(1000),
+                  ADD COLUMN IF NOT EXISTS attachment_urls TEXT,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_ticket_community_status
+                  ON helpdesk_tickets (community_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_ticket_parent
+                  ON helpdesk_tickets (parent_incident_id);
+
+              CREATE INDEX IF NOT EXISTS idx_ticket_assignee
+                  ON helpdesk_tickets (assigned_technician_id);
+
+              CREATE TABLE IF NOT EXISTS escalation_rules (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  community_id           BIGINT NOT NULL,
+                  category               VARCHAR(40) NOT NULL,
+                  escalation_level       INTEGER NOT NULL,
+                  escalate_after_minutes INTEGER NOT NULL,
+                  escalate_to_role       VARCHAR(40) NOT NULL,
+                  pause_during_off_hours BOOLEAN NOT NULL DEFAULT FALSE,
+                  off_hours_start        INTEGER DEFAULT 22,
+                  off_hours_end          INTEGER DEFAULT 7,
+                  active                 BOOLEAN NOT NULL DEFAULT TRUE,
+                  CONSTRAINT uq_escalation_rule UNIQUE (community_id, category, escalation_level)
+              );
+
+              ALTER TABLE escalation_rules
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS category VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS escalation_level INTEGER,
+                  ADD COLUMN IF NOT EXISTS escalate_after_minutes INTEGER,
+                  ADD COLUMN IF NOT EXISTS escalate_to_role VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS pause_during_off_hours BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS off_hours_start INTEGER DEFAULT 22,
+                  ADD COLUMN IF NOT EXISTS off_hours_end INTEGER DEFAULT 7,
+                  ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE;
+
+              CREATE INDEX IF NOT EXISTS idx_escalation_rules_lookup
+                  ON escalation_rules (community_id, category, escalation_level);
+
+              CREATE TABLE IF NOT EXISTS technicians (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  community_id           BIGINT NOT NULL,
+                  name                   VARCHAR(100) NOT NULL,
+                  phone                  VARCHAR(15),
+                  primary_skill          VARCHAR(40) NOT NULL,
+                  secondary_skills       VARCHAR(200),
+                  current_tower          VARCHAR(20),
+                  shift_start            TIME NOT NULL DEFAULT '08:00:00',
+                  shift_end              TIME NOT NULL DEFAULT '18:00:00',
+                  active_ticket_count    INTEGER NOT NULL DEFAULT 0,
+                  max_concurrent_tickets INTEGER NOT NULL DEFAULT 5,
+                  is_available           BOOLEAN NOT NULL DEFAULT TRUE,
+                  active                 BOOLEAN NOT NULL DEFAULT TRUE
+              );
+
+              ALTER TABLE technicians
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS name VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS phone VARCHAR(15),
+                  ADD COLUMN IF NOT EXISTS primary_skill VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS secondary_skills VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS current_tower VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS shift_start TIME DEFAULT '08:00:00',
+                  ADD COLUMN IF NOT EXISTS shift_end TIME DEFAULT '18:00:00',
+                  ADD COLUMN IF NOT EXISTS active_ticket_count INTEGER DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS max_concurrent_tickets INTEGER DEFAULT 5,
+                  ADD COLUMN IF NOT EXISTS is_available BOOLEAN DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS active BOOLEAN DEFAULT TRUE;
+
+              CREATE INDEX IF NOT EXISTS idx_technicians_community
+                  ON technicians (community_id);
+
+              CREATE TABLE IF NOT EXISTS tower_distances (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  tower_a      VARCHAR(20) NOT NULL,
+                  tower_b      VARCHAR(20) NOT NULL,
+                  walk_minutes INTEGER NOT NULL,
+                  CONSTRAINT uq_tower_pair UNIQUE (community_id, tower_a, tower_b)
+              );
+
+              ALTER TABLE tower_distances
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS tower_a VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS tower_b VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS walk_minutes INTEGER;
+
+              CREATE INDEX IF NOT EXISTS idx_tower_distances_lookup
+                  ON tower_distances (community_id, tower_a, tower_b);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS tower_distances CASCADE;
+              DROP TABLE IF EXISTS technicians CASCADE;
+              DROP TABLE IF EXISTS escalation_rules CASCADE;
+              DROP TABLE IF EXISTS helpdesk_tickets CASCADE;
+              DROP TABLE IF EXISTS flat_booking_quotas CASCADE;
+              DROP TABLE IF EXISTS booking_waitlist CASCADE;
+              DROP TABLE IF EXISTS facility_slots CASCADE;
+              DROP TABLE IF EXISTS facilities CASCADE;
+
+  - changeSet:
+      id: "202612230402-003-v562__helpdesk_asset_amc"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V562__helpdesk_asset_amc.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Asset registry with warranty tracking and Annual Maintenance Contracts.
+              CREATE TABLE IF NOT EXISTS helpdesk_asset (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  community_id         BIGINT         NOT NULL,
+                  asset_tag            VARCHAR(50)    NOT NULL,
+                  name                 VARCHAR(200)   NOT NULL,
+                  category             VARCHAR(50),
+                  location             VARCHAR(100),
+                  make                 VARCHAR(100),
+                  model                VARCHAR(100),
+                  serial_number        VARCHAR(100),
+                  purchase_date        DATE,
+                  purchase_cost        DECIMAL(18, 2),
+                  warranty_expiry_date DATE,
+                  warranty_vendor      VARCHAR(200),
+                  warranty_contact     VARCHAR(100),
+                  status               VARCHAR(20)    NOT NULL DEFAULT 'ACTIVE',
+                  notes                VARCHAR(1000),
+                  created_at           TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP      NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_asset_tag UNIQUE (asset_tag)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_asset_community ON helpdesk_asset (community_id);
+
+              CREATE TABLE IF NOT EXISTS helpdesk_asset_amc (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  asset_id              BIGINT         NOT NULL,
+                  vendor_name           VARCHAR(200)   NOT NULL,
+                  vendor_contact        VARCHAR(100),
+                  contract_number       VARCHAR(100),
+                  contract_start        DATE           NOT NULL,
+                  contract_end          DATE           NOT NULL,
+                  annual_cost           DECIMAL(18, 2),
+                  renewal_reminder_days INT            NOT NULL DEFAULT 30,
+                  status                VARCHAR(20)    NOT NULL DEFAULT 'ACTIVE',
+                  notes                 VARCHAR(1000),
+                  created_at            TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at            TIMESTAMP      NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_amc_asset FOREIGN KEY (asset_id) REFERENCES helpdesk_asset (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_amc_asset ON helpdesk_asset_amc (asset_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS helpdesk_asset_amc CASCADE;
+              DROP TABLE IF EXISTS helpdesk_asset CASCADE;
+
+  - changeSet:
+      id: "202612230402-004-v563__helpdesk_qr_inspection"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V563__helpdesk_qr_inspection.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- QR-based inspection checklist templates, instances, and tokens.
+              CREATE TABLE IF NOT EXISTS helpdesk_checklist_template (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT       NOT NULL,
+                  name         VARCHAR(200) NOT NULL,
+                  asset_id     BIGINT,
+                  category     VARCHAR(50),
+                  is_active    BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_clt_asset FOREIGN KEY (asset_id) REFERENCES helpdesk_asset (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_clt_community ON helpdesk_checklist_template (community_id);
+
+              CREATE TABLE IF NOT EXISTS helpdesk_checklist_template_item (
+                  id            BIGSERIAL PRIMARY KEY,
+                  template_id   BIGINT       NOT NULL,
+                  question      VARCHAR(500) NOT NULL,
+                  response_type VARCHAR(20)  NOT NULL DEFAULT 'OK_FAIL',
+                  is_mandatory  BOOLEAN      NOT NULL DEFAULT TRUE,
+                  sort_order    INT          NOT NULL DEFAULT 0,
+
+                  CONSTRAINT fk_cti_template FOREIGN KEY (template_id) REFERENCES helpdesk_checklist_template (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cti_template ON helpdesk_checklist_template_item (template_id);
+
+              CREATE TABLE IF NOT EXISTS helpdesk_inspection_checklist (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT      NOT NULL,
+                  template_id      BIGINT      NOT NULL,
+                  technician_id    BIGINT,
+                  linked_ticket_id BIGINT,
+                  status           VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  started_at       TIMESTAMP,
+                  completed_at     TIMESTAMP,
+                  overall_remarks  VARCHAR(1000),
+                  created_at       TIMESTAMP   NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_ic_template FOREIGN KEY (template_id) REFERENCES helpdesk_checklist_template (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ic_community  ON helpdesk_inspection_checklist (community_id);
+              CREATE INDEX IF NOT EXISTS idx_ic_template   ON helpdesk_inspection_checklist (template_id);
+              CREATE INDEX IF NOT EXISTS idx_ic_technician ON helpdesk_inspection_checklist (technician_id);
+
+              CREATE TABLE IF NOT EXISTS helpdesk_checklist_item_response (
+                  id               BIGSERIAL PRIMARY KEY,
+                  checklist_id     BIGINT       NOT NULL,
+                  template_item_id BIGINT       NOT NULL,
+                  response_value   VARCHAR(500),
+                  passed           BOOLEAN,
+                  remarks          VARCHAR(1000),
+                  photo_url        VARCHAR(500),
+                  answered_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_cir_checklist FOREIGN KEY (checklist_id) REFERENCES helpdesk_inspection_checklist (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cir_checklist ON helpdesk_checklist_item_response (checklist_id);
+
+              CREATE TABLE IF NOT EXISTS helpdesk_qr_inspection_token (
+                  id           BIGSERIAL PRIMARY KEY,
+                  token        VARCHAR(64)  NOT NULL,
+                  asset_id     BIGINT       NOT NULL,
+                  template_id  BIGINT,
+                  expires_at   TIMESTAMP    NOT NULL,
+                  used_at      TIMESTAMP,
+                  checklist_id BIGINT,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_qr_token UNIQUE (token),
+                  CONSTRAINT fk_qr_asset FOREIGN KEY (asset_id) REFERENCES helpdesk_asset (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_qr_asset ON helpdesk_qr_inspection_token (asset_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS helpdesk_qr_inspection_token CASCADE;
+              DROP TABLE IF EXISTS helpdesk_checklist_item_response CASCADE;
+              DROP TABLE IF EXISTS helpdesk_inspection_checklist CASCADE;
+              DROP TABLE IF EXISTS helpdesk_checklist_template_item CASCADE;
+              DROP TABLE IF EXISTS helpdesk_checklist_template CASCADE;
+
+  - changeSet:
+      id: "202612230402-005-v579__booking_engine_hardening"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V579__booking_engine_hardening.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V579: Comprehensive hardening for Amenity & Resource Booking Engines
+              -- Covers multi-court slot capacity, double-booking exclusion/bucket protection,
+              -- waitlist uniqueness, payment hold expiry, cancellation fee/refunds,
+              -- recurring maintenance linkage, and immutable admin override audit logs.
+
+              -- 1. Multi-capacity slots + linked canonical resource bridge on amenity facilities & slots
+              ALTER TABLE facilities
+                  ADD COLUMN IF NOT EXISTS linked_resource_id BIGINT;
+
+              ALTER TABLE facility_slots
+                  ADD COLUMN IF NOT EXISTS capacity INTEGER NOT NULL DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS booked_count INTEGER NOT NULL DEFAULT 0;
+
+              UPDATE facility_slots
+              SET booked_count = CASE WHEN status = 'BOOKED' AND booked_count = 0 THEN 1 ELSE booked_count END
+              WHERE booked_count IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS facility_slot_reservations (
+                  id BIGSERIAL PRIMARY KEY,
+                  slot_id BIGINT NOT NULL,
+                  facility_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  resident_id BIGINT NOT NULL,
+                  flat_no VARCHAR(20),
+                  booking_reference VARCHAR(40) NOT NULL UNIQUE,
+                  status VARCHAR(20) NOT NULL DEFAULT 'BOOKED',
+                  booked_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  cancelled_at TIMESTAMP WITH TIME ZONE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_slot_res_slot_status
+                  ON facility_slot_reservations (slot_id, status);
+              CREATE INDEX IF NOT EXISTS idx_slot_res_resident
+                  ON facility_slot_reservations (slot_id, resident_id, status);
+
+              -- 2. Waitlist concurrency protection: prevent duplicate joins or duplicate queue positions per slot
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'booking_waitlist') THEN
+                      CREATE UNIQUE INDEX IF NOT EXISTS uq_waitlist_active_slot_resident
+                          ON booking_waitlist (slot_id, resident_id)
+                          WHERE status IN ('WAITING', 'OFFERED');
+
+                      CREATE UNIQUE INDEX IF NOT EXISTS uq_waitlist_active_slot_position
+                          ON booking_waitlist (slot_id, position)
+                          WHERE status IN ('WAITING', 'OFFERED');
+                  END IF;
+              END $$;
+
+              -- 3. Resource booking payment holds, cancellation penalties, refunds, and recurring maintenance parent
+              ALTER TABLE resource
+                  ADD COLUMN IF NOT EXISTS late_cancellation_fee_percent NUMERIC(5,2) DEFAULT 25.00;
+
+              ALTER TABLE resource_booking
+                  ADD COLUMN IF NOT EXISTS hold_expires_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS cancellation_fee NUMERIC(12,2),
+                  ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(12,2);
+
+              ALTER TABLE resource_maintenance
+                  ADD COLUMN IF NOT EXISTS parent_maintenance_id BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_resource_booking_hold_expiry
+                  ON resource_booking (status, payment_status, hold_expires_at)
+                  WHERE hold_expires_at IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_resource_booking_parent
+                  ON resource_booking (parent_booking_id)
+                  WHERE parent_booking_id IS NOT NULL;
+
+              -- 4. Immutable admin override & refund audit log
+              CREATE TABLE IF NOT EXISTS booking_audit_logs (
+                  id BIGSERIAL PRIMARY KEY,
+                  booking_id BIGINT NOT NULL,
+                  booking_number VARCHAR(30) NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  action VARCHAR(50) NOT NULL,
+                  actor_user_id BIGINT,
+                  actor_name VARCHAR(120),
+                  reason VARCHAR(500) NOT NULL,
+                  previous_state_json TEXT,
+                  new_state_json TEXT,
+                  refund_order_id BIGINT,
+                  refund_amount NUMERIC(12,2),
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_booking_audit_booking
+                  ON booking_audit_logs (booking_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_booking_audit_comm
+                  ON booking_audit_logs (community_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS booking_audit_logs CASCADE;
+              DROP TABLE IF EXISTS facility_slot_reservations CASCADE;
+              DROP INDEX IF EXISTS uq_waitlist_active_slot_resident;
+              DROP INDEX IF EXISTS uq_waitlist_active_slot_position;
+              DROP INDEX IF EXISTS idx_resource_booking_hold_expiry;
+              DROP INDEX IF EXISTS idx_resource_booking_parent;
+              ALTER TABLE facilities DROP COLUMN IF EXISTS linked_resource_id;
+              ALTER TABLE facility_slots DROP COLUMN IF EXISTS capacity;
+              ALTER TABLE facility_slots DROP COLUMN IF EXISTS booked_count;
+              ALTER TABLE resource DROP COLUMN IF EXISTS late_cancellation_fee_percent;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS hold_expires_at;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS cancellation_fee;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS refund_amount;
+              ALTER TABLE resource_maintenance DROP COLUMN IF EXISTS parent_maintenance_id;
+
+  - changeSet:
+      id: "202612230402-006-v641__helpdesk_resident_schedule_closure_code"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V641__helpdesk_resident_schedule_closure_code.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Resident scheduling preference and server-issued ticket completion code.
+              ALTER TABLE helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS preferred_time_slot VARCHAR(120);
+
+              ALTER TABLE helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS closure_otp VARCHAR(6);
+
+              ALTER TABLE helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS location_area VARCHAR(120);
+
+              ALTER TABLE helpdesk_ticket
+                  ADD COLUMN IF NOT EXISTS sub_category VARCHAR(80);
+
+              -- Backfill active legacy requests so residents can complete sign-off.
+              UPDATE helpdesk_ticket
+              SET closure_otp = lpad(floor(random() * 1000000)::int::text, 6, '0')
+              WHERE closure_otp IS NULL
+                AND status IN ('OPEN', 'IN_PROGRESS', 'RESOLVED');
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS preferred_time_slot;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS closure_otp;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS location_area;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS sub_category;
+
+  - changeSet:
+      id: "202612230402-007-v642__helpdesk_confirmed_schedule_and_closure_state"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V642__helpdesk_confirmed_schedule_and_closure_state.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE helpdesk_ticket ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMP;
+
+              UPDATE helpdesk_ticket SET closure_otp = NULL WHERE status IN ('OPEN', 'IN_PROGRESS', 'CLOSED');
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS scheduled_at;
+
+  - changeSet:
+      id: "202612230402-008-v643__helpdesk_legacy_role_and_handoff_fixes"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V643__helpdesk_legacy_role_and_handoff_fixes.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Provide active resident tickets with a handoff code after V642 cleared invalid legacy codes.
+              UPDATE helpdesk_ticket
+              SET closure_otp = lpad(floor(random() * 1000000)::int::text, 6, '0')
+              WHERE closure_otp IS NULL AND status IN ('OPEN', 'IN_PROGRESS');
+
+              -- Backfill Create Ticket for existing community resident roles.
+              INSERT INTO role_permissions (role, role_id, permission_key, user_id)
+              SELECT r.name, r.id, 'Create Ticket', NULL
+              FROM roles r
+              WHERE r.community_id IS NOT NULL
+                AND upper(r.name) IN ('MEMBER', 'RESIDENT', 'OWNER', 'TENANT')
+                AND NOT EXISTS (
+                    SELECT 1 FROM role_permissions rp
+                    WHERE rp.role_id = r.id AND rp.permission_key = 'Create Ticket' AND rp.user_id IS NULL
+                );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230402-009-v645__resource_booking_groups"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V645__resource_booking_groups.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE resource
+                  ADD COLUMN IF NOT EXISTS booking_group_key VARCHAR(100);
+
+              CREATE INDEX IF NOT EXISTS idx_resource_community_booking_group
+                  ON resource (community_id, booking_group_key)
+                  WHERE booking_group_key IS NOT NULL AND deleted = FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_resource_community_booking_group;
+              ALTER TABLE resource DROP COLUMN IF EXISTS booking_group_key;
+
+  - changeSet:
+      id: "202612230402-010-v648__amc_reminder_tracking"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V648__amc_reminder_tracking.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Remembers when an AMC renewal reminder last went out, so it repeats weekly rather than daily.
+              ALTER TABLE helpdesk_asset_amc ADD COLUMN IF NOT EXISTS last_reminder_sent_on DATE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE helpdesk_asset_amc DROP COLUMN IF EXISTS last_reminder_sent_on;
+
+  - changeSet:
+      id: "202612230402-011-v657__resource_per_flat_limits"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V657__resource_per_flat_limits.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Booking limits shared by everyone in a flat. Empty or 0 means no limit.
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS max_active_bookings_per_flat INTEGER;
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS max_bookings_per_flat_per_month INTEGER;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE resource DROP COLUMN IF EXISTS max_active_bookings_per_flat;
+              ALTER TABLE resource DROP COLUMN IF EXISTS max_bookings_per_flat_per_month;
+
+  - changeSet:
+      id: "202612230402-012-v658__helpdesk_categories_and_hold"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V658__helpdesk_categories_and_hold.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Categories a society defines for itself, each handled by a department.
+              CREATE TABLE IF NOT EXISTS helpdesk_category (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(80) NOT NULL,
+                  base_category VARCHAR(30) NOT NULL,
+                  department VARCHAR(80),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  CONSTRAINT uq_helpdesk_category UNIQUE (community_id, name)
+              );
+              ALTER TABLE helpdesk_ticket ADD COLUMN IF NOT EXISTS department VARCHAR(80);
+              ALTER TABLE helpdesk_ticket ADD COLUMN IF NOT EXISTS hold_reason VARCHAR(500);
+              ALTER TABLE helpdesk_ticket ADD COLUMN IF NOT EXISTS held_at TIMESTAMP;
+              ALTER TABLE helpdesk_ticket ADD COLUMN IF NOT EXISTS held_minutes BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS helpdesk_category CASCADE;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS department;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS hold_reason;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS held_at;
+              ALTER TABLE helpdesk_ticket DROP COLUMN IF EXISTS held_minutes;
+
+  - changeSet:
+      id: "202612230402-013-v663__amenity_depth"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V663__amenity_depth.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Amenity terms, cancellation limit and pay-later windows, set per amenity.
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS terms_and_conditions VARCHAR(4000);
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS max_cancellations_per_month INTEGER;
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS allow_pay_later BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE resource ADD COLUMN IF NOT EXISTS pay_later_hours INTEGER;
+
+              -- What each booking recorded: pay later, accepted terms, and who cancelled it.
+              ALTER TABLE resource_booking ADD COLUMN IF NOT EXISTS pay_later BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE resource_booking ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMP;
+              ALTER TABLE resource_booking ADD COLUMN IF NOT EXISTS cancelled_by_resident BOOLEAN NOT NULL DEFAULT FALSE;
+
+              -- Residents and flats the office has stopped from booking amenities.
+              CREATE TABLE IF NOT EXISTS amenity_block (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  resident_id BIGINT NOT NULL,
+                  resident_name VARCHAR(150),
+                  flat_no VARCHAR(40),
+                  tower VARCHAR(50),
+                  whole_flat BOOLEAN NOT NULL DEFAULT FALSE,
+                  resource_id BIGINT,
+                  resource_name VARCHAR(150),
+                  reason VARCHAR(300) NOT NULL,
+                  blocked_until DATE,
+                  created_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL,
+                  lifted_at TIMESTAMP,
+                  lifted_by VARCHAR(150)
+              );
+              CREATE INDEX IF NOT EXISTS idx_amenity_block_scope ON amenity_block (community_id, lifted_at);
+
+              -- Neighbours invited to share a booking.
+              CREATE TABLE IF NOT EXISTS booking_invite (
+                  id BIGSERIAL PRIMARY KEY,
+                  booking_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  inviter_id BIGINT NOT NULL,
+                  invitee_id BIGINT NOT NULL,
+                  invitee_name VARCHAR(150),
+                  status VARCHAR(10) NOT NULL,
+                  invited_at TIMESTAMP NOT NULL,
+                  responded_at TIMESTAMP
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_booking_invite ON booking_invite (booking_id, invitee_id);
+              CREATE INDEX IF NOT EXISTS idx_booking_invite_invitee ON booking_invite (invitee_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS booking_invite CASCADE;
+              DROP TABLE IF EXISTS amenity_block CASCADE;
+              ALTER TABLE resource DROP COLUMN IF EXISTS terms_and_conditions;
+              ALTER TABLE resource DROP COLUMN IF EXISTS max_cancellations_per_month;
+              ALTER TABLE resource DROP COLUMN IF EXISTS allow_pay_later;
+              ALTER TABLE resource DROP COLUMN IF EXISTS pay_later_hours;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS pay_later;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS terms_accepted_at;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS cancelled_by_resident;
+
+  - changeSet:
+      id: "202612230402-014-v669__resource_slots"
+      author: "mana-community-dev"
+      labels: "facilities,helpdesk,v2.1"
+      context: "default"
+      comment: "Sync from service V669__resource_slots.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_slot
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Slots an amenity's manager sets by hand instead of equal slots from opening to closing.
+              CREATE TABLE IF NOT EXISTS resource_slot (
+                  id BIGSERIAL PRIMARY KEY,
+                  resource_id BIGINT NOT NULL,
+                  day_of_week VARCHAR(15),
+                  start_time TIME NOT NULL,
+                  end_time TIME NOT NULL,
+                  label VARCHAR(60)
+              );
+              CREATE INDEX IF NOT EXISTS idx_resource_slot_resource ON resource_slot (resource_id, day_of_week);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS resource_slot CASCADE;

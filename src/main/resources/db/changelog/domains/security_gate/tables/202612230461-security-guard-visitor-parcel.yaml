@@ -1,0 +1,986 @@
+databaseChangeLog:
+  # Security Scoping, Guard, Biometric Turnstiles, Visitor Passes, Watchlist & Parcels (V62-V369)
+
+  - changeSet:
+      id: "202612230461-001-v62__security_community_scoping"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V62__security_community_scoping.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V62: Add community_id scoping to vendor invoices, budget allocations, and purchase requests
+              -- This prevents cross-tenant data leaks (IDOR/parameter tampering vulnerabilities).
+
+              -- 1. vendor invoices (table: invoices)
+              ALTER TABLE manacommunity.invoices
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT REFERENCES manacommunity.community(id);
+
+              CREATE INDEX IF NOT EXISTS idx_invoices_community_id ON manacommunity.invoices(community_id);
+
+              -- 2. budget allocations
+              ALTER TABLE manacommunity.budget_allocations
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT REFERENCES manacommunity.community(id);
+
+              -- Drop old unique constraint (financial_year, category) and replace with community-scoped one
+              ALTER TABLE manacommunity.budget_allocations
+                  DROP CONSTRAINT IF EXISTS uk_budget_financial_year_category;
+
+              ALTER TABLE manacommunity.budget_allocations
+                  ADD CONSTRAINT uk_budget_community_year_category
+                      UNIQUE (community_id, financial_year, category);
+
+              CREATE INDEX IF NOT EXISTS idx_budget_allocations_community_id ON manacommunity.budget_allocations(community_id);
+
+              -- 3. purchase requests
+              ALTER TABLE manacommunity.purchase_requests
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT REFERENCES manacommunity.community(id);
+
+              CREATE INDEX IF NOT EXISTS idx_purchase_requests_community_id ON manacommunity.purchase_requests(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_invoices_community_id;
+              DROP INDEX IF EXISTS idx_budget_allocations_community_id;
+              DROP INDEX IF EXISTS idx_purchase_requests_community_id;
+              ALTER TABLE manacommunity.invoices DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE manacommunity.budget_allocations DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE manacommunity.purchase_requests DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230461-002-v103__visitor_pass_otp_hash"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V103__visitor_pass_otp_hash.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migrate visitor_pass.otp (plain text, 6 chars) to otp_hash (SHA-256, 64 chars).
+              -- Plain OTPs are expired by design (12h max TTL), so historical rows are safe to nullify.
+              -- Going forward, only SHA-256 hashes are stored; the plain OTP is returned once at creation.
+
+              -- 1. Add the new hashed OTP column and attempt counter
+              ALTER TABLE manacommunity.visitor_pass
+                  ADD COLUMN IF NOT EXISTS otp_hash     VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS otp_attempts INT NOT NULL DEFAULT 0;
+
+              -- 2. Nullify all existing plain-text OTPs (they are all expired)
+              UPDATE manacommunity.visitor_pass SET otp_hash = NULL WHERE otp IS NOT NULL;
+
+              -- 3. Drop the insecure plain-text OTP column
+              ALTER TABLE manacommunity.visitor_pass DROP COLUMN IF EXISTS otp;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.visitor_pass DROP COLUMN IF EXISTS otp_hash;
+              ALTER TABLE manacommunity.visitor_pass DROP COLUMN IF EXISTS otp_attempts;
+
+  - changeSet:
+      id: "202612230461-003-v140__guard_module"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V140__guard_module.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Guard module: security guard profiles and shift management
+
+              CREATE TABLE IF NOT EXISTS manacommunity.guard_profile (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT,
+                  full_name       VARCHAR(200) NOT NULL,
+                  phone           VARCHAR(20),
+                  employee_id     VARCHAR(50),
+                  assigned_gate   VARCHAR(100),
+                  status          VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT fk_guard_profile_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_guard_profile_user FOREIGN KEY (user_id) REFERENCES manacommunity.app_user(id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_guard_profile_community ON manacommunity.guard_profile(community_id);
+              CREATE INDEX IF NOT EXISTS idx_guard_profile_status    ON manacommunity.guard_profile(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_guard_profile_user      ON manacommunity.guard_profile(user_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.guard_shift (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  guard_id        BIGINT NOT NULL,
+                  shift_date      DATE NOT NULL,
+                  start_time      TIME NOT NULL,
+                  end_time        TIME NOT NULL,
+                  gate            VARCHAR(100),
+                  status          VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED',
+                  check_in_time   TIMESTAMP,
+                  check_out_time  TIMESTAMP,
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT fk_guard_shift_community FOREIGN KEY (community_id) REFERENCES manacommunity.community(id),
+                  CONSTRAINT fk_guard_shift_guard FOREIGN KEY (guard_id) REFERENCES manacommunity.guard_profile(id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_guard_shift_community ON manacommunity.guard_shift(community_id);
+              CREATE INDEX IF NOT EXISTS idx_guard_shift_guard     ON manacommunity.guard_shift(guard_id);
+              CREATE INDEX IF NOT EXISTS idx_guard_shift_date      ON manacommunity.guard_shift(community_id, shift_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.guard_shift CASCADE;
+              DROP TABLE IF EXISTS manacommunity.guard_profile CASCADE;
+
+  - changeSet:
+      id: "202612230461-004-v148__biometric_turnstiles"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V148__biometric_turnstiles.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Biometric & Facial Recognition Pedestrian Turnstiles Schema
+
+              CREATE TABLE IF NOT EXISTS manacommunity.biometric_turnstiles (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  turnstile_identifier   VARCHAR(100)  NOT NULL UNIQUE, -- e.g. TS-GATE-NORTH-01
+                  turnstile_name         VARCHAR(150)  NOT NULL,
+                  community_id           BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  gate_location          VARCHAR(150)  NOT NULL,
+                  direction              VARCHAR(30)   NOT NULL DEFAULT 'BIDIRECTIONAL', -- ENTRY, EXIT, BIDIRECTIONAL
+                  ip_address             VARCHAR(50),
+                  rtsp_stream_url        VARCHAR(255),
+                  relay_unlock_ms        INT           NOT NULL DEFAULT 3000,
+                  status                 VARCHAR(50)   NOT NULL DEFAULT 'ONLINE', -- ONLINE, OFFLINE, MAINTENANCE, LOCKDOWN
+                  last_heartbeat         TIMESTAMP,
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_turnstile_comm ON manacommunity.biometric_turnstiles(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.biometric_user_enrollments (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  community_id           BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  user_id                BIGINT        NOT NULL REFERENCES manacommunity.app_user(id),
+                  person_type            VARCHAR(50)   NOT NULL, -- RESIDENT, DOMESTIC_STAFF, VENDOR_WORKER, SECURITY_GUARD
+                  person_name            VARCHAR(100)  NOT NULL,
+                  unit_number            VARCHAR(50),
+                  face_embedding_hash    VARCHAR(255)  NOT NULL, -- Quantized 512-D vector hash / token
+                  face_feature_version   VARCHAR(50)   NOT NULL DEFAULT 'FaceNet-v2',
+                  enrollment_status      VARCHAR(50)   NOT NULL DEFAULT 'ENROLLED', -- ENROLLED, PENDING_PHOTO, REVOKED, EXPIRED
+                  time_window_start      VARCHAR(10)   DEFAULT '06:00',
+                  time_window_end        VARCHAR(10)   DEFAULT '22:00',
+                  allowed_days           VARCHAR(50)   DEFAULT 'MON,TUE,WED,THU,FRI,SAT,SUN',
+                  expiration_date        TIMESTAMP,
+                  created_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_user_biometric UNIQUE (user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bio_enroll_comm ON manacommunity.biometric_user_enrollments(community_id);
+              CREATE INDEX IF NOT EXISTS idx_bio_enroll_hash ON manacommunity.biometric_user_enrollments(face_embedding_hash);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.biometric_access_logs (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  turnstile_id           BIGINT        NOT NULL REFERENCES manacommunity.biometric_turnstiles(id),
+                  community_id           BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  user_id                BIGINT,
+                  person_type            VARCHAR(50)   NOT NULL,
+                  person_name            VARCHAR(100)  NOT NULL,
+                  unit_number            VARCHAR(50),
+                  confidence_score       NUMERIC(6,4)  NOT NULL,
+                  access_decision        VARCHAR(50)   NOT NULL, -- GRANTED_OPEN, DENIED_UNENROLLED, DENIED_OUTSIDE_HOURS, DENIED_REVOKED, DENIED_LOCKDOWN
+                  failure_reason         TEXT,
+                  snapshot_url           VARCHAR(255),
+                  timestamp              TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bio_log_comm ON manacommunity.biometric_access_logs(community_id);
+              CREATE INDEX IF NOT EXISTS idx_bio_log_time ON manacommunity.biometric_access_logs(timestamp);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.biometric_access_logs CASCADE;
+              DROP TABLE IF EXISTS manacommunity.biometric_user_enrollments CASCADE;
+              DROP TABLE IF EXISTS manacommunity.biometric_turnstiles CASCADE;
+
+  - changeSet:
+      id: "202612230461-005-v247__community_security_records"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V247__community_security_records.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_security_record
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS community_security_record (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES community(id),
+                  actor_id BIGINT REFERENCES app_user(id),
+                  resident_id BIGINT REFERENCES app_user(id),
+                  record_type VARCHAR(40) NOT NULL,
+                  name VARCHAR(150), phone VARCHAR(30), vehicle_number VARCHAR(30),
+                  valid_from VARCHAR(40), valid_until VARCHAR(40), time_window VARCHAR(100),
+                  purpose VARCHAR(500), location VARCHAR(200), status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+                  notes TEXT, otp_hash VARCHAR(128), otp_expires_at TIMESTAMP,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_security_record_scope ON community_security_record(community_id, record_type, status);
+              CREATE INDEX IF NOT EXISTS idx_security_record_resident ON community_security_record(resident_id, record_type);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_security_record CASCADE;
+
+  - changeSet:
+      id: "202612230461-006-v254__visitor_vehicle_watchlist_bank_school_tables"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V254__visitor_vehicle_watchlist_bank_school_tables.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Missing tables for: RegisteredChild, VehicleRegistration, GroupInvite, GroupGuest,
+              --                     WhitelistEntry, WatchlistEntry, BankMandate
+
+              CREATE TABLE IF NOT EXISTS school_bus_child (
+                  id           BIGSERIAL    PRIMARY KEY,
+                  parent_id    BIGINT       NOT NULL,
+                  community_id BIGINT,
+                  bus_id       BIGINT,
+                  name         VARCHAR(100) NOT NULL,
+                  grade        VARCHAR(20),
+                  school_name  VARCHAR(200),
+                  stop_name    VARCHAR(100),
+                  status       VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  created_by   BIGINT,
+                  updated_by   BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_school_bus_child_parent    ON school_bus_child(parent_id);
+              CREATE INDEX IF NOT EXISTS idx_school_bus_child_community ON school_bus_child(community_id);
+              CREATE INDEX IF NOT EXISTS idx_school_bus_child_bus       ON school_bus_child(bus_id);
+
+              CREATE TABLE IF NOT EXISTS vehicle_registration (
+                  id                  BIGSERIAL    PRIMARY KEY,
+                  owner_id            BIGINT       NOT NULL,
+                  community_id        BIGINT       NOT NULL,
+                  plate_number        VARCHAR(20)  NOT NULL,
+                  vehicle_type        VARCHAR(30)  NOT NULL DEFAULT 'CAR',
+                  make                VARCHAR(80),
+                  model               VARCHAR(80),
+                  color               VARCHAR(40),
+                  is_gate_whitelisted BOOLEAN      NOT NULL DEFAULT FALSE,
+                  status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  created_by          BIGINT,
+                  updated_by          BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_vehicle_registration_owner     ON vehicle_registration(owner_id);
+              CREATE INDEX IF NOT EXISTS idx_vehicle_registration_community ON vehicle_registration(community_id);
+              CREATE INDEX IF NOT EXISTS idx_vehicle_registration_plate     ON vehicle_registration(plate_number);
+
+              CREATE TABLE IF NOT EXISTS visitor_group_invite (
+                  id          BIGSERIAL    PRIMARY KEY,
+                  host_id     BIGINT       NOT NULL,
+                  community_id BIGINT,
+                  title       VARCHAR(200) NOT NULL,
+                  event_date  DATE,
+                  start_time  TIMESTAMP,
+                  end_time    TIMESTAMP,
+                  pass_code   VARCHAR(12)  UNIQUE,
+                  status      VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  created_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at  TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  created_by  BIGINT,
+                  updated_by  BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_visitor_group_invite_host      ON visitor_group_invite(host_id);
+              CREATE INDEX IF NOT EXISTS idx_visitor_group_invite_community ON visitor_group_invite(community_id);
+
+              CREATE TABLE IF NOT EXISTS visitor_group_guest (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  group_invite_id  BIGINT       NOT NULL REFERENCES visitor_group_invite(id) ON DELETE CASCADE,
+                  name             VARCHAR(100) NOT NULL,
+                  phone            VARCHAR(15),
+                  vehicle_number   VARCHAR(20),
+                  is_checked_in    BOOLEAN      NOT NULL DEFAULT FALSE
+              );
+              CREATE INDEX IF NOT EXISTS idx_visitor_group_guest_invite ON visitor_group_guest(group_invite_id);
+
+              CREATE TABLE IF NOT EXISTS visitor_whitelist (
+                  id             BIGSERIAL    PRIMARY KEY,
+                  resident_id    BIGINT       NOT NULL,
+                  community_id   BIGINT,
+                  name           VARCHAR(100) NOT NULL,
+                  phone          VARCHAR(15),
+                  category       VARCHAR(30)  NOT NULL DEFAULT 'GUEST',
+                  vehicle_number VARCHAR(20),
+                  is_active      BOOLEAN      NOT NULL DEFAULT TRUE,
+                  notes          TEXT,
+                  created_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  created_by     BIGINT,
+                  updated_by     BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_visitor_whitelist_resident  ON visitor_whitelist(resident_id);
+              CREATE INDEX IF NOT EXISTS idx_visitor_whitelist_community ON visitor_whitelist(community_id);
+
+              CREATE TABLE IF NOT EXISTS watchlist_entries (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  community_id     BIGINT,
+                  added_by_user_id BIGINT,
+                  name             VARCHAR(200),
+                  phone            VARCHAR(20),
+                  vehicle_number   VARCHAR(20),
+                  photo            VARCHAR(500),
+                  reason           TEXT,
+                  category         VARCHAR(50),
+                  status           VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  notes            TEXT,
+                  created_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  created_by       BIGINT,
+                  updated_by       BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_watchlist_entries_community ON watchlist_entries(community_id);
+              CREATE INDEX IF NOT EXISTS idx_watchlist_entries_status    ON watchlist_entries(status);
+
+              CREATE TABLE IF NOT EXISTS bank_mandates (
+                  id                   BIGSERIAL     PRIMARY KEY,
+                  user_id              BIGINT,
+                  community_id         BIGINT,
+                  bank_name            VARCHAR(100),
+                  account_number       VARCHAR(40),
+                  ifsc                 VARCHAR(20),
+                  account_holder_name  VARCHAR(200),
+                  monthly_amount       NUMERIC(14,2),
+                  status               VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',
+                  mandate_ref          VARCHAR(100),
+                  created_at           TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  created_by           BIGINT,
+                  updated_by           BIGINT
+              );
+              CREATE INDEX IF NOT EXISTS idx_bank_mandates_user      ON bank_mandates(user_id);
+              CREATE INDEX IF NOT EXISTS idx_bank_mandates_community ON bank_mandates(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS bank_mandates CASCADE;
+              DROP TABLE IF EXISTS watchlist_entries CASCADE;
+              DROP TABLE IF EXISTS visitor_whitelist CASCADE;
+              DROP TABLE IF EXISTS visitor_group_guest CASCADE;
+              DROP TABLE IF EXISTS visitor_group_invite CASCADE;
+              DROP TABLE IF EXISTS vehicle_registration CASCADE;
+              DROP TABLE IF EXISTS school_bus_child CASCADE;
+
+  - changeSet:
+      id: "202612230461-007-v255__security_gate_enhancements"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V255__security_gate_enhancements.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Security / Gate enhancements: vehicle blacklist, guard SOS, guard diary,
+              -- parcel room, staff access rules, staff leave, temp QR pass, visitor vehicle pass,
+              -- access cards, visitor blacklist, vendor tracking, maintenance schedule
+
+              -- ── Vehicle blacklist ─────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS vehicle_blacklist (
+                  id                     BIGSERIAL    PRIMARY KEY,
+                  community_id           BIGINT       NOT NULL,
+                  plate_number           VARCHAR(30)  NOT NULL,
+                  reason                 TEXT,
+                  blacklisted_by_user_id BIGINT,
+                  is_active              BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at             TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE (community_id, plate_number)
+              );
+              CREATE INDEX IF NOT EXISTS idx_vehicle_blacklist_community ON vehicle_blacklist(community_id);
+              CREATE INDEX IF NOT EXISTS idx_vehicle_blacklist_plate     ON vehicle_blacklist(plate_number);
+
+              -- ── Guard SOS / Panic button ──────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS guard_sos (
+                  id                BIGSERIAL         PRIMARY KEY,
+                  community_id      BIGINT            NOT NULL,
+                  guard_user_id     BIGINT            NOT NULL,
+                  latitude          DOUBLE PRECISION,
+                  longitude         DOUBLE PRECISION,
+                  message           TEXT,
+                  status            VARCHAR(20)       NOT NULL DEFAULT 'ACTIVE',
+                  acknowledged_by   BIGINT,
+                  acknowledged_at   TIMESTAMP,
+                  created_at        TIMESTAMP         NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_guard_sos_community ON guard_sos(community_id);
+              CREATE INDEX IF NOT EXISTS idx_guard_sos_status    ON guard_sos(status);
+
+              -- ── Guard daily log / diary ───────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS guard_daily_log (
+                  id            BIGSERIAL   PRIMARY KEY,
+                  community_id  BIGINT      NOT NULL,
+                  guard_user_id BIGINT      NOT NULL,
+                  log_date      DATE        NOT NULL,
+                  shift_type    VARCHAR(20) NOT NULL DEFAULT 'MORNING',
+                  entry         TEXT        NOT NULL,
+                  category      VARCHAR(30) NOT NULL DEFAULT 'GENERAL',
+                  created_at    TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_guard_daily_log_community ON guard_daily_log(community_id);
+              CREATE INDEX IF NOT EXISTS idx_guard_daily_log_date      ON guard_daily_log(log_date);
+
+              -- ── Parcel room / delivery OTP ────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS parcel_record (
+                  id                   BIGSERIAL    PRIMARY KEY,
+                  community_id         BIGINT       NOT NULL,
+                  flat_no              VARCHAR(30)  NOT NULL,
+                  resident_user_id     BIGINT,
+                  courier_name         VARCHAR(100),
+                  tracking_number      VARCHAR(100),
+                  received_by_guard_id BIGINT,
+                  photo_url            VARCHAR(500),
+                  status               VARCHAR(20)  NOT NULL DEFAULT 'AWAITING_PICKUP',
+                  collection_otp       VARCHAR(10),
+                  otp_expires_at       TIMESTAMP,
+                  collected_at         TIMESTAMP,
+                  collected_by_user_id BIGINT,
+                  created_at           TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_parcel_record_community ON parcel_record(community_id);
+              CREATE INDEX IF NOT EXISTS idx_parcel_record_flat      ON parcel_record(flat_no);
+
+              -- ── Staff time-window access rules ────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS staff_access_rule (
+                  id            BIGSERIAL   PRIMARY KEY,
+                  community_id  BIGINT      NOT NULL,
+                  staff_id      BIGINT      NOT NULL,
+                  day_of_week   VARCHAR(10) NOT NULL,
+                  allowed_from  TIME        NOT NULL,
+                  allowed_until TIME        NOT NULL,
+                  is_active     BOOLEAN     NOT NULL DEFAULT TRUE,
+                  created_at    TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  UNIQUE (staff_id, day_of_week)
+              );
+              CREATE INDEX IF NOT EXISTS idx_staff_access_rule_staff ON staff_access_rule(staff_id);
+
+              -- ── Staff leave ───────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS staff_leave (
+                  id               BIGSERIAL   PRIMARY KEY,
+                  community_id     BIGINT      NOT NULL,
+                  staff_id         BIGINT      NOT NULL,
+                  resident_user_id BIGINT      NOT NULL,
+                  leave_date       DATE        NOT NULL,
+                  reason           TEXT,
+                  status           VARCHAR(20) NOT NULL DEFAULT 'APPROVED',
+                  created_at       TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  UNIQUE (staff_id, leave_date)
+              );
+              CREATE INDEX IF NOT EXISTS idx_staff_leave_staff ON staff_leave(staff_id);
+
+              -- ── Temporary QR day-pass ─────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS temporary_access_token (
+                  id                   BIGSERIAL   PRIMARY KEY,
+                  community_id         BIGINT      NOT NULL,
+                  created_by_user_id   BIGINT      NOT NULL,
+                  token_code           VARCHAR(64) NOT NULL UNIQUE,
+                  purpose              TEXT,
+                  visitor_name         VARCHAR(100),
+                  valid_from           TIMESTAMP   NOT NULL,
+                  valid_until          TIMESTAMP   NOT NULL,
+                  max_uses             INT         NOT NULL DEFAULT 1,
+                  use_count            INT         NOT NULL DEFAULT 0,
+                  status               VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at           TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_temp_token_community ON temporary_access_token(community_id);
+              CREATE INDEX IF NOT EXISTS idx_temp_token_code      ON temporary_access_token(token_code);
+
+              -- ── Visitor vehicle day-pass ──────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS visitor_vehicle_pass (
+                  id               BIGSERIAL   PRIMARY KEY,
+                  community_id     BIGINT      NOT NULL,
+                  resident_user_id BIGINT      NOT NULL,
+                  plate_number     VARCHAR(30) NOT NULL,
+                  visitor_name     VARCHAR(100),
+                  valid_date       DATE        NOT NULL,
+                  status           VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at       TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_visitor_vehicle_pass_community ON visitor_vehicle_pass(community_id);
+              CREATE INDEX IF NOT EXISTS idx_visitor_vehicle_pass_plate     ON visitor_vehicle_pass(plate_number);
+
+              -- ── RFID / access card management ────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS access_card (
+                  id                  BIGSERIAL   PRIMARY KEY,
+                  community_id        BIGINT      NOT NULL,
+                  user_id             BIGINT      NOT NULL,
+                  flat_no             VARCHAR(30),
+                  card_number         VARCHAR(60) NOT NULL,
+                  card_type           VARCHAR(20) NOT NULL DEFAULT 'RFID',
+                  status              VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  issued_date         DATE,
+                  expiry_date         DATE,
+                  deactivated_reason  TEXT,
+                  created_at          TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  UNIQUE (community_id, card_number)
+              );
+              CREATE INDEX IF NOT EXISTS idx_access_card_community ON access_card(community_id);
+              CREATE INDEX IF NOT EXISTS idx_access_card_user      ON access_card(user_id);
+
+              -- ── Visitor photo capture: add columns to visitor_pass ───────────────────────
+              ALTER TABLE visitor_pass
+                  ADD COLUMN IF NOT EXISTS photo_captured_at TIMESTAMP NULL;
+              -- (visitor_photo column already exists on visitor_pass)
+
+              -- ── Visitor blacklist ─────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS visitor_blacklist (
+                  id                     BIGSERIAL   PRIMARY KEY,
+                  community_id           BIGINT      NOT NULL,
+                  name                   VARCHAR(100),
+                  phone                  VARCHAR(20),
+                  aadhaar_last4          VARCHAR(4),
+                  reason                 TEXT        NOT NULL,
+                  blacklisted_by_user_id BIGINT,
+                  is_active              BOOLEAN     NOT NULL DEFAULT TRUE,
+                  created_at             TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_visitor_blacklist_community ON visitor_blacklist(community_id);
+              CREATE INDEX IF NOT EXISTS idx_visitor_blacklist_phone     ON visitor_blacklist(phone);
+
+              -- ── Vendor / technician live tracking ────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS vendor_tracking_session (
+                  id           BIGSERIAL         PRIMARY KEY,
+                  community_id BIGINT            NOT NULL,
+                  booking_id   BIGINT,
+                  vendor_id    BIGINT            NOT NULL,
+                  latitude     DOUBLE PRECISION  NOT NULL,
+                  longitude    DOUBLE PRECISION  NOT NULL,
+                  accuracy     DOUBLE PRECISION,
+                  recorded_at  TIMESTAMP         NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_vendor_tracking_community ON vendor_tracking_session(community_id);
+              CREATE INDEX IF NOT EXISTS idx_vendor_tracking_booking   ON vendor_tracking_session(booking_id);
+              CREATE INDEX IF NOT EXISTS idx_vendor_tracking_recorded  ON vendor_tracking_session(recorded_at);
+
+              -- ── Recurring maintenance schedule ───────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS maintenance_schedule (
+                  id                 BIGSERIAL   PRIMARY KEY,
+                  community_id       BIGINT      NOT NULL,
+                  title              VARCHAR(200) NOT NULL,
+                  category           VARCHAR(50)  NOT NULL DEFAULT 'GENERAL',
+                  recurrence_type    VARCHAR(20)  NOT NULL DEFAULT 'MONTHLY',
+                  next_due_date      DATE         NOT NULL,
+                  last_done_date     DATE,
+                  assigned_vendor_id BIGINT,
+                  notes              TEXT,
+                  is_active          BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at         TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at         TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_maintenance_schedule_community ON maintenance_schedule(community_id);
+              CREATE INDEX IF NOT EXISTS idx_maintenance_schedule_due       ON maintenance_schedule(next_due_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS maintenance_schedule CASCADE;
+              DROP TABLE IF EXISTS vendor_tracking_session CASCADE;
+              DROP TABLE IF EXISTS visitor_blacklist CASCADE;
+              DROP TABLE IF EXISTS access_card CASCADE;
+              DROP TABLE IF EXISTS visitor_vehicle_pass CASCADE;
+              DROP TABLE IF EXISTS temporary_access_token CASCADE;
+              DROP TABLE IF EXISTS staff_leave CASCADE;
+              DROP TABLE IF EXISTS staff_access_rule CASCADE;
+              DROP TABLE IF EXISTS parcel_record CASCADE;
+              DROP TABLE IF EXISTS guard_daily_log CASCADE;
+              DROP TABLE IF EXISTS guard_sos CASCADE;
+              DROP TABLE IF EXISTS vehicle_blacklist CASCADE;
+              ALTER TABLE visitor_pass DROP COLUMN IF EXISTS photo_captured_at;
+
+  - changeSet:
+      id: "202612230461-008-v297__security_camera_table"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V297__security_camera_table.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: security_camera
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- CCTV / security camera registry
+
+              CREATE TABLE IF NOT EXISTS security_camera (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  community_id     BIGINT       NOT NULL,
+                  name             VARCHAR(100),
+                  location         VARCHAR(200),
+                  type             VARCHAR(50),
+                  status           VARCHAR(20)  DEFAULT 'ONLINE',
+                  stream_url       VARCHAR(500),
+                  snapshot_url     VARCHAR(500),
+                  last_snapshot_at TIMESTAMP,
+                  install_date     DATE,
+                  ip_address       VARCHAR(50),
+                  is_active        BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at       TIMESTAMP    DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_security_camera_community ON security_camera(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS security_camera CASCADE;
+
+  - changeSet:
+      id: "202612230461-009-v320__governance_data_migration_and_schedule_lastrun"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V320__governance_data_migration_and_schedule_lastrun.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Fix 1: Migrate any existing data from old community_* governance tables (V232)
+              --        into the new governance_* entity tables (V253).
+              --        Old tables are retained as archive — drop them only after prod verification.
+
+              INSERT INTO governance_meeting (community_id, type, title, description, meeting_date, meeting_time, venue, status, created_at, updated_at, created_by)
+              SELECT
+                  community_id,
+                  COALESCE(type, 'AGM'),
+                  title,
+                  description,
+                  meeting_date,
+                  meeting_time,
+                  location,
+                  CASE status
+                      WHEN 'UPCOMING'   THEN 'SCHEDULED'
+                      WHEN 'COMPLETED'  THEN 'COMPLETED'
+                      WHEN 'CANCELLED'  THEN 'CANCELLED'
+                      ELSE 'SCHEDULED'
+                  END,
+                  created_at,
+                  updated_at,
+                  created_by
+              FROM community_meeting
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO governance_proposal (community_id, submitted_by, title, description, category, status, created_at, updated_at)
+              SELECT
+                  community_id,
+                  COALESCE(submitted_by_user_id, 0),
+                  title,
+                  description,
+                  COALESCE(category, 'GENERAL'),
+                  CASE status
+                      WHEN 'SUBMITTED'  THEN 'OPEN'
+                      WHEN 'APPROVED'   THEN 'APPROVED'
+                      WHEN 'REJECTED'   THEN 'REJECTED'
+                      ELSE 'OPEN'
+                  END,
+                  created_at,
+                  updated_at
+              FROM community_proposal
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO governance_resolution (community_id, resolution_number, title, passed_on, status, created_at, updated_at)
+              SELECT
+                  community_id,
+                  resolution_number,
+                  title,
+                  passed_date,
+                  COALESCE(status, 'PASSED'),
+                  created_at,
+                  updated_at
+              FROM community_resolution
+              ON CONFLICT DO NOTHING;
+
+              -- Fix 2: Add last_run_date column to maintenance_schedule for the scheduler job
+              ALTER TABLE maintenance_schedule
+                  ADD COLUMN IF NOT EXISTS last_run_date DATE NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE maintenance_schedule DROP COLUMN IF EXISTS last_run_date;
+
+  - changeSet:
+      id: "202612230461-010-v365__digital_passes"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V365__digital_passes.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: digital_pass
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE pass_type AS ENUM ('DELIVERY','DOMESTIC_WORKER','GUEST','VEHICLE','CONTRACTOR');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE pass_status AS ENUM ('ACTIVE','USED','EXPIRED','REVOKED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS digital_pass (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  created_by      BIGINT NOT NULL,
+                  flat_number     VARCHAR(20) NOT NULL,
+                  pass_type       pass_type NOT NULL,
+                  visitor_name    VARCHAR(255),
+                  vehicle_number  VARCHAR(20),
+                  purpose         VARCHAR(500),
+                  token           VARCHAR(64) NOT NULL UNIQUE,
+                  status          pass_status NOT NULL DEFAULT 'ACTIVE',
+                  valid_from      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  valid_until     TIMESTAMP NOT NULL,
+                  used_at         TIMESTAMP,
+                  used_by_guard   BIGINT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_dp_community ON digital_pass(community_id, status, valid_until);
+              CREATE INDEX IF NOT EXISTS idx_dp_token     ON digital_pass(token);
+              CREATE INDEX IF NOT EXISTS idx_dp_creator   ON digital_pass(created_by, valid_until);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS digital_pass CASCADE;
+              DROP TYPE IF EXISTS pass_status;
+              DROP TYPE IF EXISTS pass_type;
+
+  - changeSet:
+      id: "202612230461-011-v366__parcel_management"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V366__parcel_management.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: parcel_log
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE parcel_status AS ENUM ('RECEIVED','NOTIFIED','PICKED_UP','RETURNED','LOST');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS parcel_log (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT NOT NULL,
+                  flat_number      VARCHAR(20) NOT NULL,
+                  resident_user_id BIGINT,
+                  sender_name      VARCHAR(255),
+                  courier_name     VARCHAR(100),
+                  tracking_number  VARCHAR(100),
+                  description      VARCHAR(500),
+                  status           parcel_status NOT NULL DEFAULT 'RECEIVED',
+                  received_by      BIGINT NOT NULL,
+                  received_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  notified_at      TIMESTAMP,
+                  picked_up_by     BIGINT,
+                  picked_up_at     TIMESTAMP,
+                  pickup_otp       VARCHAR(6),
+                  image_key        VARCHAR(500),
+                  notes            TEXT,
+                  created_at       TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_parcel_comm ON parcel_log(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_parcel_flat ON parcel_log(community_id, flat_number, status);
+              CREATE INDEX IF NOT EXISTS idx_parcel_res  ON parcel_log(resident_user_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS parcel_log CASCADE;
+              DROP TYPE IF EXISTS parcel_status;
+
+  - changeSet:
+      id: "202612230461-012-v369__watchlist"
+      author: "mana-community-dev"
+      labels: "security,gate,visitor,v2.1"
+      context: "default"
+      comment: "Sync from service V369__watchlist.sql"
+      logicalFilePath: "db/changelog/domains/security_gate/tables/202612230461-security-guard-visitor-parcel.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: watchlist_entry
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE watchlist_type AS ENUM ('PERSON','VEHICLE');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE watchlist_severity AS ENUM ('CAUTION','BLOCKED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS watchlist_entry (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  type         watchlist_type NOT NULL,
+                  name         VARCHAR(255),
+                  identifier   VARCHAR(100) NOT NULL,
+                  reason       TEXT NOT NULL,
+                  severity     watchlist_severity NOT NULL DEFAULT 'CAUTION',
+                  added_by     BIGINT NOT NULL,
+                  is_active    BOOLEAN NOT NULL DEFAULT TRUE,
+                  expires_at   TIMESTAMP,
+                  created_at   TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_watchlist_comm       ON watchlist_entry(community_id, is_active);
+              CREATE INDEX IF NOT EXISTS idx_watchlist_identifier ON watchlist_entry(community_id, identifier, is_active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS watchlist_entry CASCADE;
+              DROP TYPE IF EXISTS watchlist_severity;
+              DROP TYPE IF EXISTS watchlist_type;

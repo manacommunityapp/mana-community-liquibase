@@ -1,0 +1,887 @@
+databaseChangeLog:
+  # CFBOS Tenant Scoping, Billing Schedules, GST Rates, Projects & Bank Mapping (V627-V740)
+
+  - changeSet:
+      id: "202612230412-001-v627__finance_invoice_audit_fund_ownership"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V627__finance_invoice_audit_fund_ownership.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Keep the Envers invoice snapshot table aligned with the ownership fields on
+              -- FinanceInvoice. Hibernate schema validation otherwise fails before the app starts.
+              ALTER TABLE manacommunity.finance_invoice_aud
+                  ADD COLUMN IF NOT EXISTS fund_owner_type VARCHAR(30) NOT NULL DEFAULT 'COMMUNITY',
+                  ADD COLUMN IF NOT EXISTS fund_owner_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS related_entity_type VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS related_entity_id BIGINT;
+
+              -- These properties were introduced after historical revisions were recorded.
+              -- Seed their audit snapshots from the invoice where possible, then use the
+              -- community book as the safe fallback for older invoices.
+              UPDATE manacommunity.finance_invoice_aud fia
+                 SET fund_owner_type = COALESCE(fia.fund_owner_type, fi.fund_owner_type, 'COMMUNITY'),
+                     fund_owner_id = COALESCE(fia.fund_owner_id, fi.fund_owner_id, fia.community_id, fi.community_id),
+                     related_entity_type = COALESCE(fia.related_entity_type, fi.related_entity_type),
+                     related_entity_id = COALESCE(fia.related_entity_id, fi.related_entity_id)
+                FROM manacommunity.finance_invoice fi
+               WHERE fia.id = fi.id;
+
+              UPDATE manacommunity.finance_invoice_aud
+                 SET fund_owner_type = COALESCE(fund_owner_type, 'COMMUNITY'),
+                     fund_owner_id = COALESCE(fund_owner_id, community_id)
+               WHERE fund_owner_type IS NULL OR fund_owner_id IS NULL;
+
+              ALTER TABLE manacommunity.finance_invoice_aud
+                  ALTER COLUMN fund_owner_type SET NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.finance_invoice_aud DROP COLUMN IF EXISTS fund_owner_type;
+              ALTER TABLE manacommunity.finance_invoice_aud DROP COLUMN IF EXISTS fund_owner_id;
+              ALTER TABLE manacommunity.finance_invoice_aud DROP COLUMN IF EXISTS related_entity_type;
+              ALTER TABLE manacommunity.finance_invoice_aud DROP COLUMN IF EXISTS related_entity_id;
+
+  - changeSet:
+      id: "202612230412-002-v640__finance_erp_tenant_scoping"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V640__finance_erp_tenant_scoping.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V640__finance_erp_tenant_scoping.sql
+              -- Adds nullable community_id + indexes to all Vyapar / Finance CRUD tables
+              -- (and Envers audit tables for audited entities) so multi-tenant isolation
+              -- matches FinanceInvoice (V502).
+              -- =============================================================================
+
+              ALTER TABLE IF EXISTS finance_credit_note ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_credit_note_community ON finance_credit_note (community_id);
+
+              ALTER TABLE IF EXISTS finance_debit_note ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_debit_note_community ON finance_debit_note (community_id);
+
+              ALTER TABLE IF EXISTS finance_purchase ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_purchase_community ON finance_purchase (community_id);
+              ALTER TABLE IF EXISTS finance_purchase_aud ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_purchase_aud_community ON finance_purchase_aud (community_id);
+
+              ALTER TABLE IF EXISTS finance_purchase_order ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_purchase_order_community ON finance_purchase_order (community_id);
+
+              ALTER TABLE IF EXISTS finance_business_expense ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_business_expense_community ON finance_business_expense (community_id);
+
+              ALTER TABLE IF EXISTS finance_estimate ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_estimate_community ON finance_estimate (community_id);
+
+              ALTER TABLE IF EXISTS finance_sales_order ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_sales_order_community ON finance_sales_order (community_id);
+
+              ALTER TABLE IF EXISTS finance_documents ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_documents_community ON finance_documents (community_id);
+
+              ALTER TABLE IF EXISTS finance_vendors ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_vendors_community ON finance_vendors (community_id);
+
+              ALTER TABLE IF EXISTS finance_vendor_payments ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_vendor_payments_community ON finance_vendor_payments (community_id);
+
+              ALTER TABLE IF EXISTS finance_receipts ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_receipts_community ON finance_receipts (community_id);
+              ALTER TABLE IF EXISTS finance_receipts_aud ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_finance_receipts_aud_community ON finance_receipts_aud (community_id);
+
+              ALTER TABLE IF EXISTS ledger_customers ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              CREATE INDEX IF NOT EXISTS idx_ledger_customers_community ON ledger_customers (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_finance_credit_note_community;
+              DROP INDEX IF EXISTS idx_finance_debit_note_community;
+              DROP INDEX IF EXISTS idx_finance_purchase_community;
+              DROP INDEX IF EXISTS idx_finance_purchase_aud_community;
+              DROP INDEX IF EXISTS idx_finance_purchase_order_community;
+              DROP INDEX IF EXISTS idx_finance_business_expense_community;
+              DROP INDEX IF EXISTS idx_finance_estimate_community;
+              DROP INDEX IF EXISTS idx_finance_sales_order_community;
+              DROP INDEX IF EXISTS idx_finance_documents_community;
+              DROP INDEX IF EXISTS idx_finance_vendors_community;
+              DROP INDEX IF EXISTS idx_finance_vendor_payments_community;
+              DROP INDEX IF EXISTS idx_finance_receipts_community;
+              DROP INDEX IF EXISTS idx_finance_receipts_aud_community;
+              DROP INDEX IF EXISTS idx_ledger_customers_community;
+              ALTER TABLE finance_credit_note DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_debit_note DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_purchase DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_purchase_aud DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_purchase_order DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_business_expense DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_estimate DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_sales_order DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_documents DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_vendors DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_vendor_payments DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_receipts DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_receipts_aud DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE ledger_customers DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230412-003-v647__bill_per_flat"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V647__bill_per_flat.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Billing is now one invoice per flat, so an owner of two flats has two lines in the same run.
+              ALTER TABLE billing_run_line_item DROP CONSTRAINT IF EXISTS uq_billing_run_flat;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_billing_run_resident_flat
+                  ON billing_run_line_item (billing_run_id, resident_id, flat_no);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_billing_run_resident_flat;
+
+  - changeSet:
+      id: "202612230412-004-v656__maintenance_billing_schedule"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V656__maintenance_billing_schedule.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: maintenance_billing_schedule
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- A society's standing instruction to raise maintenance invoices every month.
+              CREATE TABLE IF NOT EXISTS maintenance_billing_schedule (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL UNIQUE,
+                  day_of_month INTEGER NOT NULL,
+                  maintenance_per_sqft NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  flat_rate NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  sinking_fund NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  water_charges NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  parking_charges NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  apply_gst BOOLEAN NOT NULL DEFAULT TRUE,
+                  due_days INTEGER NOT NULL DEFAULT 15,
+                  include_vacant_flats BOOLEAN NOT NULL DEFAULT FALSE,
+                  vacant_flats_payer_email VARCHAR(120),
+                  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                  last_billed_period VARCHAR(7),
+                  last_error VARCHAR(500),
+                  updated_by BIGINT,
+                  updated_at TIMESTAMP NOT NULL
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS maintenance_billing_schedule CASCADE;
+
+  - changeSet:
+      id: "202612230412-005-v661__accounting_depth"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V661__accounting_depth.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- A resident's report of a payment made outside the app, waiting for the office to verify it.
+              CREATE TABLE IF NOT EXISTS offline_payment_claim (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  invoice_id BIGINT NOT NULL,
+                  resident_id BIGINT NOT NULL,
+                  resident_name VARCHAR(150),
+                  flat_number VARCHAR(40),
+                  mode VARCHAR(20) NOT NULL,
+                  amount NUMERIC(12,2) NOT NULL,
+                  reference_no VARCHAR(80),
+                  paid_on DATE NOT NULL,
+                  proof_url VARCHAR(500),
+                  note VARCHAR(300),
+                  status VARCHAR(20) NOT NULL,
+                  decided_by VARCHAR(150),
+                  decided_at TIMESTAMP,
+                  decision_note VARCHAR(300),
+                  created_at TIMESTAMP NOT NULL,
+                  version BIGINT NOT NULL DEFAULT 0
+              );
+              CREATE INDEX IF NOT EXISTS idx_offline_payment_claim_scope ON offline_payment_claim (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_offline_payment_claim_invoice ON offline_payment_claim (invoice_id);
+
+              -- Per-society invoice branding, late-fee rule and advance handling.
+              CREATE TABLE IF NOT EXISTS community_billing_settings (
+                  community_id BIGINT PRIMARY KEY,
+                  society_name VARCHAR(150),
+                  address VARCHAR(300),
+                  gstin VARCHAR(20),
+                  footer_text VARCHAR(300),
+                  upi_id VARCHAR(100),
+                  show_upi_qr BOOLEAN NOT NULL DEFAULT FALSE,
+                  auto_use_advance BOOLEAN NOT NULL DEFAULT FALSE,
+                  late_fee_type VARCHAR(10) NOT NULL DEFAULT 'NONE',
+                  late_fee_value NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  late_fee_grace_days INTEGER NOT NULL DEFAULT 0,
+                  late_fee_cap NUMERIC(12,2),
+                  late_fee_due_days INTEGER NOT NULL DEFAULT 15,
+                  updated_at TIMESTAMP NOT NULL,
+                  updated_by BIGINT
+              );
+
+              -- A late fee is raised as its own invoice, linked here to the overdue invoice it came from.
+              CREATE TABLE IF NOT EXISTS maintenance_late_fee (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  source_invoice_id BIGINT NOT NULL,
+                  fee_invoice_id BIGINT NOT NULL,
+                  resident_id BIGINT NOT NULL,
+                  amount NUMERIC(12,2) NOT NULL,
+                  assessed_on DATE NOT NULL,
+                  status VARCHAR(10) NOT NULL,
+                  waived_by VARCHAR(150),
+                  waived_at TIMESTAMP,
+                  waive_reason VARCHAR(300)
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_maintenance_late_fee_source ON maintenance_late_fee (source_invoice_id);
+              CREATE INDEX IF NOT EXISTS idx_maintenance_late_fee_scope ON maintenance_late_fee (community_id, assessed_on);
+
+              -- The society's own fixed deposits.
+              CREATE TABLE IF NOT EXISTS fixed_deposit (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  bank_name VARCHAR(120) NOT NULL,
+                  account_ref VARCHAR(40),
+                  principal NUMERIC(14,2) NOT NULL,
+                  interest_rate NUMERIC(6,3) NOT NULL,
+                  start_date DATE NOT NULL,
+                  maturity_date DATE NOT NULL,
+                  compounding VARCHAR(12) NOT NULL,
+                  purpose VARCHAR(150),
+                  auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+                  status VARCHAR(12) NOT NULL,
+                  closed_on DATE,
+                  closed_amount NUMERIC(14,2),
+                  notes VARCHAR(300),
+                  created_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL,
+                  version BIGINT NOT NULL DEFAULT 0
+              );
+              CREATE INDEX IF NOT EXISTS idx_fixed_deposit_scope ON fixed_deposit (community_id, status, maturity_date);
+
+              -- The cash box the office keeps for small payments.
+              CREATE TABLE IF NOT EXISTS petty_cash_entry (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  entry_date DATE NOT NULL,
+                  kind VARCHAR(10) NOT NULL,
+                  amount NUMERIC(12,2) NOT NULL,
+                  category VARCHAR(60),
+                  description VARCHAR(300) NOT NULL,
+                  voucher_no VARCHAR(40),
+                  paid_to VARCHAR(150),
+                  status VARCHAR(10) NOT NULL,
+                  voided_by VARCHAR(150),
+                  void_reason VARCHAR(300),
+                  recorded_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_petty_cash_entry_scope ON petty_cash_entry (community_id, entry_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS petty_cash_entry CASCADE;
+              DROP TABLE IF EXISTS fixed_deposit CASCADE;
+              DROP TABLE IF EXISTS maintenance_late_fee CASCADE;
+              DROP TABLE IF EXISTS community_billing_settings CASCADE;
+              DROP TABLE IF EXISTS offline_payment_claim CASCADE;
+
+  - changeSet:
+      id: "202612230412-006-v665__billing_automation"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V665__billing_automation.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Bills that go out on their own every month.
+              CREATE TABLE IF NOT EXISTS recurring_billing_plan (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(120) NOT NULL,
+                  rate_per_sqft NUMERIC(12,4) NOT NULL DEFAULT 0,
+                  flat_rate NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  sinking_fund NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  water_charges NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  parking_charges NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  apply_gst BOOLEAN NOT NULL DEFAULT FALSE,
+                  due_days INT NOT NULL DEFAULT 15,
+                  billing_day INT NOT NULL DEFAULT 1,
+                  include_vacant BOOLEAN NOT NULL DEFAULT FALSE,
+                  tower VARCHAR(40),
+                  occupancy VARCHAR(10),
+                  reference VARCHAR(80),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  last_run_period VARCHAR(7),
+                  last_run_at TIMESTAMP,
+                  last_run_note VARCHAR(300),
+                  created_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_recurring_billing_plan_scope ON recurring_billing_plan (community_id, active);
+
+              -- Deposits held for flats and handed back later.
+              CREATE TABLE IF NOT EXISTS society_deposit (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  flat_number VARCHAR(30) NOT NULL,
+                  resident_id BIGINT,
+                  payer_name VARCHAR(150),
+                  kind VARCHAR(30) NOT NULL,
+                  amount NUMERIC(12,2) NOT NULL,
+                  received_on DATE NOT NULL,
+                  pay_mode VARCHAR(20),
+                  reference VARCHAR(80),
+                  status VARCHAR(10) NOT NULL,
+                  deductions NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  deduction_reason VARCHAR(300),
+                  refunded_amount NUMERIC(12,2),
+                  refunded_on DATE,
+                  refund_mode VARCHAR(20),
+                  notes VARCHAR(300),
+                  created_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_society_deposit_scope ON society_deposit (community_id, status, received_on);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS society_deposit CASCADE;
+              DROP TABLE IF EXISTS recurring_billing_plan CASCADE;
+
+  - changeSet:
+      id: "202612230412-007-v668__cash_count"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V668__cash_count.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cash_count
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Cash counted in the box, against what the books say.
+              CREATE TABLE IF NOT EXISTS cash_count (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  counted_at TIMESTAMP NOT NULL,
+                  counted NUMERIC(14,2) NOT NULL,
+                  book_balance NUMERIC(14,2) NOT NULL,
+                  difference NUMERIC(14,2) NOT NULL,
+                  note VARCHAR(300),
+                  counted_by VARCHAR(150)
+              );
+              CREATE INDEX IF NOT EXISTS idx_cash_count_scope ON cash_count (community_id, counted_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cash_count CASCADE;
+
+  - changeSet:
+      id: "202612230412-008-v670__bank_statement_mapping"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V670__bank_statement_mapping.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: bank_statement_mapping
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Which columns of a bank's CSV statement hold what, remembered per society.
+              CREATE TABLE IF NOT EXISTS bank_statement_mapping (
+                  community_id BIGINT PRIMARY KEY,
+                  date_column VARCHAR(80),
+                  description_column VARCHAR(80),
+                  reference_column VARCHAR(80),
+                  debit_column VARCHAR(80),
+                  credit_column VARCHAR(80),
+                  amount_column VARCHAR(80),
+                  date_format VARCHAR(30)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS bank_statement_mapping CASCADE;
+
+  - changeSet:
+      id: "202612230412-009-v682__community_billing_gst_config"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V682__community_billing_gst_config.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Explicit per-community GST registration and statutory turnover configuration
+              -- for RWA maintenance tax determination (replaces misuse of Community.active).
+              ALTER TABLE community_billing_settings
+                  ADD COLUMN IF NOT EXISTS gst_registered BOOLEAN,
+                  ADD COLUMN IF NOT EXISTS annual_turnover NUMERIC(14, 2),
+                  ADD COLUMN IF NOT EXISTS gst_turnover_threshold NUMERIC(14, 2) DEFAULT 2000000.00;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_billing_settings DROP COLUMN IF EXISTS gst_registered;
+              ALTER TABLE community_billing_settings DROP COLUMN IF EXISTS annual_turnover;
+              ALTER TABLE community_billing_settings DROP COLUMN IF EXISTS gst_turnover_threshold;
+
+  - changeSet:
+      id: "202612230412-010-v683__finance_gst_rate"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V683__finance_gst_rate.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: finance_gst_rate
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- GST rates a society sets for itself, each taking effect from a date.
+              CREATE TABLE IF NOT EXISTS finance_gst_rate (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  effective_from DATE NOT NULL,
+                  exemption_limit NUMERIC(12, 2) NOT NULL,
+                  maintenance_rate NUMERIC(5, 2) NOT NULL,
+                  sinking_fund_rate NUMERIC(5, 2) NOT NULL,
+                  parking_rate NUMERIC(5, 2) NOT NULL,
+                  water_rate NUMERIC(5, 2) NOT NULL,
+                  other_rate NUMERIC(5, 2) NOT NULL,
+                  penalty_rate NUMERIC(5, 2) NOT NULL,
+                  updated_by BIGINT,
+                  updated_at TIMESTAMP NOT NULL,
+                  CONSTRAINT uq_finance_gst_rate UNIQUE (community_id, effective_from)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS finance_gst_rate CASCADE;
+
+  - changeSet:
+      id: "202612230412-011-v684__finance_scheduled_discount"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V684__finance_scheduled_discount.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Discounts set ahead of a month's billing, and the amount each bill had taken off.
+              CREATE TABLE IF NOT EXISTS finance_scheduled_discount (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  billing_month VARCHAR(7) NOT NULL,
+                  discount_type VARCHAR(10) NOT NULL,
+                  discount_value NUMERIC(12, 2) NOT NULL,
+                  reason VARCHAR(200) NOT NULL,
+                  cancelled BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_by BIGINT,
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_finance_scheduled_discount_month
+                  ON finance_scheduled_discount (community_id, billing_month);
+
+              ALTER TABLE billing_run_line_item ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(12, 2) DEFAULT 0;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS finance_scheduled_discount CASCADE;
+              ALTER TABLE billing_run_line_item DROP COLUMN IF EXISTS discount_amount;
+
+  - changeSet:
+      id: "202612230412-012-v685__wallet_maintenance_advance"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V685__wallet_maintenance_advance.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- The part of a resident's advance kept for maintenance bills.
+              ALTER TABLE community_resident_wallets
+                  ADD COLUMN IF NOT EXISTS maintenance_balance NUMERIC(12, 2) NOT NULL DEFAULT 0;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_resident_wallets DROP COLUMN IF EXISTS maintenance_balance;
+
+  - changeSet:
+      id: "202612230412-013-v686__community_projects"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V686__community_projects.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community projects with their milestones and recorded expenses.
+              CREATE TABLE IF NOT EXISTS cp_project (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  description VARCHAR(2000),
+                  category VARCHAR(30) NOT NULL,
+                  status VARCHAR(20) NOT NULL,
+                  priority VARCHAR(10) NOT NULL,
+                  governance_proposal_id VARCHAR(60),
+                  governance_resolution_id VARCHAR(60),
+                  project_manager VARCHAR(160),
+                  start_date DATE,
+                  target_date DATE NOT NULL,
+                  completed_date DATE,
+                  approved_budget NUMERIC(14, 2) NOT NULL,
+                  funding_source VARCHAR(30) NOT NULL,
+                  approved_by VARCHAR(160),
+                  approved_date DATE,
+                  created_by BIGINT,
+                  created_at TIMESTAMP NOT NULL,
+                  updated_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_cp_project_community ON cp_project (community_id);
+
+              CREATE TABLE IF NOT EXISTS cp_project_milestone (
+                  id BIGSERIAL PRIMARY KEY,
+                  project_id BIGINT NOT NULL REFERENCES cp_project(id) ON DELETE CASCADE,
+                  title VARCHAR(160) NOT NULL,
+                  description VARCHAR(1000),
+                  due_date DATE NOT NULL,
+                  completed_date DATE,
+                  progress_percent INT NOT NULL DEFAULT 0,
+                  assigned_to VARCHAR(160)
+              );
+              CREATE INDEX IF NOT EXISTS idx_cp_project_milestone_project ON cp_project_milestone (project_id);
+
+              CREATE TABLE IF NOT EXISTS cp_project_expense (
+                  id BIGSERIAL PRIMARY KEY,
+                  project_id BIGINT NOT NULL REFERENCES cp_project(id) ON DELETE CASCADE,
+                  description VARCHAR(300) NOT NULL,
+                  amount NUMERIC(14, 2) NOT NULL,
+                  expense_date DATE NOT NULL,
+                  category VARCHAR(30) NOT NULL,
+                  invoice_number VARCHAR(60),
+                  vendor_name VARCHAR(160),
+                  approved_by VARCHAR(160),
+                  payment_mode VARCHAR(10) NOT NULL,
+                  payment_ref VARCHAR(80),
+                  created_by BIGINT,
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_cp_project_expense_project ON cp_project_expense (project_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cp_project_expense CASCADE;
+              DROP TABLE IF EXISTS cp_project_milestone CASCADE;
+              DROP TABLE IF EXISTS cp_project CASCADE;
+
+  - changeSet:
+      id: "202612230412-014-v688__finance_posting_accounts"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V688__finance_posting_accounts.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: finance_posting_accounts
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Which accounts a society's petty cash, flat deposits and fixed deposits are posted to.
+              -- No row, or enabled = false, means they stay as registers only.
+              CREATE TABLE IF NOT EXISTS finance_posting_accounts (
+                  community_id         BIGINT PRIMARY KEY,
+                  enabled              BOOLEAN NOT NULL DEFAULT FALSE,
+                  posts_from           DATE,
+                  bank_code            VARCHAR(20),
+                  petty_cash_code      VARCHAR(20),
+                  petty_expense_code   VARCHAR(20),
+                  deposits_held_code   VARCHAR(20),
+                  deposit_income_code  VARCHAR(20),
+                  fixed_deposit_code   VARCHAR(20),
+                  interest_income_code VARCHAR(20),
+                  updated_by           VARCHAR(150),
+                  updated_at           TIMESTAMP
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS finance_posting_accounts CASCADE;
+
+  - changeSet:
+      id: "202612230412-015-v689__finance_report_schedule"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V689__finance_report_schedule.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: finance_report_schedule
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Finance reports emailed to a member of the society's finance office every week or month.
+              CREATE TABLE IF NOT EXISTS finance_report_schedule (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT       NOT NULL,
+                  report       VARCHAR(30)  NOT NULL,
+                  frequency    VARCHAR(10)  NOT NULL,
+                  recipient_id BIGINT       NOT NULL,
+                  next_send_on DATE         NOT NULL,
+                  last_sent_on DATE,
+                  problem      VARCHAR(300),
+                  created_by   VARCHAR(150),
+                  created_at   TIMESTAMP    NOT NULL,
+                  CONSTRAINT uk_finance_report_schedule UNIQUE (community_id, report, recipient_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_finance_report_schedule_due ON finance_report_schedule (next_send_on);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS finance_report_schedule CASCADE;
+
+  - changeSet:
+      id: "202612230412-016-v690__vacant_flats_payer"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V690__vacant_flats_payer.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- The account billed for registered flats that have no owner on record.
+              ALTER TABLE community_billing_settings ADD COLUMN IF NOT EXISTS vacant_flats_payer_email VARCHAR(255);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_billing_settings DROP COLUMN IF EXISTS vacant_flats_payer_email;
+
+  - changeSet:
+      id: "202612230412-017-v740__finance_money_checks"
+      author: "mana-community-dev"
+      labels: "finance,billing,gst,v2.1"
+      context: "default"
+      comment: "Sync from service V740__finance_money_checks.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230412-finance-billing-gst-projects.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Society finance: who created and who approved a vendor bill (so the same person cannot
+              -- do both), and how much has been received on a finance invoice (so a part payment does
+              -- not mark it paid).
+              ALTER TABLE society_vendor_bill
+                  ADD COLUMN IF NOT EXISTS created_by_user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS approved_by_user_id BIGINT;
+
+              ALTER TABLE finance_invoice
+                  ADD COLUMN IF NOT EXISTS paid_amount NUMERIC(14,2) NOT NULL DEFAULT 0;
+
+              -- Invoices already marked paid were paid in full.
+              UPDATE finance_invoice
+                 SET paid_amount = COALESCE(grand_total, 0)
+               WHERE UPPER(status) = 'PAID';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE society_vendor_bill DROP COLUMN IF EXISTS created_by_user_id;
+              ALTER TABLE society_vendor_bill DROP COLUMN IF EXISTS approved_by_user_id;
+              ALTER TABLE finance_invoice DROP COLUMN IF EXISTS paid_amount;

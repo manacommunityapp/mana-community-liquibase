@@ -1,0 +1,1209 @@
+databaseChangeLog:
+  # Payments Intent, Gateways, Timeline, Disputes, Webhooks, Recharges, COD & Split Bills (V169-V743)
+
+  - changeSet:
+      id: "202612230330-001-v169__transaction_core"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V169__transaction_core.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: transaction_core_record
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V160__transaction_core.sql
+              -- MANA Transaction Core tables
+
+              CREATE TABLE IF NOT EXISTS transaction_core_record (
+                  id BIGSERIAL PRIMARY KEY,
+                  transaction_number VARCHAR(64) NOT NULL UNIQUE,
+                  domain VARCHAR(40) NOT NULL,
+                  status VARCHAR(30) NOT NULL,
+                  payment_method VARCHAR(30) NOT NULL,
+                  amount NUMERIC(18, 2) NOT NULL,
+                  net_amount NUMERIC(18, 2) NOT NULL,
+                  tax_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+                  discount_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+                  platform_fee NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+                  tds_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+                  vendor_payout_amount NUMERIC(18, 2) NOT NULL DEFAULT 0.00,
+                  currency VARCHAR(10) NOT NULL DEFAULT 'INR',
+
+                  payer_id BIGINT NOT NULL,
+                  payee_id BIGINT,
+                  community_id BIGINT,
+                  property_id BIGINT,
+
+                  reference_type VARCHAR(64),
+                  reference_id VARCHAR(64),
+                  idempotency_key VARCHAR(128),
+
+                  is_escrow BOOLEAN NOT NULL DEFAULT FALSE,
+                  escrow_released BOOLEAN NOT NULL DEFAULT FALSE,
+                  escrow_released_at TIMESTAMP,
+
+                  payment_id BIGINT,
+                  invoice_id BIGINT,
+                  receipt_id BIGINT,
+                  journal_entry_id BIGINT,
+                  settlement_id BIGINT,
+                  refund_id BIGINT,
+
+                  gateway_reference VARCHAR(128),
+                  narration TEXT,
+                  reconciliation_status VARCHAR(30) DEFAULT 'PENDING',
+                  reconciliation_utr VARCHAR(128),
+                  reconciled_at TIMESTAMP,
+
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_txn_domain ON transaction_core_record(domain);
+              CREATE INDEX IF NOT EXISTS idx_txn_status ON transaction_core_record(status);
+              CREATE INDEX IF NOT EXISTS idx_txn_payer ON transaction_core_record(payer_id);
+              CREATE INDEX IF NOT EXISTS idx_txn_payee ON transaction_core_record(payee_id);
+              CREATE INDEX IF NOT EXISTS idx_txn_ref ON transaction_core_record(reference_type, reference_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS transaction_core_record CASCADE;
+
+  - changeSet:
+      id: "202612230330-002-v186__mana_pay_intent_fields"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V186__mana_pay_intent_fields.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V186__mana_pay_intent_fields.sql
+              -- Add unified payment capability fields to transaction_intent
+
+              CREATE TABLE IF NOT EXISTS transaction_intent (
+                  id BIGSERIAL PRIMARY KEY,
+                  intent_id VARCHAR(64) NOT NULL UNIQUE,
+                  idempotency_key VARCHAR(128) NOT NULL UNIQUE,
+                  domain VARCHAR(32) NOT NULL,
+                  order_reference_id VARCHAR(64) NOT NULL,
+                  community_id BIGINT,
+                  payer_id BIGINT NOT NULL DEFAULT 0,
+                  payer_name VARCHAR(150),
+                  payer_email VARCHAR(150),
+                  payer_phone VARCHAR(30),
+                  payer_unit VARCHAR(100),
+                  title VARCHAR(255),
+                  amount NUMERIC(14, 2) NOT NULL,
+                  currency VARCHAR(10) DEFAULT 'INR',
+                  status VARCHAR(32) NOT NULL DEFAULT 'INITIATED',
+                  payment_rail VARCHAR(32) DEFAULT 'UPI',
+                  wallet_deduction_amount NUMERIC(14, 2) DEFAULT 0.00,
+                  gateway_amount NUMERIC(14, 2) DEFAULT 0.00,
+                  gateway_order_id VARCHAR(100),
+                  gateway_payment_id VARCHAR(100),
+                  utr VARCHAR(64),
+                  upi_vpa VARCHAR(100),
+                  upi_intent_uri VARCHAR(500),
+                  paid_at TIMESTAMP,
+                  escrow_held BOOLEAN DEFAULT FALSE,
+                  escrow_condition VARCHAR(32),
+                  journal_entry_number VARCHAR(64),
+                  receipt_number VARCHAR(64),
+                  invoice_number VARCHAR(64),
+                  splits_json JSONB,
+                  metadata_json JSONB,
+                  remarks VARCHAR(255),
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP,
+                  expires_at TIMESTAMP
+              );
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='title') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN title VARCHAR(255);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='payer_unit') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN payer_unit VARCHAR(100);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='utr') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN utr VARCHAR(64);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='upi_vpa') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN upi_vpa VARCHAR(100);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='upi_intent_uri') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN upi_intent_uri VARCHAR(500);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name='transaction_intent' AND column_name='paid_at') THEN
+                      ALTER TABLE transaction_intent ADD COLUMN paid_at TIMESTAMP;
+                  END IF;
+              END $$;
+
+              CREATE INDEX IF NOT EXISTS idx_txn_intent_id ON transaction_intent(intent_id);
+              CREATE INDEX IF NOT EXISTS idx_txn_idempotency_key ON transaction_intent(idempotency_key);
+              CREATE INDEX IF NOT EXISTS idx_txn_order_ref ON transaction_intent(order_reference_id);
+              CREATE INDEX IF NOT EXISTS idx_txn_intent_payer ON transaction_intent(payer_id);
+              CREATE INDEX IF NOT EXISTS idx_txn_domain_status ON transaction_intent(domain, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS transaction_intent CASCADE;
+
+  - changeSet:
+      id: "202612230330-003-v194__fix_txn_intent_payer_index"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V194__fix_txn_intent_payer_index.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V194__fix_txn_intent_payer_index.sql
+              -- Fix index collision on transaction_intent(payer_id) with transaction_core_record(payer_id)
+
+              CREATE INDEX IF NOT EXISTS idx_txn_intent_payer ON transaction_intent(payer_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_txn_intent_payer;
+
+  - changeSet:
+      id: "202612230330-004-v195__create_razorpay_payment_orders"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V195__create_razorpay_payment_orders.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: razorpay_order
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V195: Centralized Razorpay payment orders table.
+              -- Every paid business transaction (event registration, pooja, donation,
+              -- food order, auction, sports, etc.) creates one row here.
+              -- Amounts are stored in INR rupees; the service converts to paise when
+              -- calling the Razorpay API (x100).
+              -- Idempotency: webhook_event_id is unique and is checked before processing
+              -- duplicate Razorpay webhook deliveries.
+
+              CREATE TABLE IF NOT EXISTS razorpay_order (
+                  id                   BIGSERIAL PRIMARY KEY,
+
+                  -- Razorpay-assigned order ID (e.g. "order_Abc123xyz"). Unique per order.
+                  razorpay_order_id    VARCHAR(60)    NOT NULL UNIQUE,
+
+                  -- Razorpay payment ID populated after checkout success (e.g. "pay_Xyz456").
+                  razorpay_payment_id  VARCHAR(60),
+
+                  -- HMAC-SHA256 signature from Razorpay checkout, stored after server verification.
+                  razorpay_signature   VARCHAR(512),
+
+                  -- Amount in INR rupees (12 digits, 2 decimal places).
+                  amount               NUMERIC(12, 2) NOT NULL,
+                  currency             VARCHAR(5)     NOT NULL DEFAULT 'INR',
+
+                  -- Lifecycle status. Valid transitions:
+                  --   CREATED -> PAID (via /verify or webhook payment.captured)
+                  --   CREATED -> FAILED (via failed verify or webhook payment.failed)
+                  --   PAID    -> REFUNDED (via webhook refund.processed)
+                  status               VARCHAR(20)    NOT NULL DEFAULT 'CREATED',
+
+                  -- What is being paid for. Examples: EVENT_REGISTRATION, POOJA, DONATION,
+                  -- FOOD_ORDER, AUCTION, SPORTS_REGISTRATION, CULTURAL_REGISTRATION, OTHER.
+                  reference_type       VARCHAR(60),
+
+                  -- PK of the referenced entity (CommunityEvent.id, EventPoojaSlotReservation.id, etc.).
+                  reference_id         BIGINT,
+
+                  -- Short human-readable description shown in the Razorpay checkout modal.
+                  description          VARCHAR(500),
+
+                  -- JSON snapshot of Razorpay order notes forwarded to Razorpay (for audit).
+                  notes                TEXT,
+
+                  -- Owning user and community.
+                  user_id              BIGINT         NOT NULL REFERENCES app_user(id),
+                  community_id         BIGINT         NOT NULL REFERENCES community(id),
+
+                  -- Timestamps.
+                  paid_at              TIMESTAMP,
+                  created_at           TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP      NOT NULL DEFAULT NOW(),
+
+                  -- Human-readable failure reason when status = FAILED.
+                  failure_reason       VARCHAR(500),
+
+                  -- Razorpay event.id from the webhook body. Checked before processing to
+                  -- skip duplicate webhook deliveries (idempotency key).
+                  webhook_event_id     VARCHAR(100),
+
+                  -- Optimistic locking version column.
+                  version              BIGINT         NOT NULL DEFAULT 0
+              );
+
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_rzp_order_webhook_event
+                  ON razorpay_order (webhook_event_id)
+                  WHERE webhook_event_id IS NOT NULL;
+
+              -- Query-pattern indexes.
+              CREATE INDEX IF NOT EXISTS idx_rzp_order_payment_id
+                  ON razorpay_order (razorpay_payment_id)
+                  WHERE razorpay_payment_id IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_rzp_order_user_community
+                  ON razorpay_order (user_id, community_id, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_rzp_order_community_status
+                  ON razorpay_order (community_id, status, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_rzp_order_reference
+                  ON razorpay_order (reference_type, reference_id)
+                  WHERE reference_type IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS razorpay_order CASCADE;
+
+  - changeSet:
+      id: "202612230330-005-v202__insurance_hub"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V202__insurance_hub.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Insurance Hub (partner-led MVP). See docs/insurance/*.md
+              -- Principles: no card data; minimal PII; append-only history/audit; idempotent partner events.
+
+              CREATE TABLE IF NOT EXISTS insurance_partner (
+                  id                         BIGSERIAL PRIMARY KEY,
+                  code                       VARCHAR(40)  NOT NULL UNIQUE,
+                  legal_name                 VARCHAR(200) NOT NULL,
+                  partner_type               VARCHAR(30)  NOT NULL,            -- INSURER | IRDAI_INTERMEDIARY | REFERRAL_PARTNER
+                  irdai_registration_no      VARCHAR(60),
+                  authorisation_verified     BOOLEAN      NOT NULL DEFAULT FALSE,
+                  authorisation_verified_at  TIMESTAMP,
+                  status                     VARCHAR(20)  NOT NULL DEFAULT 'PENDING_APPROVAL', -- PENDING_APPROVAL | ACTIVE | SUSPENDED
+                  handoff_base_url           VARCHAR(500),                     -- https only; validated server-side
+                  disclosure_text            VARCHAR(2000),
+                  commercial_disclosure      VARCHAR(2000),                    -- partner relationship / remuneration disclosure
+                  created_by                 BIGINT       NOT NULL,
+                  approved_by                BIGINT,                           -- maker-checker: must differ from created_by
+                  created_at                 TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  approved_at                TIMESTAMP,
+                  CONSTRAINT chk_partner_maker_checker CHECK (approved_by IS NULL OR approved_by <> created_by)
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_product (
+                  id          BIGSERIAL PRIMARY KEY,
+                  partner_id  BIGINT       NOT NULL REFERENCES insurance_partner(id),
+                  category    VARCHAR(30)  NOT NULL,   -- HEALTH FAMILY_FLOATER PARENTS LIFE_TERM MOTOR_CAR MOTOR_TWO_WHEELER HOME TRAVEL PERSONAL_ACCIDENT OTHER
+                  subtype     VARCHAR(60),
+                  name        VARCHAR(200) NOT NULL,
+                  status      VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_product_cat ON insurance_product (category, status);
+              CREATE INDEX IF NOT EXISTS idx_ins_product_partner ON insurance_product (partner_id);
+
+              CREATE TABLE IF NOT EXISTS insurance_product_version (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  product_id           BIGINT       NOT NULL REFERENCES insurance_product(id),
+                  version_no           INTEGER      NOT NULL,
+                  data_source          VARCHAR(20)  NOT NULL,   -- PARTNER_FEED | MANUAL_ENTRY | SANDBOX
+                  verification_status  VARCHAR(20)  NOT NULL DEFAULT 'UNVERIFIED', -- UNVERIFIED | PENDING_APPROVAL | VERIFIED | REJECTED
+                  brochure_url         VARCHAR(500),
+                  policy_wording_url   VARCHAR(500),
+                  eligibility_json     TEXT,
+                  coverage_json        TEXT,    -- sum insured options, frequencies
+                  benefits_json        TEXT,
+                  waiting_periods_json TEXT,
+                  exclusions_json      TEXT,    -- exclusions, sub-limits, co-pay, deductibles, room-rent
+                  network_json         TEXT,
+                  disclosures_json     TEXT,
+                  submitted_by         BIGINT       NOT NULL,
+                  approved_by          BIGINT,
+                  verified_at          TIMESTAMP,
+                  created_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_ins_pv UNIQUE (product_id, version_no),
+                  CONSTRAINT chk_pv_maker_checker CHECK (approved_by IS NULL OR approved_by <> submitted_by)
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_consent_record (
+                  id              BIGSERIAL PRIMARY KEY,
+                  user_id         BIGINT       NOT NULL REFERENCES app_user(id),
+                  purpose         VARCHAR(40)  NOT NULL,  -- QUOTE_SHARING | POLICY_STORAGE | CLAIMS_ASSISTANCE | GROUP_ENQUIRY | MARKETING
+                  partner_id      BIGINT REFERENCES insurance_partner(id),
+                  notice_version  VARCHAR(20)  NOT NULL,
+                  event_type      VARCHAR(10)  NOT NULL,  -- GRANTED | WITHDRAWN (append-only; latest event wins)
+                  granted_ref_id  BIGINT,                 -- for WITHDRAWN: the GRANTED row withdrawn
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_consent_user ON insurance_consent_record (user_id, purpose, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS insurance_quote_request (
+                  id                BIGSERIAL PRIMARY KEY,
+                  user_id           BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id      BIGINT,
+                  category          VARCHAR(30)  NOT NULL,
+                  partner_id        BIGINT REFERENCES insurance_partner(id),
+                  consent_id        BIGINT       NOT NULL REFERENCES insurance_consent_record(id),
+                  idempotency_key   VARCHAR(80)  NOT NULL,
+                  request_hash      VARCHAR(64)  NOT NULL,
+                  status            VARCHAR(20)  NOT NULL,  -- SUBMITTED | QUOTED | PARTNER_UNAVAILABLE | FAILED | CANCELLED
+                  failure_code      VARCHAR(40),
+                  created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_ins_qr_idem UNIQUE (user_id, idempotency_key)
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_quote (
+                  id                 BIGSERIAL PRIMARY KEY,
+                  quote_request_id   BIGINT       NOT NULL REFERENCES insurance_quote_request(id),
+                  partner_id         BIGINT REFERENCES insurance_partner(id),   -- null for SANDBOX quotes
+                  product_version_id BIGINT REFERENCES insurance_product_version(id),
+                  partner_quote_ref  VARCHAR(80),
+                  data_source        VARCHAR(20)  NOT NULL,  -- PARTNER | SANDBOX
+                  premium_amount     NUMERIC(12,2) NOT NULL,
+                  premium_frequency  VARCHAR(20)  NOT NULL,
+                  sum_insured        NUMERIC(14,2),
+                  quoted_at          TIMESTAMP    NOT NULL,
+                  valid_until        TIMESTAMP    NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_quote_req ON insurance_quote (quote_request_id);
+
+              CREATE TABLE IF NOT EXISTS insurance_application (
+                  id            BIGSERIAL PRIMARY KEY,
+                  quote_id      BIGINT REFERENCES insurance_quote(id),
+                  user_id       BIGINT NOT NULL REFERENCES app_user(id),
+                  partner_id    BIGINT NOT NULL REFERENCES insurance_partner(id),
+                  status        VARCHAR(30) NOT NULL,       -- HANDED_OFF | ISSUED | FAILED  (only partner-confirmed transitions)
+                  partner_ref   VARCHAR(80),
+                  created_at    TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_policy (
+                  id                      BIGSERIAL PRIMARY KEY,
+                  user_id                 BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id            BIGINT,
+                  partner_id              BIGINT REFERENCES insurance_partner(id),
+                  insurer_name            VARCHAR(200) NOT NULL,
+                  product_name            VARCHAR(200) NOT NULL,
+                  category                VARCHAR(30)  NOT NULL,
+                  policy_number_last4     VARCHAR(4),
+                  policy_number_enc       TEXT,                    -- AES-GCM via FieldEncryptionService; null when encryption disabled
+                  data_source             VARCHAR(20)  NOT NULL,   -- USER_DECLARED | PARTNER_VERIFIED
+                  start_date              DATE,
+                  expiry_date             DATE,
+                  sum_insured             NUMERIC(14,2),
+                  premium_amount          NUMERIC(12,2),
+                  premium_frequency       VARCHAR(20),
+                  status                  VARCHAR(20)  NOT NULL,   -- ACTIVE_DECLARED | ACTIVE_VERIFIED | EXPIRED | LAPSED | CANCELLED
+                  nominee_name            VARCHAR(120),
+                  insurer_contact         VARCHAR(300),
+                  created_at              TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at              TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_policy_user ON insurance_policy (user_id);
+              CREATE INDEX IF NOT EXISTS idx_ins_policy_expiry ON insurance_policy (expiry_date);
+
+              CREATE TABLE IF NOT EXISTS insured_member (
+                  id          BIGSERIAL PRIMARY KEY,
+                  policy_id   BIGINT NOT NULL REFERENCES insurance_policy(id) ON DELETE CASCADE,
+                  full_name   VARCHAR(120) NOT NULL,
+                  relationship VARCHAR(30),
+                  date_of_birth DATE
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_policy_document (
+                  id              BIGSERIAL PRIMARY KEY,
+                  policy_id       BIGINT NOT NULL REFERENCES insurance_policy(id),
+                  owner_user_id   BIGINT NOT NULL REFERENCES app_user(id),
+                  doc_type        VARCHAR(30) NOT NULL,       -- POLICY | RECEIPT | CLAIM_SUPPORT
+                  storage_key     VARCHAR(300) NOT NULL,      -- private bucket key; never a public URL
+                  content_type    VARCHAR(80)  NOT NULL,
+                  size_bytes      BIGINT       NOT NULL,
+                  scan_status     VARCHAR(20)  NOT NULL DEFAULT 'PENDING',  -- PENDING | CLEAN | INFECTED
+                  retention_until DATE,
+                  uploaded_at     TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              -- Immutable status history for policies (insurer/financial events are idempotent via event_id)
+              CREATE TABLE IF NOT EXISTS insurance_policy_status_history (
+                  id          BIGSERIAL PRIMARY KEY,
+                  policy_id   BIGINT      NOT NULL REFERENCES insurance_policy(id),
+                  from_status VARCHAR(20),
+                  to_status   VARCHAR(20) NOT NULL,
+                  source      VARCHAR(20) NOT NULL,   -- USER | PARTNER_WEBHOOK | SYSTEM
+                  event_id    VARCHAR(80),
+                  created_at  TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_ins_psh_event UNIQUE (policy_id, event_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS insurance_renewal_event (
+                  id             BIGSERIAL PRIMARY KEY,
+                  policy_id      BIGINT      NOT NULL REFERENCES insurance_policy(id),
+                  event_type     VARCHAR(30) NOT NULL,   -- UPCOMING_EXPIRY | OVERDUE | PAYMENT_EVENT | STATUS_CHANGE
+                  scheduled_for  DATE        NOT NULL,
+                  dedupe_key     VARCHAR(120) NOT NULL UNIQUE,
+                  status         VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  attempts       INTEGER     NOT NULL DEFAULT 0,
+                  last_error     VARCHAR(200),
+                  created_at     TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+
+              -- Mana assistance tickets. NOT insurer claims. insurer_* fields are user-declared or partner-confirmed only.
+              CREATE TABLE IF NOT EXISTS insurance_claims_assistance_case (
+                  id                       BIGSERIAL PRIMARY KEY,
+                  case_ref                 VARCHAR(24)  NOT NULL UNIQUE,
+                  user_id                  BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id             BIGINT,
+                  policy_id                BIGINT REFERENCES insurance_policy(id),
+                  claim_type               VARCHAR(30)  NOT NULL,
+                  description              VARCHAR(1000),
+                  status                   VARCHAR(20)  NOT NULL DEFAULT 'OPEN',   -- Mana-side status only
+                  assigned_team            VARCHAR(60),
+                  insurer_claim_reference  VARCHAR(80),
+                  insurer_claim_reference_source VARCHAR(20),                      -- USER_DECLARED | PARTNER_CONFIRMED
+                  created_at               TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at               TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_case_user ON insurance_claims_assistance_case (user_id);
+
+              CREATE TABLE IF NOT EXISTS insurance_group_enquiry (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  enquiry_ref         VARCHAR(24)  NOT NULL UNIQUE,
+                  user_id             BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id        BIGINT,
+                  organisation_name   VARCHAR(200) NOT NULL,
+                  organisation_type   VARCHAR(30)  NOT NULL, -- APARTMENT_ASSOCIATION SCHOOL COLLEGE ALUMNI BUSINESS
+                  coverage_scope      VARCHAR(30)  NOT NULL, -- COMMON_PROPERTY | INDIVIDUAL_RESIDENT | GROUP_POLICY
+                  coverage_sought     VARCHAR(40)  NOT NULL,
+                  approx_members      INTEGER      NOT NULL,
+                  requirements        VARCHAR(1000),
+                  contact_method      VARCHAR(10)  NOT NULL, -- PHONE | EMAIL
+                  consent_id          BIGINT       NOT NULL REFERENCES insurance_consent_record(id),
+                  status              VARCHAR(20)  NOT NULL DEFAULT 'SUBMITTED',
+                  assigned_to         BIGINT,
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_genq_user ON insurance_group_enquiry (user_id);
+
+              CREATE TABLE IF NOT EXISTS insurance_partner_webhook_event (
+                  id               BIGSERIAL PRIMARY KEY,
+                  partner_id       BIGINT REFERENCES insurance_partner(id),
+                  partner_code     VARCHAR(40) NOT NULL,
+                  event_id         VARCHAR(80),
+                  signature_valid  BOOLEAN     NOT NULL,
+                  payload_sha256   VARCHAR(64) NOT NULL,     -- body is NOT stored (may contain PII)
+                  event_type       VARCHAR(40),
+                  outcome          VARCHAR(30) NOT NULL,     -- PROCESSED | DUPLICATE | REJECTED_SIGNATURE | REJECTED_STALE | FAILED
+                  received_at      TIMESTAMP   NOT NULL DEFAULT NOW()
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_ins_wh_event ON insurance_partner_webhook_event (partner_code, event_id)
+                  WHERE outcome IN ('PROCESSED');
+              CREATE INDEX IF NOT EXISTS idx_ins_wh_outcome ON insurance_partner_webhook_event (outcome, received_at DESC);
+
+              -- Tamper-evident audit: hash chain + UPDATE/DELETE blocked by trigger.
+              CREATE TABLE IF NOT EXISTS insurance_audit_event (
+                  id           BIGSERIAL PRIMARY KEY,
+                  actor_user_id BIGINT,
+                  action       VARCHAR(60)  NOT NULL,
+                  entity_type  VARCHAR(40)  NOT NULL,
+                  entity_id    VARCHAR(40),
+                  detail       VARCHAR(500),               -- never PII / health data / secrets
+                  prev_hash    VARCHAR(64),
+                  hash         VARCHAR(64)  NOT NULL,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_ins_audit_entity ON insurance_audit_event (entity_type, entity_id);
+
+              CREATE OR REPLACE FUNCTION insurance_block_mutation() RETURNS trigger AS $$
+              BEGIN
+                  RAISE EXCEPTION 'insurance append-only table: % not allowed on %', TG_OP, TG_TABLE_NAME;
+              END;
+              $$ LANGUAGE plpgsql;
+
+              DROP TRIGGER IF EXISTS trg_ins_audit_immutable ON insurance_audit_event;
+              CREATE TRIGGER trg_ins_audit_immutable BEFORE UPDATE OR DELETE ON insurance_audit_event
+                  FOR EACH ROW EXECUTE FUNCTION insurance_block_mutation();
+
+              DROP TRIGGER IF EXISTS trg_ins_psh_immutable ON insurance_policy_status_history;
+              CREATE TRIGGER trg_ins_psh_immutable BEFORE UPDATE OR DELETE ON insurance_policy_status_history
+                  FOR EACH ROW EXECUTE FUNCTION insurance_block_mutation();
+
+              DROP TRIGGER IF EXISTS trg_ins_consent_immutable ON insurance_consent_record;
+              CREATE TRIGGER trg_ins_consent_immutable BEFORE UPDATE OR DELETE ON insurance_consent_record
+                  FOR EACH ROW EXECUTE FUNCTION insurance_block_mutation();
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS insurance_audit_event CASCADE;
+              DROP TABLE IF EXISTS insurance_partner_webhook_event CASCADE;
+              DROP TABLE IF EXISTS insurance_group_enquiry CASCADE;
+              DROP TABLE IF EXISTS insurance_claims_assistance_case CASCADE;
+              DROP TABLE IF EXISTS insurance_renewal_event CASCADE;
+              DROP TABLE IF EXISTS insurance_policy_status_history CASCADE;
+              DROP TABLE IF EXISTS insurance_policy_document CASCADE;
+              DROP TABLE IF EXISTS insured_member CASCADE;
+              DROP TABLE IF EXISTS insurance_policy CASCADE;
+              DROP TABLE IF EXISTS insurance_application CASCADE;
+              DROP TABLE IF EXISTS insurance_quote CASCADE;
+              DROP TABLE IF EXISTS insurance_quote_request CASCADE;
+              DROP TABLE IF EXISTS insurance_consent_record CASCADE;
+              DROP TABLE IF EXISTS insurance_product_version CASCADE;
+              DROP TABLE IF EXISTS insurance_product CASCADE;
+              DROP TABLE IF EXISTS insurance_partner CASCADE;
+
+  - changeSet:
+      id: "202612230330-006-v224__cashfree_payment_orders"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V224__cashfree_payment_orders.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cashfree_order
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ────────────────────────────────────────────────────────────────
+              -- V224 — Cashfree Payment Orders (renumbered from V100 to fix duplicate)
+              -- Centralised payment table for all Cashfree PG transactions.
+              -- Shared by sports, events, venue booking, marketplace, etc.
+              -- ────────────────────────────────────────────────────────────────
+
+              CREATE TABLE IF NOT EXISTS cashfree_order (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  mana_order_id       VARCHAR(50)     NOT NULL UNIQUE,
+                  cf_order_id         VARCHAR(40),
+                  payment_session_id  VARCHAR(512),
+                  cf_payment_id       VARCHAR(100),
+                  amount              NUMERIC(12, 2)  NOT NULL,
+                  currency            VARCHAR(5)      NOT NULL DEFAULT 'INR',
+                  status              VARCHAR(30)     NOT NULL DEFAULT 'CREATED',
+                  reference_type      VARCHAR(60),
+                  reference_id        BIGINT,
+                  description         VARCHAR(500),
+                  payment_method      VARCHAR(50),
+                  failure_reason      VARCHAR(500),
+                  webhook_event_id    VARCHAR(100),
+                  user_id             BIGINT          NOT NULL REFERENCES app_user(id),
+                  community_id        BIGINT          NOT NULL REFERENCES community(id),
+                  paid_at             TIMESTAMP,
+                  created_at          TIMESTAMP       NOT NULL,
+                  updated_at          TIMESTAMP       NOT NULL,
+                  version             BIGINT          NOT NULL DEFAULT 0
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cf_order_user_community
+                  ON cashfree_order (user_id, community_id, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_cf_order_community_status
+                  ON cashfree_order (community_id, status, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_cf_order_reference
+                  ON cashfree_order (reference_type, reference_id);
+
+              CREATE INDEX IF NOT EXISTS idx_cf_order_mana_order_id
+                  ON cashfree_order (mana_order_id);
+
+              COMMENT ON TABLE  cashfree_order                    IS 'Cashfree PG payment orders — one row per checkout session';
+              COMMENT ON COLUMN cashfree_order.mana_order_id      IS 'Mana-generated order ID sent to Cashfree as order_id (MANA-{ms}-{userId})';
+              COMMENT ON COLUMN cashfree_order.cf_order_id        IS 'Cashfree cf_order_id from order creation response';
+              COMMENT ON COLUMN cashfree_order.payment_session_id IS 'Cashfree payment_session_id; used by mobile/web SDK to open checkout';
+              COMMENT ON COLUMN cashfree_order.cf_payment_id      IS 'Cashfree payment reference, populated after PAID';
+              COMMENT ON COLUMN cashfree_order.reference_type     IS 'Business module discriminator (SPORTS_REGISTRATION, EVENT_TICKET, etc.)';
+              COMMENT ON COLUMN cashfree_order.webhook_event_id   IS 'Deduplication key derived from webhook event for idempotent processing';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cashfree_order CASCADE;
+
+  - changeSet:
+      id: "202612230330-007-v380__payments_timeline_reminders"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V380__payments_timeline_reminders.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Payments: shared timeline, bill reminders, approved mandates
+
+              CREATE TABLE IF NOT EXISTS payment_timeline_event (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  source_module   VARCHAR(100) NOT NULL,
+                  reference_id    BIGINT NOT NULL,
+                  event_type      VARCHAR(100) NOT NULL,
+                  amount          NUMERIC(12,2),
+                  description     VARCHAR(500),
+                  metadata        JSONB,
+                  occurred_at     TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_pte_community ON payment_timeline_event(community_id);
+              CREATE INDEX IF NOT EXISTS idx_pte_user ON payment_timeline_event(user_id);
+              CREATE INDEX IF NOT EXISTS idx_pte_occurred ON payment_timeline_event(occurred_at DESC);
+
+              CREATE TABLE IF NOT EXISTS bill_reminder (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  bill_type       VARCHAR(100) NOT NULL,
+                  biller_name     VARCHAR(200) NOT NULL,
+                  amount          NUMERIC(12,2),
+                  due_date        DATE NOT NULL,
+                  reminder_days   INT NOT NULL DEFAULT 3,
+                  reminder_sent   BOOLEAN NOT NULL DEFAULT FALSE,
+                  reminder_sent_at TIMESTAMP WITH TIME ZONE,
+                  paid            BOOLEAN NOT NULL DEFAULT FALSE,
+                  paid_at         TIMESTAMP WITH TIME ZONE,
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_br_community ON bill_reminder(community_id);
+              CREATE INDEX IF NOT EXISTS idx_br_user ON bill_reminder(user_id);
+              CREATE INDEX IF NOT EXISTS idx_br_due ON bill_reminder(due_date);
+
+              CREATE TABLE IF NOT EXISTS payment_mandate (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  mandate_type    VARCHAR(100) NOT NULL,
+                  provider        VARCHAR(200) NOT NULL,
+                  max_amount      NUMERIC(12,2) NOT NULL,
+                  frequency       VARCHAR(50) NOT NULL,
+                  approved_at     TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  expires_at      TIMESTAMP WITH TIME ZONE,
+                  active          BOOLEAN NOT NULL DEFAULT TRUE,
+                  cancelled_at    TIMESTAMP WITH TIME ZONE,
+                  cancel_reason   VARCHAR(500)
+              );
+              CREATE INDEX IF NOT EXISTS idx_pm_community ON payment_mandate(community_id);
+              CREATE INDEX IF NOT EXISTS idx_pm_user ON payment_mandate(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS payment_mandate CASCADE;
+              DROP TABLE IF EXISTS bill_reminder CASCADE;
+              DROP TABLE IF EXISTS payment_timeline_event CASCADE;
+
+  - changeSet:
+      id: "202612230330-008-v381__payments_receipts_disputes_requests"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V381__payments_receipts_disputes_requests.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Payments: receipts, reconciliation, dispute tracking, payment request links, rewards
+
+              CREATE TABLE IF NOT EXISTS payment_receipt (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  source_module   VARCHAR(100) NOT NULL,
+                  reference_id    BIGINT NOT NULL,
+                  amount          NUMERIC(12,2) NOT NULL,
+                  currency        VARCHAR(10) NOT NULL DEFAULT 'INR',
+                  payment_method  VARCHAR(100),
+                  gateway_ref     VARCHAR(200),
+                  receipt_number  VARCHAR(100) UNIQUE NOT NULL,
+                  paid_at         TIMESTAMP WITH TIME ZONE NOT NULL,
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_prec_community ON payment_receipt(community_id);
+              CREATE INDEX IF NOT EXISTS idx_prec_user ON payment_receipt(user_id);
+
+              CREATE TABLE IF NOT EXISTS payment_reconciliation (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  period_start    DATE NOT NULL,
+                  period_end      DATE NOT NULL,
+                  total_collected NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  total_refunded  NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  total_pending   NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  discrepancy     NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  status          VARCHAR(50) NOT NULL DEFAULT 'DRAFT',
+                  reviewed_by     BIGINT,
+                  reviewed_at     TIMESTAMP WITH TIME ZONE,
+                  notes           VARCHAR(1000),
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  UNIQUE (community_id, period_start, period_end)
+              );
+              CREATE INDEX IF NOT EXISTS idx_recon_community ON payment_reconciliation(community_id);
+
+              CREATE TABLE IF NOT EXISTS payment_dispute (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  receipt_id      BIGINT REFERENCES payment_receipt(id),
+                  amount          NUMERIC(12,2) NOT NULL,
+                  reason          VARCHAR(500) NOT NULL,
+                  description     VARCHAR(2000),
+                  status          VARCHAR(50) NOT NULL DEFAULT 'OPEN',
+                  assigned_to     BIGINT,
+                  resolution      VARCHAR(2000),
+                  resolved_at     TIMESTAMP WITH TIME ZONE,
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_pd_community ON payment_dispute(community_id);
+              CREATE INDEX IF NOT EXISTS idx_pd_user ON payment_dispute(user_id);
+
+              CREATE TABLE IF NOT EXISTS payment_request_link (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  created_by      BIGINT NOT NULL,
+                  payee_user_id   BIGINT,
+                  amount          NUMERIC(12,2) NOT NULL,
+                  description     VARCHAR(500) NOT NULL,
+                  link_token      VARCHAR(64) UNIQUE NOT NULL,
+                  expires_at      TIMESTAMP WITH TIME ZONE,
+                  paid            BOOLEAN NOT NULL DEFAULT FALSE,
+                  paid_at         TIMESTAMP WITH TIME ZONE,
+                  paid_by         BIGINT,
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_prl_community ON payment_request_link(community_id);
+              CREATE INDEX IF NOT EXISTS idx_prl_token ON payment_request_link(link_token);
+
+              CREATE TABLE IF NOT EXISTS payment_reward (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  source_module   VARCHAR(100) NOT NULL,
+                  reference_id    BIGINT,
+                  reward_type     VARCHAR(100) NOT NULL,
+                  points          INT NOT NULL DEFAULT 0,
+                  description     VARCHAR(500),
+                  expires_at      TIMESTAMP WITH TIME ZONE,
+                  redeemed        BOOLEAN NOT NULL DEFAULT FALSE,
+                  redeemed_at     TIMESTAMP WITH TIME ZONE,
+                  created_at      TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_preward_community ON payment_reward(community_id);
+              CREATE INDEX IF NOT EXISTS idx_preward_user ON payment_reward(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS payment_reward CASCADE;
+              DROP TABLE IF EXISTS payment_request_link CASCADE;
+              DROP TABLE IF EXISTS payment_dispute CASCADE;
+              DROP TABLE IF EXISTS payment_reconciliation CASCADE;
+              DROP TABLE IF EXISTS payment_receipt CASCADE;
+
+  - changeSet:
+      id: "202612230330-009-v503__wallet_topup_idempotency"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V503__wallet_topup_idempotency.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V503: make wallet top-ups idempotent at the database level.
+              --
+              -- Before this, POST /api/wallet/topup/confirm credited the wallet on every call for
+              -- the same gateway reference, so a resident could replay one callback into unlimited
+              -- spendable balance. The service now consumes the PENDING top-up row created at
+              -- initiation exactly once; this index makes that invariant the database's job, for
+              -- every present and future writer of community_wallet_transactions.
+              --
+              -- Shape: a top-up reference may appear on at most one COMPLETED TOPUP row. PENDING
+              -- (not yet confirmed), FAILED and non-top-up rows are deliberately outside the index.
+
+              -- Refuse to install a half-enforced constraint: if historical data already contains
+              -- a reference credited more than once, stop the deploy with an actionable message
+              -- rather than silently leaving the hole open.
+              DO $$
+              DECLARE
+                  dup_count integer;
+              BEGIN
+                  SELECT count(*) INTO dup_count
+                  FROM (
+                      SELECT external_txn_ref
+                      FROM community_wallet_transactions
+                      WHERE txn_type = 'TOPUP'
+                        AND status = 'COMPLETED'
+                        AND external_txn_ref IS NOT NULL
+                      GROUP BY external_txn_ref
+                      HAVING count(*) > 1
+                  ) duplicates;
+
+                  IF dup_count > 0 THEN
+                      RAISE EXCEPTION
+                          'Cannot enforce wallet top-up idempotency: % external_txn_ref value(s) already carry more than one COMPLETED top-up credit. Reconcile/reverse the duplicate credits in community_wallet_transactions, then re-run this migration.',
+                          dup_count;
+                  END IF;
+              END $$;
+
+              -- One confirmed credit per gateway reference.
+              CREATE UNIQUE INDEX IF NOT EXISTS ux_wallet_txn_topup_external_ref
+                  ON community_wallet_transactions (external_txn_ref)
+                  WHERE txn_type = 'TOPUP'
+                    AND status = 'COMPLETED'
+                    AND external_txn_ref IS NOT NULL;
+
+              -- Supports the confirmation lookup by reference (findByExternalTxnRef).
+              CREATE INDEX IF NOT EXISTS idx_wallet_txn_external_ref
+                  ON community_wallet_transactions (external_txn_ref)
+                  WHERE external_txn_ref IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS ux_wallet_txn_topup_external_ref;
+              DROP INDEX IF EXISTS idx_wallet_txn_external_ref;
+
+  - changeSet:
+      id: "202612230330-010-v551__gateway_webhook_inbox"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V551__gateway_webhook_inbox.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: gateway_webhook_inbox
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V551: Durable gateway webhook inbox.
+              -- A webhook is acknowledged after a durable INSERT; processing is async and idempotent.
+              -- (gateway, account_id, event_id) is unique so duplicate deliveries are a no-op.
+
+              CREATE TABLE IF NOT EXISTS gateway_webhook_inbox (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  gateway         VARCHAR(20)  NOT NULL,
+                  account_id      VARCHAR(50)  NOT NULL,
+                  event_id        VARCHAR(100) NOT NULL,
+                  event_type      VARCHAR(80)  NOT NULL,
+                  payload         TEXT         NOT NULL,
+                  status          VARCHAR(20)  NOT NULL DEFAULT 'RECEIVED',
+                  error_message   TEXT,
+                  retry_count     INT          NOT NULL DEFAULT 0,
+                  received_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  processed_at    TIMESTAMP,
+                  CONSTRAINT uq_webhook_inbox_event UNIQUE (gateway, account_id, event_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_webhook_inbox_status     ON gateway_webhook_inbox (status);
+              CREATE INDEX IF NOT EXISTS idx_webhook_inbox_received   ON gateway_webhook_inbox (received_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_webhook_inbox_gateway    ON gateway_webhook_inbox (gateway, account_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS gateway_webhook_inbox CASCADE;
+
+  - changeSet:
+      id: "202612230330-011-v613__recharge_transactions"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V613__recharge_transactions.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: recharge_transaction
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V613: Persistent Recharge Transactions Lifecycle & History
+
+              CREATE TABLE IF NOT EXISTS recharge_transaction (
+                  id BIGSERIAL PRIMARY KEY,
+                  transaction_id VARCHAR(64) NOT NULL UNIQUE,
+                  user_id BIGINT NOT NULL,
+                  community_id BIGINT,
+                  mobile_number VARCHAR(20) NOT NULL,
+                  operator_id VARCHAR(40) NOT NULL,
+                  circle VARCHAR(80),
+                  plan_id VARCHAR(64) NOT NULL,
+                  plan_description VARCHAR(255),
+                  recharge_type VARCHAR(20) NOT NULL DEFAULT 'PREPAID',
+                  amount NUMERIC(12, 2) NOT NULL,
+                  status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                  payment_reference VARCHAR(120),
+                  operator_reference VARCHAR(120),
+                  failure_reason VARCHAR(255),
+                  verified_at TIMESTAMP WITHOUT TIME ZONE,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_recharge_txn_user ON recharge_transaction(user_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_recharge_txn_community ON recharge_transaction(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS recharge_transaction CASCADE;
+
+  - changeSet:
+      id: "202612230330-012-v673__cod_cash_collection"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V673__cod_cash_collection.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cod_collection_record
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Track Cash-on-Delivery (COD) cash collected by riders, hub hand-in reconciliation, and bank deposits.
+              CREATE TABLE IF NOT EXISTS manacommunity.cod_collection_record (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  order_domain VARCHAR(30) NOT NULL,
+                  order_id BIGINT NOT NULL,
+                  order_reference VARCHAR(80),
+                  rider_user_id BIGINT,
+                  rider_name VARCHAR(150),
+                  delivery_batch_id BIGINT,
+                  expected_amount NUMERIC(12,2) NOT NULL,
+                  collected_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  remitted_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  variance_amount NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'COLLECTED_BY_RIDER',
+                  collected_at TIMESTAMP NOT NULL,
+                  remitted_at TIMESTAMP,
+                  verified_by VARCHAR(150),
+                  remittance_batch_ref VARCHAR(80),
+                  bank_deposit_ref VARCHAR(80),
+                  deposited_at TIMESTAMP,
+                  notes VARCHAR(300),
+                  CONSTRAINT uk_cod_order UNIQUE (order_domain, order_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cod_community_status
+                  ON manacommunity.cod_collection_record (community_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_cod_rider_status
+                  ON manacommunity.cod_collection_record (community_id, rider_user_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.cod_collection_record CASCADE;
+
+  - changeSet:
+      id: "202612230330-013-v731__payment_order_refund_dispatch"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V731__payment_order_refund_dispatch.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Track sending a started refund to the payment provider. A refund used to stop at REFUND_PENDING:
+              -- nothing sent it to Cashfree or credited Mana Pay. The dispatcher records the amount, when it was
+              -- sent, how many tries it took and the last error, and retries refunds that did not go out.
+              ALTER TABLE IF EXISTS payment_order ADD COLUMN IF NOT EXISTS pending_refund_amount NUMERIC(14, 2);
+              ALTER TABLE IF EXISTS payment_order ADD COLUMN IF NOT EXISTS refund_requested_at TIMESTAMP WITH TIME ZONE;
+              ALTER TABLE IF EXISTS payment_order ADD COLUMN IF NOT EXISTS refund_attempts INTEGER NOT NULL DEFAULT 0;
+              ALTER TABLE IF EXISTS payment_order ADD COLUMN IF NOT EXISTS refund_error VARCHAR(500);
+
+              CREATE INDEX IF NOT EXISTS idx_payment_order_refund_dispatch
+                  ON payment_order (status, refund_requested_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_payment_order_refund_dispatch;
+              ALTER TABLE payment_order DROP COLUMN IF EXISTS pending_refund_amount;
+              ALTER TABLE payment_order DROP COLUMN IF EXISTS refund_requested_at;
+              ALTER TABLE payment_order DROP COLUMN IF EXISTS refund_attempts;
+              ALTER TABLE payment_order DROP COLUMN IF EXISTS refund_error;
+
+  - changeSet:
+      id: "202612230330-014-v743__split_bills"
+      author: "mana-community-dev"
+      labels: "payments,insurance,v2.1"
+      context: "default"
+      comment: "Sync from service V743__split_bills.sql"
+      logicalFilePath: "db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Split an expense among neighbours or flatmates (replaces the demo-only /api/v1/split endpoints).
+              -- Members are names, optionally linked to a resident of the same society; the creator marks shares received.
+              CREATE TABLE IF NOT EXISTS split_bill (
+                  id            BIGSERIAL     PRIMARY KEY,
+                  community_id  BIGINT,
+                  created_by    BIGINT        NOT NULL,
+                  creator_name  VARCHAR(150)  NOT NULL,
+                  title         VARCHAR(150)  NOT NULL,
+                  description   VARCHAR(500),
+                  total_amount  NUMERIC(12, 2) NOT NULL,
+                  split_type    VARCHAR(20)   NOT NULL,
+                  category      VARCHAR(20)   NOT NULL,
+                  payee_vpa     VARCHAR(100),
+                  created_at    TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_split_bill_creator ON split_bill(created_by, created_at);
+
+              CREATE TABLE IF NOT EXISTS split_bill_member (
+                  id              BIGSERIAL     PRIMARY KEY,
+                  split_id        BIGINT        NOT NULL REFERENCES split_bill(id) ON DELETE CASCADE,
+                  member_user_id  BIGINT,
+                  name            VARCHAR(150)  NOT NULL,
+                  flat            VARCHAR(30),
+                  share_amount    NUMERIC(12, 2) NOT NULL,
+                  status          VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+                  paid_at         TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_split_bill_member_split ON split_bill_member(split_id);
+              CREATE INDEX IF NOT EXISTS idx_split_bill_member_user ON split_bill_member(member_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS split_bill_member CASCADE;
+              DROP TABLE IF EXISTS split_bill CASCADE;

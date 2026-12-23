@@ -1,0 +1,7 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/fresh_food/tables/202612230441-fresh-kitchen-supplychain.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml
+      relativeToChangelogFile: false

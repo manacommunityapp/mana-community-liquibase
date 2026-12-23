@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/home_services_facilities/tables/202612230402-facilities-helpdesk-resource-booking.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/home_services_facilities/tables/202612230403-service-domains-categories-seed.yaml
+      relativeToChangelogFile: false

@@ -1,0 +1,1622 @@
+databaseChangeLog:
+  # Email, Feed Posts, SMS, Push Tokens, Notifications, Forum & Social Groups (V40-V589)
+
+  - changeSet:
+      id: "202612230491-001-v40__email_delivery_log"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V40__email_delivery_log.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: email_delivery_log
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V40__email_delivery_log.sql
+              -- Tracks every email dispatch attempt made by SmtpEmailService.
+              -- Gives admins full visibility into delivery success, failures, and open events
+              -- without requiring an external email service.
+
+              CREATE TABLE IF NOT EXISTS email_delivery_log (
+                  id            BIGSERIAL PRIMARY KEY,
+
+                  -- Envelope
+                  recipient     VARCHAR(255) NOT NULL,
+                  subject       VARCHAR(500),
+                  template_type VARCHAR(100),          -- e.g. OTP, MATCH_REMINDER, TOURNAMENT_START
+
+                  -- Outcome
+                  status        VARCHAR(20)  NOT NULL, -- SENT | FAILED | SKIPPED
+                  error_message TEXT,                  -- populated on FAILED
+
+                  -- Open tracking (Level 2 — populated when recipient loads the tracking pixel)
+                  tracking_token VARCHAR(64) UNIQUE,   -- UUID stamped into the pixel URL
+                  opened_at      TIMESTAMP WITHOUT TIME ZONE,
+
+                  -- Community context
+                  community_id  BIGINT REFERENCES communities(id) ON DELETE SET NULL,
+
+                  -- Timestamps
+                  sent_at       TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  created_at    TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              -- Indexes for admin dashboard queries
+              CREATE INDEX IF NOT EXISTS idx_email_log_status    ON email_delivery_log(status);
+              CREATE INDEX IF NOT EXISTS idx_email_log_recipient ON email_delivery_log(recipient);
+              CREATE INDEX IF NOT EXISTS idx_email_log_sent_at   ON email_delivery_log(sent_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_email_log_community ON email_delivery_log(community_id);
+              CREATE INDEX IF NOT EXISTS idx_email_log_type      ON email_delivery_log(template_type);
+              CREATE INDEX IF NOT EXISTS idx_email_log_token     ON email_delivery_log(tracking_token) WHERE tracking_token IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS email_delivery_log CASCADE;
+
+  - changeSet:
+      id: "202612230491-002-v60__community_feed_post_media"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V60__community_feed_post_media.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V60: Create post_media table and supporting tables for the community feed.
+              -- The post, post_like, post_comment, post_reaction, post_bookmark, post_poll_vote,
+              -- post_hashtag, and hashtag tables were created via ddl-auto before Flyway; this
+              -- migration creates them idempotently for fresh environments (e.g. prod restore)
+              -- and adds the media_object_id column to post_media for fresh URL generation.
+
+              SET search_path = manacommunity;
+
+              -- ── post table ──────────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post (
+                  id                 BIGSERIAL PRIMARY KEY,
+                  user_id            BIGINT       NOT NULL,
+                  community_id       BIGINT       NOT NULL,
+                  group_id           BIGINT,
+                  content            TEXT         NOT NULL,
+                  title              VARCHAR(500),
+                  image_url          VARCHAR(2000),
+                  post_type          VARCHAR(50)  NOT NULL DEFAULT 'GENERAL',
+                  visibility         VARCHAR(30)  NOT NULL DEFAULT 'COMMUNITY',
+                  priority           VARCHAR(30)  NOT NULL DEFAULT 'NORMAL',
+                  official           BOOLEAN      NOT NULL DEFAULT FALSE,
+                  pinned             BOOLEAN      NOT NULL DEFAULT FALSE,
+                  deleted            BOOLEAN      NOT NULL DEFAULT FALSE,
+                  deleted_at         TIMESTAMP,
+                  likes_count        INT          NOT NULL DEFAULT 0,
+                  comments_count     INT          NOT NULL DEFAULT 0,
+                  shares_count       INT          NOT NULL DEFAULT 0,
+                  bookmarks_count    INT          NOT NULL DEFAULT 0,
+                  views_count        INT          NOT NULL DEFAULT 0,
+                  price              NUMERIC(15,2),
+                  location           VARCHAR(500),
+                  event_date         TIMESTAMP,
+                  event_end_date     TIMESTAMP,
+                  event_venue        VARCHAR(500),
+                  event_id           BIGINT,
+                  poll_question      VARCHAR(500),
+                  poll_options       TEXT,
+                  poll_end_date      TIMESTAMP,
+                  poll_anonymous     BOOLEAN      NOT NULL DEFAULT FALSE,
+                  hashtags           TEXT,
+                  mentions           TEXT,
+                  link_url           VARCHAR(2000),
+                  link_title         VARCHAR(500),
+                  link_description   TEXT,
+                  link_image         VARCHAR(2000),
+                  moderation_status  VARCHAR(30),
+                  notify             BOOLEAN      NOT NULL DEFAULT FALSE,
+                  created_at         TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at         TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_post_community ON post (community_id);
+              CREATE INDEX IF NOT EXISTS idx_post_user      ON post (user_id);
+              CREATE INDEX IF NOT EXISTS idx_post_type      ON post (community_id, post_type);
+
+              -- ── post_media table ────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_media (
+                  id                     BIGSERIAL    PRIMARY KEY,
+                  post_id                BIGINT       NOT NULL REFERENCES post(id),
+                  media_url              VARCHAR(1000) NOT NULL,
+                  media_type             VARCHAR(20)  NOT NULL,
+                  thumbnail_url          VARCHAR(1000),
+                  alt_text               VARCHAR(500),
+                  sort_order             INT          NOT NULL DEFAULT 0,
+                  file_size              BIGINT,
+                  width                  INT,
+                  height                 INT,
+                  duration               INT,
+                  media_object_id        UUID,
+                  created_at             TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_post_media_post ON post_media (post_id);
+
+              -- Add media_object_id if it doesn't exist yet (idempotent for dev envs where
+              -- ddl-auto=update already created the table without this column).
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity'
+                        AND table_name   = 'post_media'
+                        AND column_name  = 'media_object_id'
+                  ) THEN
+                      ALTER TABLE post_media ADD COLUMN media_object_id UUID;
+                  END IF;
+              END;
+              $$;
+
+              -- ── post_like ───────────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_like (
+                  id         BIGSERIAL PRIMARY KEY,
+                  post_id    BIGINT NOT NULL REFERENCES post(id),
+                  user_id    BIGINT NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE (post_id, user_id)
+              );
+
+              -- ── post_reaction ───────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_reaction (
+                  id            BIGSERIAL PRIMARY KEY,
+                  post_id       BIGINT      NOT NULL REFERENCES post(id),
+                  user_id       BIGINT      NOT NULL,
+                  reaction_type VARCHAR(30) NOT NULL,
+                  created_at    TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  UNIQUE (post_id, user_id)
+              );
+
+              -- ── post_comment ────────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_comment (
+                  id              BIGSERIAL PRIMARY KEY,
+                  post_id         BIGINT    NOT NULL REFERENCES post(id),
+                  user_id         BIGINT    NOT NULL,
+                  parent_id       BIGINT    REFERENCES post_comment(id),
+                  content         TEXT      NOT NULL,
+                  pinned          BOOLEAN   NOT NULL DEFAULT FALSE,
+                  accepted_answer BOOLEAN   NOT NULL DEFAULT FALSE,
+                  deleted         BOOLEAN   NOT NULL DEFAULT FALSE,
+                  likes_count     INT       NOT NULL DEFAULT 0,
+                  replies_count   INT       NOT NULL DEFAULT 0,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_post_comment_post ON post_comment (post_id);
+
+              -- ── post_bookmark ───────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_bookmark (
+                  id         BIGSERIAL PRIMARY KEY,
+                  post_id    BIGINT NOT NULL REFERENCES post(id),
+                  user_id    BIGINT NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE (post_id, user_id)
+              );
+
+              -- ── post_poll_vote ──────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_poll_vote (
+                  id              BIGSERIAL PRIMARY KEY,
+                  post_id         BIGINT      NOT NULL REFERENCES post(id),
+                  user_id         BIGINT      NOT NULL,
+                  selected_option VARCHAR(255) NOT NULL,
+                  created_at      TIMESTAMP   NOT NULL DEFAULT NOW(),
+                  UNIQUE (post_id, user_id)
+              );
+
+              -- ── hashtag ─────────────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS hashtag (
+                  id           BIGSERIAL PRIMARY KEY,
+                  name         VARCHAR(100) NOT NULL,
+                  community_id BIGINT       NOT NULL,
+                  post_count   INT          NOT NULL DEFAULT 0,
+                  last_used_at TIMESTAMP,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE (name, community_id)
+              );
+
+              -- ── post_hashtag ────────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS post_hashtag (
+                  id         BIGSERIAL PRIMARY KEY,
+                  post_id    BIGINT NOT NULL REFERENCES post(id),
+                  hashtag_id BIGINT NOT NULL REFERENCES hashtag(id),
+                  UNIQUE (post_id, hashtag_id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS post_hashtag CASCADE;
+              DROP TABLE IF EXISTS hashtag CASCADE;
+              DROP TABLE IF EXISTS post_poll_vote CASCADE;
+              DROP TABLE IF EXISTS post_bookmark CASCADE;
+              DROP TABLE IF EXISTS post_comment CASCADE;
+              DROP TABLE IF EXISTS post_reaction CASCADE;
+              DROP TABLE IF EXISTS post_like CASCADE;
+              DROP TABLE IF EXISTS post_media CASCADE;
+              DROP TABLE IF EXISTS post CASCADE;
+
+  - changeSet:
+      id: "202612230491-003-v63__create_community_who_to_call_and_history"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V63__create_community_who_to_call_and_history.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V63: Create community_who_to_call and community_who_to_call_history tables
+
+              CREATE TABLE IF NOT EXISTS community_who_to_call (
+                  id                  BIGSERIAL       PRIMARY KEY,
+                  community_id        BIGINT          NOT NULL,
+                  department          VARCHAR(100)    NOT NULL,
+                  contact_person      VARCHAR(100)    NOT NULL,
+                  user_id             BIGINT,
+                  phone_number        VARCHAR(25)     NOT NULL,
+                  secondary_phone     VARCHAR(25),
+                  email               VARCHAR(120),
+                  designation         VARCHAR(100),
+                  availability        VARCHAR(100),
+                  location_or_desk    VARCHAR(100),
+                  icon                VARCHAR(50)     NOT NULL DEFAULT 'HelpCircle',
+                  color               VARCHAR(100)    NOT NULL DEFAULT 'text-indigo-600 bg-indigo-50 border-indigo-200',
+                  is_emergency        BOOLEAN         NOT NULL DEFAULT FALSE,
+                  display_order       INT             NOT NULL DEFAULT 0,
+                  is_active           BOOLEAN         NOT NULL DEFAULT TRUE,
+                  created_at          TIMESTAMP       NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP,
+                  created_by          BIGINT,
+                  updated_by          BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_who_to_call_community_active
+                  ON community_who_to_call (community_id, is_active, display_order);
+
+              CREATE TABLE IF NOT EXISTS community_who_to_call_history (
+                  id                  BIGSERIAL       PRIMARY KEY,
+                  who_to_call_id      BIGINT          NOT NULL,
+                  community_id        BIGINT          NOT NULL,
+                  action              VARCHAR(30)     NOT NULL,
+                  changed_by_user_id  BIGINT,
+                  changed_by_name     VARCHAR(100),
+                  department          VARCHAR(100)    NOT NULL,
+                  contact_person      VARCHAR(100)    NOT NULL,
+                  phone_number        VARCHAR(25)     NOT NULL,
+                  change_summary      TEXT,
+                  snapshot_data       TEXT,
+                  created_at          TIMESTAMP       NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_who_to_call_hist_community
+                  ON community_who_to_call_history (community_id, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_who_to_call_hist_item
+                  ON community_who_to_call_history (who_to_call_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_who_to_call_history CASCADE;
+              DROP TABLE IF EXISTS community_who_to_call CASCADE;
+
+  - changeSet:
+      id: "202612230491-004-v64__create_post_comment_like"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V64__create_post_comment_like.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: post_comment_like
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V64: Create post_comment_like table
+
+              CREATE TABLE IF NOT EXISTS post_comment_like (
+                  id         BIGSERIAL PRIMARY KEY,
+                  comment_id BIGINT    NOT NULL REFERENCES post_comment(id) ON DELETE CASCADE,
+                  user_id    BIGINT    NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE (comment_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_post_comment_like_comment ON post_comment_like (comment_id);
+              CREATE INDEX IF NOT EXISTS idx_post_comment_like_user ON post_comment_like (user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS post_comment_like CASCADE;
+
+  - changeSet:
+      id: "202612230491-005-v65__add_post_comment_reaction"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V65__add_post_comment_reaction.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: post_comment_reaction
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V65: Rich comment reactions table (LIKE, LOVE, CELEBRATE, HELPFUL, THANKS)
+              -- The existing post_comment_like table is kept for backward-compat; new rich
+              -- reactions go here. Unique constraint ensures one reaction per user per comment.
+
+              CREATE TABLE IF NOT EXISTS post_comment_reaction (
+                  id            BIGSERIAL    PRIMARY KEY,
+                  comment_id    BIGINT       NOT NULL REFERENCES post_comment(id) ON DELETE CASCADE,
+                  user_id       BIGINT       NOT NULL,
+                  reaction_type VARCHAR(20)  NOT NULL DEFAULT 'LIKE',
+                  created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP,
+                  UNIQUE (comment_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pcr_comment ON post_comment_reaction (comment_id);
+              CREATE INDEX IF NOT EXISTS idx_pcr_user    ON post_comment_reaction (user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS post_comment_reaction CASCADE;
+
+  - changeSet:
+      id: "202612230491-006-v67__add_email_body_and_sender_to_email_delivery_log"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V67__add_email_body_and_sender_to_email_delivery_log.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V67: Add sender and HTML body to email delivery logs for admin inspection and resending
+              ALTER TABLE email_delivery_log ADD COLUMN IF NOT EXISTS sender VARCHAR(255);
+              ALTER TABLE email_delivery_log ADD COLUMN IF NOT EXISTS body TEXT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE email_delivery_log DROP COLUMN IF EXISTS sender;
+              ALTER TABLE email_delivery_log DROP COLUMN IF EXISTS body;
+
+  - changeSet:
+      id: "202612230491-007-v68__create_sms_notification_tables"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V68__create_sms_notification_tables.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V63: Centralized SMS Notification Service tables
+              -- All tables scoped to the manacommunity schema (set by Flyway).
+
+              -- ─── sms_template ────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS sms_template (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  template_code       VARCHAR(80)  NOT NULL,
+                  template_name       VARCHAR(160) NOT NULL,
+                  message_type        VARCHAR(40)  NOT NULL,   -- TRANSACTIONAL | OTP | EVENT | PAYMENT ...
+                  language            VARCHAR(10)  NOT NULL DEFAULT 'EN',
+                  content             TEXT         NOT NULL,
+                  allowed_variables   TEXT,                    -- JSON array of permitted placeholder keys
+                  provider_template_id VARCHAR(120),           -- DLT / MSG91 / Twilio template ID
+                  sender_id           VARCHAR(30),             -- Sender ID per DLT registration
+                  version             INT          NOT NULL DEFAULT 1,
+                  status              VARCHAR(30)  NOT NULL DEFAULT 'DRAFT',
+                  created_by          BIGINT,
+                  approved_by         BIGINT,
+                  approved_at         TIMESTAMP,
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uk_sms_template_code_lang UNIQUE (template_code, language, version)
+              );
+              CREATE INDEX IF NOT EXISTS idx_sms_template_code   ON sms_template(template_code);
+              CREATE INDEX IF NOT EXISTS idx_sms_template_status ON sms_template(status);
+
+              -- ─── sms_message ─────────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS sms_message (
+                  id                   BIGSERIAL    PRIMARY KEY,
+                  message_reference    VARCHAR(40)  NOT NULL UNIQUE,
+                  community_id         BIGINT,
+                  user_id              BIGINT,
+                  event_id             BIGINT,
+                  business_type        VARCHAR(60),
+                  business_id          VARCHAR(80),
+                  phone_number         VARCHAR(20)  NOT NULL,
+                  masked_phone_number  VARCHAR(20)  NOT NULL,
+                  template_id          BIGINT       REFERENCES sms_template(id),
+                  template_code        VARCHAR(80),
+                  message_type         VARCHAR(40)  NOT NULL DEFAULT 'TRANSACTIONAL',
+                  language             VARCHAR(10)  NOT NULL DEFAULT 'EN',
+                  priority             VARCHAR(20)  NOT NULL DEFAULT 'NORMAL',
+                  message_body         TEXT         NOT NULL,
+                  rendered_body        TEXT,
+                  provider             VARCHAR(40),
+                  provider_message_id  VARCHAR(120),
+                  status               VARCHAR(30)  NOT NULL DEFAULT 'CREATED',
+                  retry_count          INT          NOT NULL DEFAULT 0,
+                  max_retries          INT          NOT NULL DEFAULT 3,
+                  failure_code         VARCHAR(60),
+                  failure_reason       VARCHAR(500),
+                  idempotency_key      VARCHAR(120) UNIQUE,
+                  scheduled_at         TIMESTAMP,
+                  queued_at            TIMESTAMP,
+                  sent_at              TIMESTAMP,
+                  delivered_at         TIMESTAMP,
+                  failed_at            TIMESTAMP,
+                  next_retry_at        TIMESTAMP,
+                  created_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_reference    ON sms_message(message_reference);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_user_id      ON sms_message(user_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_community_id ON sms_message(community_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_event_id     ON sms_message(event_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_status       ON sms_message(status);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_provider_mid ON sms_message(provider_message_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_scheduled_at ON sms_message(scheduled_at);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_next_retry   ON sms_message(next_retry_at);
+              CREATE INDEX IF NOT EXISTS idx_sms_msg_created_at   ON sms_message(created_at);
+
+              -- ─── sms_delivery_event (webhook idempotency) ────────────────────────────────
+              CREATE TABLE IF NOT EXISTS sms_delivery_event (
+                  id                   BIGSERIAL    PRIMARY KEY,
+                  provider             VARCHAR(40)  NOT NULL,
+                  provider_event_id    VARCHAR(120) NOT NULL,
+                  provider_message_id  VARCHAR(120),
+                  event_type           VARCHAR(60),
+                  payload              TEXT,
+                  received_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  processed_at         TIMESTAMP,
+                  status               VARCHAR(30)  NOT NULL DEFAULT 'RECEIVED',
+                  CONSTRAINT uk_sms_delivery_event UNIQUE (provider, provider_event_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_sms_del_evt_provider_mid ON sms_delivery_event(provider_message_id);
+
+              -- ─── sms_otp_transaction ─────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS sms_otp_transaction (
+                  id             BIGSERIAL    PRIMARY KEY,
+                  user_id        BIGINT,
+                  phone_number   VARCHAR(20)  NOT NULL,
+                  purpose        VARCHAR(40)  NOT NULL,   -- LOGIN | REGISTRATION | PASSWORD_RESET | PHONE_VERIFY
+                  otp_hash       VARCHAR(100) NOT NULL,
+                  expires_at     TIMESTAMP    NOT NULL,
+                  attempt_count  INT          NOT NULL DEFAULT 0,
+                  max_attempts   INT          NOT NULL DEFAULT 5,
+                  status         VARCHAR(20)  NOT NULL DEFAULT 'CREATED',
+                  created_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  verified_at    TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_sms_otp_phone   ON sms_otp_transaction(phone_number);
+              CREATE INDEX IF NOT EXISTS idx_sms_otp_user_id ON sms_otp_transaction(user_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_otp_status  ON sms_otp_transaction(status);
+
+              -- ─── user_sms_preference ─────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS user_sms_preference (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  user_id               BIGINT    NOT NULL UNIQUE,
+                  sms_enabled           BOOLEAN   NOT NULL DEFAULT TRUE,
+                  event_sms_enabled     BOOLEAN   NOT NULL DEFAULT TRUE,
+                  payment_sms_enabled   BOOLEAN   NOT NULL DEFAULT TRUE,
+                  volunteer_sms_enabled BOOLEAN   NOT NULL DEFAULT TRUE,
+                  marketing_sms_enabled BOOLEAN   NOT NULL DEFAULT FALSE,
+                  emergency_sms_enabled BOOLEAN   NOT NULL DEFAULT TRUE,
+                  preferred_language    VARCHAR(10) NOT NULL DEFAULT 'EN',
+                  phone_verified        BOOLEAN   NOT NULL DEFAULT FALSE,
+                  updated_at            TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_user_sms_pref_user_id ON user_sms_preference(user_id);
+
+              -- ─── sms_cost_record ─────────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS sms_cost_record (
+                  id               BIGSERIAL      PRIMARY KEY,
+                  sms_message_id   BIGINT         REFERENCES sms_message(id),
+                  provider         VARCHAR(40)    NOT NULL,
+                  message_units    INT            NOT NULL DEFAULT 1,
+                  cost_per_unit    NUMERIC(10,6)  NOT NULL DEFAULT 0,
+                  total_cost       NUMERIC(12,4)  NOT NULL DEFAULT 0,
+                  currency         VARCHAR(5)     NOT NULL DEFAULT 'INR',
+                  community_id     BIGINT,
+                  event_id         BIGINT,
+                  message_type     VARCHAR(40),
+                  created_at       TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_sms_cost_msg_id      ON sms_cost_record(sms_message_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_cost_community   ON sms_cost_record(community_id);
+              CREATE INDEX IF NOT EXISTS idx_sms_cost_created_at  ON sms_cost_record(created_at);
+
+              -- ─── bulk_sms_campaign ───────────────────────────────────────────────────────
+              CREATE TABLE IF NOT EXISTS bulk_sms_campaign (
+                  id                BIGSERIAL    PRIMARY KEY,
+                  campaign_reference VARCHAR(40) NOT NULL UNIQUE,
+                  community_id      BIGINT,
+                  event_id          BIGINT,
+                  template_code     VARCHAR(80)  NOT NULL,
+                  language          VARCHAR(10)  NOT NULL DEFAULT 'EN',
+                  variables         TEXT,                    -- JSON object of template variables
+                  recipient_filter  TEXT,                    -- JSON: {type, communityId, eventId, ...}
+                  recipient_count   INT          NOT NULL DEFAULT 0,
+                  sent_count        INT          NOT NULL DEFAULT 0,
+                  failed_count      INT          NOT NULL DEFAULT 0,
+                  status            VARCHAR(30)  NOT NULL DEFAULT 'DRAFT',
+                  created_by        BIGINT,
+                  approved_by       BIGINT,
+                  approved_at       TIMESTAMP,
+                  scheduled_at      TIMESTAMP,
+                  started_at        TIMESTAMP,
+                  completed_at      TIMESTAMP,
+                  created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_bulk_campaign_reference  ON bulk_sms_campaign(campaign_reference);
+              CREATE INDEX IF NOT EXISTS idx_bulk_campaign_community  ON bulk_sms_campaign(community_id);
+              CREATE INDEX IF NOT EXISTS idx_bulk_campaign_status     ON bulk_sms_campaign(status);
+
+              -- ─── Seed initial SMS templates ───────────────────────────────────────────────
+              INSERT INTO sms_template (template_code, template_name, message_type, language, content, allowed_variables, status, version)
+              SELECT code, name, msg_type, lang, body, vars, 'ACTIVE', 1 FROM (VALUES
+                ('REGISTRATION_CONFIRMED',   'Registration Confirmed',       'EVENT',         'EN', 'Dear {{name}}, your registration for {{eventName}} is confirmed. Reg ID: {{registrationId}}. Date: {{eventDate}}.', '["name","eventName","registrationId","eventDate","venue"]', 'ACTIVE'),
+                ('REGISTRATION_APPROVED',    'Registration Approved',        'EVENT',         'EN', 'Dear {{name}}, your registration for {{eventName}} has been approved. See you on {{eventDate}}!', '["name","eventName","eventDate"]', 'ACTIVE'),
+                ('REGISTRATION_REJECTED',    'Registration Rejected',        'EVENT',         'EN', 'Dear {{name}}, your registration for {{eventName}} was not approved. Contact your community admin for details.', '["name","eventName"]', 'ACTIVE'),
+                ('EVENT_REMINDER_24H',       'Event Reminder 24H',           'EVENT',         'EN', 'Reminder: {{eventName}} is tomorrow at {{eventTime}} at {{venue}}. See you there!', '["name","eventName","eventTime","venue","eventDate"]', 'ACTIVE'),
+                ('EVENT_REMINDER_1H',        'Event Reminder 1H',            'EVENT',         'EN', 'Heads up! {{eventName}} starts in 1 hour at {{venue}}. Get ready!', '["name","eventName","eventTime","venue"]', 'ACTIVE'),
+                ('EVENT_UPDATED',            'Event Updated',                'EVENT',         'EN', 'Dear {{name}}, {{eventName}} has been updated. New date: {{eventDate}}, Venue: {{venue}}.', '["name","eventName","eventDate","venue"]', 'ACTIVE'),
+                ('EVENT_CANCELLED',          'Event Cancelled',              'EVENT',         'EN', 'Dear {{name}}, {{eventName}} scheduled for {{eventDate}} has been cancelled. We apologize for the inconvenience.', '["name","eventName","eventDate"]', 'ACTIVE'),
+                ('PAYMENT_SUCCESS',          'Payment Successful',           'PAYMENT',       'EN', 'Payment of Rs.{{amount}} for {{eventName}} successful. Ref: {{paymentReference}}.', '["name","amount","eventName","paymentReference"]', 'ACTIVE'),
+                ('PAYMENT_FAILED',           'Payment Failed',               'PAYMENT',       'EN', 'Payment of Rs.{{amount}} for {{eventName}} failed. Please retry. Ref: {{paymentReference}}.', '["name","amount","eventName","paymentReference"]', 'ACTIVE'),
+                ('PAYMENT_REFUND',           'Payment Refund',               'PAYMENT',       'EN', 'Refund of Rs.{{amount}} for {{eventName}} initiated. It will reflect in 5-7 business days.', '["name","amount","eventName","paymentReference"]', 'ACTIVE'),
+                ('POOJA_BOOKED',             'Pooja Booking Confirmed',      'EVENT',         'EN', 'Dear {{name}}, your {{poojaName}} booking is confirmed for {{eventDate}} at {{eventTime}}. Booking ID: {{bookingId}}.', '["name","poojaName","eventDate","eventTime","bookingId"]', 'ACTIVE'),
+                ('POOJA_REMINDER',           'Pooja Reminder',               'EVENT',         'EN', 'Reminder: {{poojaName}} is tomorrow at {{eventTime}}. Booking ID: {{bookingId}}.', '["name","poojaName","eventDate","eventTime","bookingId"]', 'ACTIVE'),
+                ('CULTURAL_REGISTERED',      'Cultural Activity Registered', 'EVENT',         'EN', 'Dear {{name}}, you have been registered for {{activityName}} on {{eventDate}}.', '["name","activityName","eventDate","eventTime"]', 'ACTIVE'),
+                ('CULTURAL_APPROVED',        'Cultural Activity Approved',   'EVENT',         'EN', '{{participantName}} has been approved for {{activityName}} on {{eventDate}} at {{eventTime}}.', '["participantName","activityName","eventDate","eventTime"]', 'ACTIVE'),
+                ('CULTURAL_REJECTED',        'Cultural Activity Rejected',   'EVENT',         'EN', 'Dear {{name}}, your application for {{activityName}} was not approved this time.', '["name","activityName","eventDate"]', 'ACTIVE'),
+                ('DONATION_SUCCESS',         'Donation Thank You',           'PAYMENT',       'EN', 'Thank you {{name}} for your contribution of Rs.{{amount}} towards {{category}}. Receipt: {{receiptNumber}}.', '["name","amount","category","receiptNumber"]', 'ACTIVE'),
+                ('AUCTION_WON',              'Auction Won',                  'EVENT',         'EN', 'Congratulations {{name}}! You won {{itemName}} for Rs.{{amount}}. Complete payment before {{deadline}}.', '["name","itemName","amount","deadline"]', 'ACTIVE'),
+                ('AUCTION_PAYMENT_REMINDER', 'Auction Payment Reminder',     'EVENT',         'EN', 'Reminder {{name}}: Payment of Rs.{{amount}} for {{itemName}} is due by {{deadline}}.', '["name","itemName","amount","deadline"]', 'ACTIVE'),
+                ('FOOD_BOOKING_CONFIRMED',   'Food Booking Confirmed',       'EVENT',         'EN', 'Dear {{name}}, your food booking for {{eventName}} is confirmed. Pass ID: {{passId}}.', '["name","eventName","passId"]', 'ACTIVE'),
+                ('VOLUNTEER_ASSIGNED',       'Volunteer Assigned',           'EVENT',         'EN', 'Dear {{name}}, you have been assigned as volunteer for {{eventName}} on {{eventDate}} at {{venueName}}.', '["name","eventName","eventDate","venueName"]', 'ACTIVE'),
+                ('VOLUNTEER_REMINDER',       'Volunteer Reminder',           'EVENT',         'EN', 'Volunteer Reminder: {{eventName}} is tomorrow. Your shift: {{shiftTime}} at {{venueName}}.', '["name","eventName","shiftTime","venueName"]', 'ACTIVE'),
+                ('OTP_LOGIN',                'OTP Login',                    'OTP',           'EN', 'Your Mana Community login OTP is {{otp}}. Valid for {{expiryMinutes}} minutes. Do not share.', '["otp","expiryMinutes"]', 'ACTIVE'),
+                ('OTP_REGISTRATION',         'OTP Registration',             'OTP',           'EN', 'Your Mana Community registration OTP is {{otp}}. Valid for {{expiryMinutes}} minutes. Do not share.', '["otp","expiryMinutes"]', 'ACTIVE'),
+                ('OTP_PASSWORD_RESET',       'OTP Password Reset',           'OTP',           'EN', 'Your Mana Community password reset OTP is {{otp}}. Valid for {{expiryMinutes}} minutes. Do not share.', '["otp","expiryMinutes"]', 'ACTIVE')
+              ) AS t(code, name, msg_type, lang, body, vars, stat)
+              WHERE NOT EXISTS (SELECT 1 FROM sms_template st WHERE st.template_code = t.code AND st.language = t.lang);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS bulk_sms_campaign CASCADE;
+              DROP TABLE IF EXISTS sms_cost_record CASCADE;
+              DROP TABLE IF EXISTS user_sms_preference CASCADE;
+              DROP TABLE IF EXISTS sms_otp_transaction CASCADE;
+              DROP TABLE IF EXISTS sms_delivery_event CASCADE;
+              DROP TABLE IF EXISTS sms_message CASCADE;
+              DROP TABLE IF EXISTS sms_template CASCADE;
+
+  - changeSet:
+      id: "202612230491-008-v135__push_tokens"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V135__push_tokens.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: push_token
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ──────────────────────────────────────────────────────────────
+              -- Push Notification Module — New Tables
+              -- Run AFTER V4__admin_tables.sql.
+              -- Flyway: name this V5__push_tokens.sql
+              -- Manual: psql -U postgres -d manacommunity -f V5__push_tokens.sql
+              -- ──────────────────────────────────────────────────────────────
+
+              -- ── push_token ────────────────────────────────────────────────
+              -- Stores Expo push tokens (one row per device).
+              -- Multiple rows per user are expected (phone + tablet).
+              -- Deactivated = soft-delete; cleaned up by PushTokenCleanupScheduler.
+
+              CREATE TABLE IF NOT EXISTS push_token (
+                  id          BIGSERIAL    PRIMARY KEY,
+                  user_id     BIGINT       NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+                  token       VARCHAR(200) NOT NULL,
+                  platform    VARCHAR(10)  NOT NULL DEFAULT 'android',  -- 'ios' | 'android'
+                  active      BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+                  updated_at  TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_push_token_value UNIQUE (token)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_push_token_user
+                  ON push_token (user_id);
+
+              CREATE INDEX IF NOT EXISTS idx_push_token_value
+                  ON push_token (token);
+
+              -- Partial index: most queries only care about active tokens
+              CREATE INDEX IF NOT EXISTS idx_push_token_user_active
+                  ON push_token (user_id)
+                  WHERE active = TRUE;
+
+              -- Comment for documentation
+              COMMENT ON TABLE push_token IS
+                  'Expo push notification tokens. One row per device. active=FALSE means '
+                  'the token was deactivated (logout or DeviceNotRegistered from Expo API). '
+                  'Hard-deleted after 30 days by PushTokenCleanupScheduler.';
+
+              COMMENT ON COLUMN push_token.token IS
+                  'Expo push token string, e.g. ExponentPushToken[xxxxxx]. '
+                  'Unique across the entire table — one device = one row regardless of user.';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS push_token CASCADE;
+
+  - changeSet:
+      id: "202612230491-009-v143__unified_notification_orchestrator"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V143__unified_notification_orchestrator.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Unified Notification Orchestrator & Preferences Schema
+
+              CREATE TABLE IF NOT EXISTS manacommunity.notification_preferences (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  user_id              BIGINT        NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  category             VARCHAR(50)   NOT NULL,
+                  channel              VARCHAR(30)   NOT NULL,
+                  is_enabled           BOOLEAN       NOT NULL DEFAULT TRUE,
+                  quiet_hours_enabled  BOOLEAN       NOT NULL DEFAULT FALSE,
+                  quiet_hours_start    VARCHAR(10)   DEFAULT '22:00',
+                  quiet_hours_end      VARCHAR(10)   DEFAULT '07:00',
+                  timezone             VARCHAR(50)   DEFAULT 'Asia/Kolkata',
+                  created_at           TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_user_cat_chan UNIQUE (user_id, category, channel)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_notif_pref_user ON manacommunity.notification_preferences(user_id);
+              CREATE INDEX IF NOT EXISTS idx_notif_pref_lookup ON manacommunity.notification_preferences(user_id, category);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.notification_audit_logs (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  notification_id      VARCHAR(100)  NOT NULL,
+                  user_id              BIGINT        NOT NULL REFERENCES manacommunity.app_user(id),
+                  category             VARCHAR(50)   NOT NULL,
+                  channel              VARCHAR(30)   NOT NULL,
+                  priority             VARCHAR(30)   NOT NULL DEFAULT 'NORMAL',
+                  title                VARCHAR(255)  NOT NULL,
+                  body                 TEXT,
+                  status               VARCHAR(50)   NOT NULL,
+                  error_reason         TEXT,
+                  provider_message_id  VARCHAR(100),
+                  metadata_json        TEXT,
+                  delivered_at         TIMESTAMP,
+                  created_at           TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_notif_audit_user ON manacommunity.notification_audit_logs(user_id);
+              CREATE INDEX IF NOT EXISTS idx_notif_audit_status ON manacommunity.notification_audit_logs(status);
+              CREATE INDEX IF NOT EXISTS idx_notif_audit_created ON manacommunity.notification_audit_logs(created_at);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.whatsapp_delivery_logs (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  recipient_phone      VARCHAR(20)   NOT NULL,
+                  template_name        VARCHAR(100)  NOT NULL,
+                  parameters_json      TEXT,
+                  status               VARCHAR(50)   NOT NULL,
+                  provider_message_id  VARCHAR(100),
+                  error_message        TEXT,
+                  created_at           TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_wa_log_phone ON manacommunity.whatsapp_delivery_logs(recipient_phone);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.whatsapp_delivery_logs CASCADE;
+              DROP TABLE IF EXISTS manacommunity.notification_audit_logs CASCADE;
+              DROP TABLE IF EXISTS manacommunity.notification_preferences CASCADE;
+
+  - changeSet:
+      id: "202612230491-010-v145__chat_attachments"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V145__chat_attachments.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: chat_attachment
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Chat message attachments: each row links a chat_message to an uploaded file.
+              CREATE TABLE IF NOT EXISTS manacommunity.chat_attachment (
+                  id              BIGSERIAL       PRIMARY KEY,
+                  message_id      BIGINT          NOT NULL REFERENCES manacommunity.chat_message(id) ON DELETE CASCADE,
+                  file_url        TEXT            NOT NULL,
+                  file_name       TEXT            NOT NULL,
+                  content_type    VARCHAR(100)    NOT NULL DEFAULT 'application/octet-stream',
+                  size_bytes      BIGINT          NOT NULL DEFAULT 0,
+                  created_at      TIMESTAMP       NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_chat_attachment_message
+                  ON manacommunity.chat_attachment(message_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.chat_attachment CASCADE;
+
+  - changeSet:
+      id: "202612230491-011-v165__mana_intelligence_graph"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V165__mana_intelligence_graph.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V163__mana_intelligence_graph.sql
+              -- Schema for Mana Intelligence Layer, Graph Discoverability & Server-Enforced Privacy
+
+              CREATE TABLE IF NOT EXISTS community_graph_profile (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL UNIQUE REFERENCES app_user(id) ON DELETE CASCADE,
+                  community_id BIGINT REFERENCES community(id) ON DELETE CASCADE,
+                  display_name VARCHAR(120) NOT NULL,
+                  tower VARCHAR(30),
+                  flat_no VARCHAR(20),
+                  bio TEXT,
+                  professions_json TEXT DEFAULT '[]',
+                  skills_json TEXT DEFAULT '[]',
+                  interests_json TEXT DEFAULT '[]',
+                  sports_json TEXT DEFAULT '[]',
+                  availability_hours VARCHAR(100),
+                  visibility VARCHAR(30) NOT NULL DEFAULT 'PUBLIC', -- PUBLIC, NEIGHBORS, PRIVATE
+                  is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cgp_user ON community_graph_profile(user_id);
+              CREATE INDEX IF NOT EXISTS idx_cgp_community ON community_graph_profile(community_id);
+              CREATE INDEX IF NOT EXISTS idx_cgp_visibility ON community_graph_profile(visibility);
+              CREATE INDEX IF NOT EXISTS idx_cgp_tower ON community_graph_profile(tower);
+
+              CREATE TABLE IF NOT EXISTS community_graph_edge (
+                  id BIGSERIAL PRIMARY KEY,
+                  source_user_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+                  target_user_id BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+                  edge_type VARCHAR(50) NOT NULL, -- NEIGHBOR, CO_PARTICIPANT, SPORTS_BUDDY, TRUSTED_CONNECTION
+                  weight INT NOT NULL DEFAULT 1,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_graph_edge UNIQUE (source_user_id, target_user_id, edge_type)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cge_source ON community_graph_edge(source_user_id);
+              CREATE INDEX IF NOT EXISTS idx_cge_target ON community_graph_edge(target_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_graph_edge CASCADE;
+              DROP TABLE IF EXISTS community_graph_profile CASCADE;
+
+  - changeSet:
+      id: "202612230491-012-v230__community_forum_tables"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V230__community_forum_tables.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V230: Community Forum — threaded discussion boards for residents
+
+              CREATE TABLE IF NOT EXISTS forum_posts (
+                  id              BIGSERIAL PRIMARY KEY,
+                  title           VARCHAR(200)  NOT NULL,
+                  content         TEXT          NOT NULL,
+                  category        VARCHAR(50),
+                  author_id       BIGINT        NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  community_id    BIGINT        NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+                  comment_count   INT           NOT NULL DEFAULT 0,
+                  like_count      INT           NOT NULL DEFAULT 0,
+                  is_pinned       BOOLEAN       NOT NULL DEFAULT FALSE,
+                  is_closed       BOOLEAN       NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS forum_comments (
+                  id          BIGSERIAL PRIMARY KEY,
+                  content     TEXT     NOT NULL,
+                  author_id   BIGINT   NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  post_id     BIGINT   NOT NULL REFERENCES forum_posts(id) ON DELETE CASCADE,
+                  like_count  INT      NOT NULL DEFAULT 0,
+                  created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_forum_post_community ON forum_posts(community_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_author    ON forum_posts(author_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_created   ON forum_posts(created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_category  ON forum_posts(community_id, category);
+              CREATE INDEX IF NOT EXISTS idx_forum_comment_post   ON forum_comments(post_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_comment_author ON forum_comments(author_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS forum_comments CASCADE;
+              DROP TABLE IF EXISTS forum_posts CASCADE;
+
+  - changeSet:
+      id: "202612230491-013-v332__ensure_forum_tables"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V332__ensure_forum_tables.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V332: Ensure community forum tables exist
+              -- Tables: forum_posts, forum_comments (from V230 which was skipped due to historical Flyway duplicate version collision)
+
+              CREATE TABLE IF NOT EXISTS manacommunity.forum_posts (
+                  id              BIGSERIAL PRIMARY KEY,
+                  title           VARCHAR(200)  NOT NULL,
+                  content         TEXT          NOT NULL,
+                  category        VARCHAR(50),
+                  author_id       BIGINT        NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  community_id    BIGINT        NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  comment_count   INT           NOT NULL DEFAULT 0,
+                  like_count      INT           NOT NULL DEFAULT 0,
+                  is_pinned       BOOLEAN       NOT NULL DEFAULT FALSE,
+                  is_closed       BOOLEAN       NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.forum_comments (
+                  id          BIGSERIAL PRIMARY KEY,
+                  content     TEXT      NOT NULL,
+                  author_id   BIGINT    NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  post_id     BIGINT    NOT NULL REFERENCES manacommunity.forum_posts(id) ON DELETE CASCADE,
+                  like_count  INT       NOT NULL DEFAULT 0,
+                  created_at  TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              -- Ensure all columns exist even if tables were partially created
+              ALTER TABLE manacommunity.forum_posts
+                  ADD COLUMN IF NOT EXISTS title VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS content TEXT,
+                  ADD COLUMN IF NOT EXISTS category VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS author_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS comment_count INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS like_count INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS is_pinned BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS is_closed BOOLEAN DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW(),
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT NOW();
+
+              ALTER TABLE manacommunity.forum_comments
+                  ADD COLUMN IF NOT EXISTS content TEXT,
+                  ADD COLUMN IF NOT EXISTS author_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS post_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS like_count INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW();
+
+              -- Create supporting indexes
+              CREATE INDEX IF NOT EXISTS idx_forum_post_community ON manacommunity.forum_posts(community_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_author    ON manacommunity.forum_posts(author_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_created   ON manacommunity.forum_posts(created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_forum_post_category  ON manacommunity.forum_posts(community_id, category);
+              CREATE INDEX IF NOT EXISTS idx_forum_comment_post   ON manacommunity.forum_comments(post_id);
+              CREATE INDEX IF NOT EXISTS idx_forum_comment_author ON manacommunity.forum_comments(author_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.forum_comments CASCADE;
+              DROP TABLE IF EXISTS manacommunity.forum_posts CASCADE;
+
+  - changeSet:
+      id: "202612230491-014-v448__social_circles"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V448__social_circles.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Social groups: resident-created interest groups within a community
+              CREATE TABLE IF NOT EXISTS social_groups (
+                id               BIGSERIAL PRIMARY KEY,
+                community_id     BIGINT NOT NULL,
+                created_by       BIGINT NOT NULL,
+                name             VARCHAR(200) NOT NULL,
+                description      TEXT,
+                group_type       VARCHAR(50) NOT NULL DEFAULT 'INTEREST',
+                cover_image      VARCHAR(500),
+                is_private       BOOLEAN NOT NULL DEFAULT FALSE,
+                max_members      INT DEFAULT 50,
+                member_count     INT NOT NULL DEFAULT 1,
+                is_active        BOOLEAN NOT NULL DEFAULT TRUE,
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS social_group_members (
+                id               BIGSERIAL PRIMARY KEY,
+                group_id         BIGINT NOT NULL REFERENCES social_groups(id),
+                user_id          BIGINT NOT NULL,
+                role             VARCHAR(20) NOT NULL DEFAULT 'MEMBER',
+                joined_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(group_id, user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS group_messages (
+                id               BIGSERIAL PRIMARY KEY,
+                group_id         BIGINT NOT NULL REFERENCES social_groups(id),
+                sender_id        BIGINT NOT NULL,
+                content          TEXT NOT NULL,
+                message_type     VARCHAR(20) NOT NULL DEFAULT 'TEXT',
+                media_url        VARCHAR(500),
+                sent_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                edited_at        TIMESTAMPTZ,
+                deleted_at       TIMESTAMPTZ
+              );
+
+              CREATE TABLE IF NOT EXISTS group_events (
+                id               BIGSERIAL PRIMARY KEY,
+                group_id         BIGINT NOT NULL REFERENCES social_groups(id),
+                created_by       BIGINT NOT NULL,
+                title            VARCHAR(300) NOT NULL,
+                description      TEXT,
+                event_date       TIMESTAMPTZ NOT NULL,
+                location         VARCHAR(300),
+                rsvp_deadline    TIMESTAMPTZ,
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS group_event_rsvps (
+                id               BIGSERIAL PRIMARY KEY,
+                event_id         BIGINT NOT NULL REFERENCES group_events(id),
+                user_id          BIGINT NOT NULL,
+                response         VARCHAR(20) NOT NULL,
+                responded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(event_id, user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS group_expenses (
+                id               BIGSERIAL PRIMARY KEY,
+                group_id         BIGINT NOT NULL REFERENCES social_groups(id),
+                paid_by          BIGINT NOT NULL,
+                amount           NUMERIC(10,2) NOT NULL,
+                description      VARCHAR(300) NOT NULL,
+                split_type       VARCHAR(20) NOT NULL DEFAULT 'EQUAL',
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS group_expense_splits (
+                id               BIGSERIAL PRIMARY KEY,
+                expense_id       BIGINT NOT NULL REFERENCES group_expenses(id),
+                member_id        BIGINT NOT NULL,
+                amount_owed      NUMERIC(10,2) NOT NULL,
+                is_settled       BOOLEAN NOT NULL DEFAULT FALSE,
+                settled_at       TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_groups_community ON social_groups(community_id, is_active);
+              CREATE INDEX IF NOT EXISTS idx_group_members_user ON social_group_members(user_id);
+              CREATE INDEX IF NOT EXISTS idx_group_messages_group ON group_messages(group_id, sent_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_group_events_group ON group_events(group_id, event_date);
+              CREATE INDEX IF NOT EXISTS idx_group_expense_splits_member ON group_expense_splits(member_id, is_settled);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS group_expense_splits CASCADE;
+              DROP TABLE IF EXISTS group_expenses CASCADE;
+              DROP TABLE IF EXISTS group_event_rsvps CASCADE;
+              DROP TABLE IF EXISTS group_events CASCADE;
+              DROP TABLE IF EXISTS group_messages CASCADE;
+              DROP TABLE IF EXISTS social_group_members CASCADE;
+              DROP TABLE IF EXISTS social_groups CASCADE;
+
+  - changeSet:
+      id: "202612230491-015-v583__notification_templates_devices"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V583__notification_templates_devices.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS notification_template (
+                  id BIGSERIAL PRIMARY KEY,
+                  template_code VARCHAR(100) NOT NULL,
+                  module VARCHAR(60) NOT NULL,
+                  channel VARCHAR(20) NOT NULL,
+                  title_template VARCHAR(500) NOT NULL,
+                  body_template TEXT NOT NULL,
+                  language_code VARCHAR(10) NOT NULL DEFAULT 'en',
+                  dlt_template_id VARCHAR(100),
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  CONSTRAINT uk_template_code_channel_lang UNIQUE (template_code, channel, language_code)
+              );
+
+              CREATE TABLE IF NOT EXISTS device_token (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  token VARCHAR(500) NOT NULL,
+                  platform VARCHAR(10) NOT NULL DEFAULT 'ANDROID',
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  registered_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  last_seen_at TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_device_user ON device_token (user_id, is_active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS device_token CASCADE;
+              DROP TABLE IF EXISTS notification_template CASCADE;
+
+  - changeSet:
+      id: "202612230491-016-v584__notification_outbox"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V584__notification_outbox.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS notification_outbox (
+                  id BIGSERIAL PRIMARY KEY,
+                  recipient_id BIGINT NOT NULL,
+                  template_code VARCHAR(100) NOT NULL,
+                  channel VARCHAR(20) NOT NULL,
+                  priority VARCHAR(10) NOT NULL,
+                  category VARCHAR(20) NOT NULL,
+                  template_data TEXT,
+                  deduplication_key VARCHAR(100),
+                  content_hash VARCHAR(64),
+                  status VARCHAR(20) NOT NULL DEFAULT 'QUEUED',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  processed_at TIMESTAMP,
+                  attempt_count INT NOT NULL DEFAULT 0,
+                  next_attempt_at TIMESTAMP,
+                  community_id BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_outbox_status_priority ON notification_outbox (status, priority, created_at);
+              CREATE INDEX IF NOT EXISTS idx_outbox_recipient ON notification_outbox (recipient_id, status);
+              CREATE INDEX IF NOT EXISTS idx_outbox_dedup_key ON notification_outbox (deduplication_key);
+
+              CREATE TABLE IF NOT EXISTS notification_attempt (
+                  id BIGSERIAL PRIMARY KEY,
+                  outbox_id BIGINT NOT NULL,
+                  channel VARCHAR(20) NOT NULL,
+                  attempt_number INT NOT NULL,
+                  status VARCHAR(20) NOT NULL,
+                  provider_response VARCHAR(2000),
+                  provider_message_id VARCHAR(200),
+                  timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_attempt_outbox ON notification_attempt (outbox_id);
+
+              CREATE TABLE IF NOT EXISTS in_app_notification (
+                  id BIGSERIAL PRIMARY KEY,
+                  recipient_id BIGINT NOT NULL,
+                  title VARCHAR(500) NOT NULL,
+                  body TEXT,
+                  category VARCHAR(20),
+                  deep_link VARCHAR(500),
+                  deduplication_key VARCHAR(100),
+                  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  read_at TIMESTAMP,
+                  outbox_id BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_inapp_recipient ON in_app_notification (recipient_id, is_read);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS in_app_notification CASCADE;
+              DROP TABLE IF EXISTS notification_attempt CASCADE;
+              DROP TABLE IF EXISTS notification_outbox CASCADE;
+
+  - changeSet:
+      id: "202612230491-017-v585__notification_preference"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V585__notification_preference.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: notification_preference
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS notification_preference (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  channel VARCHAR(20) NOT NULL,
+                  category VARCHAR(20) NOT NULL,
+                  enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                  quiet_hours_start TIME,
+                  quiet_hours_end TIME,
+                  dnd_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+                  CONSTRAINT uk_pref_user_channel_category UNIQUE (user_id, channel, category)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS notification_preference CASCADE;
+
+  - changeSet:
+      id: "202612230491-018-v586__chat"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V586__chat.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS chat_conversation (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  type VARCHAR(20) NOT NULL,
+                  name VARCHAR(200),
+                  linked_entity_id BIGINT,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  last_message_at TIMESTAMP
+              );
+
+              ALTER TABLE chat_conversation ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+              CREATE INDEX IF NOT EXISTS idx_conv_community ON chat_conversation (community_id, is_active);
+
+              CREATE TABLE IF NOT EXISTS chat_conversation_member (
+                  id BIGSERIAL PRIMARY KEY,
+                  conversation_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  role VARCHAR(20) NOT NULL DEFAULT 'MEMBER',
+                  joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  last_read_message_id BIGINT,
+                  CONSTRAINT uk_conv_member UNIQUE (conversation_id, user_id)
+              );
+
+              ALTER TABLE chat_conversation_member ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+              CREATE INDEX IF NOT EXISTS idx_member_user ON chat_conversation_member (user_id, is_active);
+
+              CREATE TABLE IF NOT EXISTS chat_message (
+                  id BIGSERIAL PRIMARY KEY,
+                  conversation_id BIGINT NOT NULL,
+                  sender_id BIGINT NOT NULL,
+                  message_type VARCHAR(20) NOT NULL,
+                  content TEXT,
+                  attachments_json TEXT,
+                  reply_to_message_id BIGINT,
+                  is_edited BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+                  timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  edited_at TIMESTAMP
+              );
+
+              ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS is_edited BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS is_deleted BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE chat_message ADD COLUMN IF NOT EXISTS timestamp TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_msg_conversation ON chat_message (conversation_id, is_deleted, timestamp);
+
+              CREATE TABLE IF NOT EXISTS chat_message_read_receipt (
+                  id BIGSERIAL PRIMARY KEY,
+                  message_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  read_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uk_read_receipt UNIQUE (message_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_receipt_message ON chat_message_read_receipt (message_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS chat_message_read_receipt CASCADE;
+              DROP TABLE IF EXISTS chat_message CASCADE;
+              DROP TABLE IF EXISTS chat_conversation_member CASCADE;
+              DROP TABLE IF EXISTS chat_conversation CASCADE;
+
+  - changeSet:
+      id: "202612230491-019-v589__legacy_chat_tables"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V589__legacy_chat_tables.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS legacy_chat_conversation (
+                  id BIGSERIAL PRIMARY KEY,
+                  type VARCHAR(20) NOT NULL DEFAULT 'DIRECT',
+                  title VARCHAR(120),
+                  community_id BIGINT,
+                  last_message TEXT,
+                  last_message_at TIMESTAMP,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS legacy_chat_message (
+                  id BIGSERIAL PRIMARY KEY,
+                  conversation_id BIGINT NOT NULL,
+                  sender_id BIGINT,
+                  type VARCHAR(20) NOT NULL DEFAULT 'TEXT',
+                  content TEXT NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS legacy_chat_message CASCADE;
+              DROP TABLE IF EXISTS legacy_chat_conversation CASCADE;
+
+  - changeSet:
+      id: "202612230491-020-v646__safety_and_generic_sms_templates"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V646__safety_and_generic_sms_templates.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- The notification orchestrator sends SMS with GENERIC_NOTIFICATION and safety alerts use
+              -- SAFETY_ALERT. Without these rows every such SMS fails with "SMS template not found".
+              INSERT INTO sms_template (template_code, name, message_type, language, body, status)
+              SELECT code, name, msg_type, 'EN', body, 'ACTIVE' FROM (VALUES
+                ('GENERIC_NOTIFICATION', 'Generic Notification', 'TRANSACTIONAL', '{{title}}: {{body}}'),
+                ('SAFETY_ALERT',         'Safety Alert',         'SECURITY',      '{{message}}')
+              ) AS t(code, name, msg_type, body)
+              WHERE NOT EXISTS (SELECT 1 FROM sms_template st WHERE st.template_code = t.code AND st.language = 'EN');
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230491-021-v724__push_token_app"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V724__push_token_app.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Which Mana app a push token belongs to, so a notification reaches the app that can open it.
+              -- Tokens registered before this have none and still receive everything.
+              ALTER TABLE IF EXISTS manacommunity.push_token
+                  ADD COLUMN IF NOT EXISTS app VARCHAR(20);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.push_token DROP COLUMN IF EXISTS app;
+
+  - changeSet:
+      id: "202612230491-022-v735__normalize_supplier_and_bus_crew_phones"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V735__normalize_supplier_and_bus_crew_phones.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Suppliers and school-bus crews are recognised by the mobile number they sign in with. Lookups
+              -- match on the digits, so keep these numbers as digits only (spaces, dashes and "+" removed).
+              UPDATE supplier_profiles SET mobile = regexp_replace(mobile, '\D', '', 'g')
+               WHERE mobile IS NOT NULL AND mobile ~ '\D';
+              UPDATE school_bus SET driver_phone = regexp_replace(driver_phone, '\D', '', 'g')
+               WHERE driver_phone IS NOT NULL AND driver_phone ~ '\D';
+              UPDATE school_bus SET attendant_phone = regexp_replace(attendant_phone, '\D', '', 'g')
+               WHERE attendant_phone IS NOT NULL AND attendant_phone ~ '\D';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230491-023-v737__sms_template_staff_gate_entry"
+      author: "mana-community-dev"
+      labels: "comms,notifications,forum,v2.1"
+      context: "default"
+      comment: "Sync from service V737__sms_template_staff_gate_entry.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230491-comms-notifications-sms-forum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- SMS template for the code a domestic staff member shows the guard at the gate (Mana Gate).
+              -- sms_template differs between databases (the original columns template_name/content/
+              -- allowed_variables/version, the newer name/body/variables, or both), so only the columns that
+              -- exist are filled.
+              DO $$
+              DECLARE
+                  msg  TEXT := 'Your Mana Community gate entry code is {{otp}}. Show it to the security guard. Valid for {{expiry}} minutes.';
+                  vars TEXT := '["otp","expiry"]';
+                  cols TEXT := 'template_code, message_type, language, status';
+                  vals TEXT := format('%L, %L, %L, %L', 'OTP_STAFF_GATE_ENTRY', 'OTP', 'EN', 'ACTIVE');
+                  extra RECORD;
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM sms_template WHERE template_code = 'OTP_STAFF_GATE_ENTRY' AND language = 'EN') THEN
+                      RETURN;
+                  END IF;
+                  FOR extra IN
+                      SELECT * FROM (VALUES
+                          ('name', format('%L', 'OTP Staff Gate Entry')),
+                          ('template_name', format('%L', 'OTP Staff Gate Entry')),
+                          ('body', format('%L', msg)),
+                          ('content', format('%L', msg)),
+                          ('variables', format('%L', vars)),
+                          ('allowed_variables', format('%L', vars)),
+                          ('version', '1'),
+                          ('created_at', 'NOW()'),
+                          ('updated_at', 'NOW()')
+                      ) AS c(col, val)
+                  LOOP
+                      IF EXISTS (SELECT 1 FROM information_schema.columns
+                                 WHERE table_name = 'sms_template' AND column_name = extra.col
+                                   AND table_schema = current_schema()) THEN
+                          cols := cols || ', ' || extra.col;
+                          vals := vals || ', ' || extra.val;
+                      END IF;
+                  END LOOP;
+                  EXECUTE format('INSERT INTO sms_template (%s) VALUES (%s)', cols, vals);
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;

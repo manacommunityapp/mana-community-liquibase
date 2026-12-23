@@ -1,0 +1,410 @@
+databaseChangeLog:
+  # Workforce360 Skill Passport, Pool, Jobs, Forecasting & Fresh Integration (V284-V327)
+
+  - changeSet:
+      id: "202612230451-001-v284__mw_skill_passport"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V284__mw_skill_passport.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V284: Skill Passport
+              CREATE TABLE IF NOT EXISTS mw_skill_passports (
+                id                BIGSERIAL PRIMARY KEY,
+                mana_user_id      BIGINT NOT NULL UNIQUE,
+                is_public         BOOLEAN DEFAULT FALSE,
+                bio               TEXT,
+                location          VARCHAR(200),
+                preferred_roles   VARCHAR(500),
+                availability      VARCHAR(30) DEFAULT 'UNAVAILABLE',
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_passport_user ON mw_skill_passports(mana_user_id);
+
+              CREATE TABLE IF NOT EXISTS mw_passport_skills (
+                id                BIGSERIAL PRIMARY KEY,
+                passport_id       BIGINT NOT NULL,
+                skill_name        VARCHAR(100) NOT NULL,
+                category          VARCHAR(100),
+                proficiency       VARCHAR(20) DEFAULT 'INTERMEDIATE',
+                years_exp         DECIMAL(4,1),
+                is_verified       BOOLEAN DEFAULT FALSE,
+                verified_by       VARCHAR(100),
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (passport_id) REFERENCES mw_skill_passports(id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS mw_passport_certifications (
+                id                BIGSERIAL PRIMARY KEY,
+                passport_id       BIGINT NOT NULL,
+                name              VARCHAR(200) NOT NULL,
+                issuing_body      VARCHAR(200),
+                issue_date        DATE,
+                expiry_date       DATE,
+                credential_url    VARCHAR(500),
+                is_verified       BOOLEAN DEFAULT FALSE,
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (passport_id) REFERENCES mw_skill_passports(id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS mw_passport_work_history (
+                id                BIGSERIAL PRIMARY KEY,
+                passport_id       BIGINT NOT NULL,
+                employer_name     VARCHAR(200) NOT NULL,
+                role              VARCHAR(200),
+                start_date        DATE,
+                end_date          DATE,
+                is_current        BOOLEAN DEFAULT FALSE,
+                is_mana_verified  BOOLEAN DEFAULT FALSE,
+                hr_employee_id    BIGINT,
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (passport_id) REFERENCES mw_skill_passports(id) ON DELETE CASCADE
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_passport_work_history CASCADE;
+              DROP TABLE IF EXISTS mw_passport_certifications CASCADE;
+              DROP TABLE IF EXISTS mw_passport_skills CASCADE;
+              DROP TABLE IF EXISTS mw_skill_passports CASCADE;
+
+  - changeSet:
+      id: "202612230451-002-v285__mw_workforce_pool"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V285__mw_workforce_pool.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V285: Workforce Pool
+              CREATE TABLE IF NOT EXISTS mw_pool_listings (
+                id                BIGSERIAL PRIMARY KEY,
+                organization_id   BIGINT NOT NULL,
+                title             VARCHAR(200) NOT NULL,
+                description       TEXT,
+                required_skills   TEXT,
+                shift_date        DATE NOT NULL,
+                shift_start       TIME NOT NULL,
+                shift_end         TIME NOT NULL,
+                location          VARCHAR(300),
+                pay_rate          DECIMAL(10,2),
+                pay_type          VARCHAR(20) DEFAULT 'HOURLY',
+                max_workers       INT DEFAULT 1,
+                accepted_count    INT DEFAULT 0,
+                status            VARCHAR(20) DEFAULT 'OPEN',
+                created_by        BIGINT NOT NULL,
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_pool_listing_date ON mw_pool_listings(shift_date);
+              CREATE INDEX IF NOT EXISTS idx_pool_listing_org ON mw_pool_listings(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_pool_listing_status ON mw_pool_listings(status);
+
+              CREATE TABLE IF NOT EXISTS mw_pool_applications (
+                id                BIGSERIAL PRIMARY KEY,
+                listing_id        BIGINT NOT NULL,
+                mana_user_id      BIGINT NOT NULL,
+                passport_id       BIGINT,
+                status            VARCHAR(20) DEFAULT 'APPLIED',
+                worker_note       VARCHAR(500),
+                employer_note     VARCHAR(500),
+                applied_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                responded_at      TIMESTAMP,
+                CONSTRAINT uq_pool_application UNIQUE (listing_id, mana_user_id),
+                FOREIGN KEY (listing_id) REFERENCES mw_pool_listings(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_pool_app_user ON mw_pool_applications(mana_user_id);
+              CREATE INDEX IF NOT EXISTS idx_pool_app_listing ON mw_pool_applications(listing_id);
+
+              CREATE TABLE IF NOT EXISTS mw_engagement_contracts (
+                id                BIGSERIAL PRIMARY KEY,
+                application_id    BIGINT NOT NULL UNIQUE,
+                terms_summary     TEXT,
+                worker_consented  BOOLEAN DEFAULT FALSE,
+                consented_at      TIMESTAMP,
+                hours_worked      DECIMAL(5,2),
+                amount_due        DECIMAL(10,2),
+                status            VARCHAR(20) DEFAULT 'ACTIVE',
+                completed_at      TIMESTAMP,
+                FOREIGN KEY (application_id) REFERENCES mw_pool_applications(id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_engagement_contracts CASCADE;
+              DROP TABLE IF EXISTS mw_pool_applications CASCADE;
+              DROP TABLE IF EXISTS mw_pool_listings CASCADE;
+
+  - changeSet:
+      id: "202612230451-003-v286__mw_jobs"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V286__mw_jobs.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V286: Mana Jobs
+              CREATE TABLE IF NOT EXISTS mw_job_listings (
+                  id               BIGSERIAL PRIMARY KEY,
+                  organization_id  BIGINT NOT NULL,
+                  title            VARCHAR(200) NOT NULL,
+                  description      TEXT,
+                  employment_type  VARCHAR(30) DEFAULT 'FULL_TIME',
+                  location         VARCHAR(200),
+                  is_remote        BOOLEAN DEFAULT FALSE,
+                  salary_min       DECIMAL(12,2),
+                  salary_max       DECIMAL(12,2),
+                  required_skills  TEXT,
+                  experience_years INT,
+                  status           VARCHAR(20) DEFAULT 'ACTIVE',
+                  expires_at       DATE,
+                  created_by       BIGINT NOT NULL,
+                  created_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  updated_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_job_listing_org ON mw_job_listings(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_job_listing_status ON mw_job_listings(status);
+
+              CREATE TABLE IF NOT EXISTS mw_job_applications (
+                  id            BIGSERIAL PRIMARY KEY,
+                  job_id        BIGINT NOT NULL,
+                  mana_user_id  BIGINT NOT NULL,
+                  passport_id   BIGINT,
+                  cover_note    TEXT,
+                  status        VARCHAR(30) DEFAULT 'APPLIED',
+                  applied_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  responded_at  TIMESTAMP,
+                  employer_note VARCHAR(500),
+                  CONSTRAINT uq_job_application UNIQUE (job_id, mana_user_id),
+                  FOREIGN KEY (job_id) REFERENCES mw_job_listings(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_job_app_user ON mw_job_applications(mana_user_id);
+              CREATE INDEX IF NOT EXISTS idx_job_app_job ON mw_job_applications(job_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_job_applications CASCADE;
+              DROP TABLE IF EXISTS mw_job_listings CASCADE;
+
+  - changeSet:
+      id: "202612230451-004-v289__mw_workforce_forecasting"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V289__mw_workforce_forecasting.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V289: Workforce Forecasting
+              CREATE TABLE IF NOT EXISTS mw_forecast_configs (
+                id                    BIGSERIAL PRIMARY KEY,
+                organization_id       BIGINT NOT NULL UNIQUE,
+                horizon_weeks         INT DEFAULT 4,
+                min_workers_per_shift INT DEFAULT 1,
+                peak_day_multiplier   DECIMAL(4,2) DEFAULT 1.5,
+                source_modules        VARCHAR(200) DEFAULT 'POOL,JOBS',
+                auto_snapshot_enabled BOOLEAN DEFAULT TRUE,
+                created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS mw_forecast_snapshots (
+                id                  BIGSERIAL PRIMARY KEY,
+                organization_id     BIGINT NOT NULL,
+                week_start_date     DATE NOT NULL,
+                source_module       VARCHAR(50) NOT NULL,
+                demand_units        INT NOT NULL DEFAULT 0,
+                fulfilled_units     INT NOT NULL DEFAULT 0,
+                gap_units           INT GENERATED ALWAYS AS (demand_units - fulfilled_units) STORED,
+                avg_pay_rate        DECIMAL(8,2),
+                worker_count        INT DEFAULT 0,
+                notes               TEXT,
+                snapshot_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT uq_snapshot_week_module UNIQUE (organization_id, week_start_date, source_module)
+              );
+              CREATE INDEX IF NOT EXISTS idx_snapshot_org_week ON mw_forecast_snapshots(organization_id, week_start_date);
+
+              CREATE TABLE IF NOT EXISTS mw_forecast_projections (
+                id                  BIGSERIAL PRIMARY KEY,
+                organization_id     BIGINT NOT NULL,
+                projected_week      DATE NOT NULL,
+                source_module       VARCHAR(50) NOT NULL,
+                projected_demand    INT NOT NULL,
+                confidence_pct      INT DEFAULT 70,
+                generated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT uq_projection_week_module UNIQUE (organization_id, projected_week, source_module)
+              );
+              CREATE INDEX IF NOT EXISTS idx_projection_org ON mw_forecast_projections(organization_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_forecast_projections CASCADE;
+              DROP TABLE IF EXISTS mw_forecast_snapshots CASCADE;
+              DROP TABLE IF EXISTS mw_forecast_configs CASCADE;
+
+  - changeSet:
+      id: "202612230451-005-v326__mw_handover_operations"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V326__mw_handover_operations.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V326: Duty Handover records and Operational Assignment tracking
+              CREATE TABLE IF NOT EXISTS mw_duty_handovers (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  organization_id      BIGINT NOT NULL,
+                  shift_assignment_id  BIGINT,
+                  handover_from_id     BIGINT,
+                  handover_to_id       BIGINT,
+                  location             VARCHAR(200),
+                  notes                TEXT,
+                  pending_tasks        TEXT,
+                  equipment_status     VARCHAR(500),
+                  incident_flag        BOOLEAN DEFAULT FALSE,
+                  incident_desc        TEXT,
+                  acknowledged         BOOLEAN DEFAULT FALSE,
+                  acknowledged_at      TIMESTAMP,
+                  created_at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  FOREIGN KEY (handover_from_id) REFERENCES hr_employees(id),
+                  FOREIGN KEY (handover_to_id)   REFERENCES hr_employees(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_handover_org ON mw_duty_handovers(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_handover_to ON mw_duty_handovers(handover_to_id);
+
+              CREATE TABLE IF NOT EXISTS mw_operational_assignments (
+                  id                BIGSERIAL PRIMARY KEY,
+                  organization_id   BIGINT NOT NULL,
+                  source_module     VARCHAR(50) NOT NULL,
+                  source_ref_id     BIGINT NOT NULL,
+                  employee_id       BIGINT NOT NULL,
+                  assignment_type   VARCHAR(100),
+                  status            VARCHAR(30) DEFAULT 'ASSIGNED',
+                  assigned_at       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  started_at        TIMESTAMP,
+                  completed_at      TIMESTAMP,
+                  incentive_amount  DECIMAL(10,2),
+                  performance_score INT,
+                  notes             TEXT,
+                  FOREIGN KEY (employee_id) REFERENCES hr_employees(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_op_assign_org ON mw_operational_assignments(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_op_assign_employee ON mw_operational_assignments(employee_id);
+              CREATE INDEX IF NOT EXISTS idx_op_assign_source ON mw_operational_assignments(source_module, source_ref_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_operational_assignments CASCADE;
+              DROP TABLE IF EXISTS mw_duty_handovers CASCADE;
+
+  - changeSet:
+      id: "202612230451-006-v327__mw_fresh_integration"
+      author: "mana-community-dev"
+      labels: "workforce,mw,v2.1"
+      context: "default"
+      comment: "Sync from service V327__mw_fresh_integration.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230451-workforce-mw-skill-jobs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V288: Mana Fresh integration config and delivery assignments
+              CREATE TABLE IF NOT EXISTS mw_integration_configs (
+                id                BIGSERIAL PRIMARY KEY,
+                organization_id   BIGINT NOT NULL UNIQUE,
+                fresh_enabled     BOOLEAN DEFAULT FALSE,
+                homes_enabled     BOOLEAN DEFAULT FALSE,
+                sports_enabled    BOOLEAN DEFAULT FALSE,
+                base_delivery_pay DECIMAL(8,2) DEFAULT 0.00,
+                per_km_rate       DECIMAL(6,2) DEFAULT 0.00,
+                on_time_bonus     DECIMAL(6,2) DEFAULT 0.00,
+                created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS mw_fresh_assignments (
+                id                        BIGSERIAL PRIMARY KEY,
+                operational_assignment_id BIGINT NOT NULL UNIQUE,
+                fresh_order_id            VARCHAR(100) NOT NULL,
+                pickup_location           VARCHAR(300),
+                drop_location             VARCHAR(300),
+                estimated_km              DECIMAL(6,2),
+                actual_km                 DECIMAL(6,2),
+                on_time                   BOOLEAN,
+                base_pay                  DECIMAL(8,2),
+                km_bonus                  DECIMAL(8,2) DEFAULT 0.00,
+                time_bonus                DECIMAL(8,2) DEFAULT 0.00,
+                total_incentive           DECIMAL(8,2) GENERATED ALWAYS AS (base_pay + km_bonus + time_bonus) STORED,
+                created_at                TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (operational_assignment_id) REFERENCES mw_operational_assignments(id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_fresh_order ON mw_fresh_assignments(fresh_order_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mw_fresh_assignments CASCADE;
+              DROP TABLE IF EXISTS mw_integration_configs CASCADE;

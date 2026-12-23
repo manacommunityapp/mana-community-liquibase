@@ -611,3 +611,56 @@ databaseChangeLog:
             schemaName: manacommunity
             tableName: service_provider_credential_audit
             cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: sp_service_quote_line_item (add catalog procurement fields)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190011-alter-sp-quote-line-item-procurement"
+      author: "mana-community-dev"
+      labels: "interiors,workflows,v2.0"
+      context: "default,dev"
+      comment: "Add catalog_product_id and procurement_quantity to sp_service_quote_line_item"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sp_service_quote_line_item
+                columnName: catalog_product_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columns:
+              - column:
+                  name: catalog_product_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_sp_quote_line_catalog_product
+                    references: manacommunity.commerce_products(id)
+              - column:
+                  name: procurement_quantity
+                  type: INTEGER
+        - createIndex:
+            indexName: idx_interior_quote_line_product
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columns:
+              - column:
+                  name: catalog_product_id
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columnName: catalog_product_id
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote_line_item
+            columnName: procurement_quantity

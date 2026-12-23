@@ -1,0 +1,1857 @@
+databaseChangeLog:
+  # Retail, Commerce Core, Marketplace Sellers, Loyalty, Flash Sales & Subscriptions (V141-V421)
+
+  - changeSet:
+      id: "202612230431-001-v141__retail_tables"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V141__retail_tables.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Retail / POS tables
+
+              CREATE TABLE IF NOT EXISTS manacommunity.retail_customers (
+                  id            BIGSERIAL PRIMARY KEY,
+                  name          VARCHAR(120)  NOT NULL,
+                  email         VARCHAR(120),
+                  phone         VARCHAR(30),
+                  community_id  BIGINT        REFERENCES manacommunity.community(id),
+                  created_at    TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_retail_customer_community ON manacommunity.retail_customers(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.retail_suppliers (
+                  id              BIGSERIAL PRIMARY KEY,
+                  name            VARCHAR(120)  NOT NULL,
+                  contact_person  VARCHAR(120),
+                  phone           VARCHAR(30),
+                  email           VARCHAR(120),
+                  community_id    BIGINT        REFERENCES manacommunity.community(id),
+                  created_at      TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_retail_supplier_community ON manacommunity.retail_suppliers(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.retail_products (
+                  id              BIGSERIAL PRIMARY KEY,
+                  name            VARCHAR(120)  NOT NULL,
+                  emoji           VARCHAR(10),
+                  category        VARCHAR(60),
+                  unit_price      NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                  reorder_level   INT           NOT NULL DEFAULT 10,
+                  units_ordered   INT           NOT NULL DEFAULT 0,
+                  units_sold      INT           NOT NULL DEFAULT 0,
+                  community_id    BIGINT        REFERENCES manacommunity.community(id),
+                  created_at      TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_retail_product_community ON manacommunity.retail_products(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.retail_orders (
+                  id            BIGSERIAL PRIMARY KEY,
+                  code          VARCHAR(20)   NOT NULL UNIQUE,
+                  order_type    VARCHAR(10)   NOT NULL,
+                  party_id      BIGINT        NOT NULL,
+                  order_date    DATE          NOT NULL,
+                  status        VARCHAR(12)   NOT NULL DEFAULT 'OPEN',
+                  community_id  BIGINT        REFERENCES manacommunity.community(id),
+                  created_at    TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_retail_order_community ON manacommunity.retail_orders(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.retail_order_lines (
+                  id          BIGSERIAL PRIMARY KEY,
+                  order_id    BIGINT        NOT NULL REFERENCES manacommunity.retail_orders(id) ON DELETE CASCADE,
+                  product_id  BIGINT        NOT NULL,
+                  qty         INT           NOT NULL,
+                  unit_price  NUMERIC(12,2) NOT NULL
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_retail_order_line_order ON manacommunity.retail_order_lines(order_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.retail_order_lines CASCADE;
+              DROP TABLE IF EXISTS manacommunity.retail_orders CASCADE;
+              DROP TABLE IF EXISTS manacommunity.retail_products CASCADE;
+              DROP TABLE IF EXISTS manacommunity.retail_suppliers CASCADE;
+              DROP TABLE IF EXISTS manacommunity.retail_customers CASCADE;
+
+  - changeSet:
+      id: "202612230431-002-v162__vendor_commerce_catalog_and_inventory"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V162__vendor_commerce_catalog_and_inventory.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V160: Vendor Product Catalog, Variants, and Multi-State Inventory Ledger
+
+              CREATE TABLE IF NOT EXISTS manacommunity.vendor_product (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  vendor_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  name VARCHAR(200) NOT NULL,
+                  category VARCHAR(80) NOT NULL,
+                  sub_category VARCHAR(80),
+                  brand VARCHAR(120),
+                  description TEXT,
+                  hsn_code VARCHAR(30),
+                  gst_rate NUMERIC(5, 2) DEFAULT 5.00,
+                  status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+                  image_url TEXT,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_vendor_prod_user ON manacommunity.vendor_product(vendor_user_id);
+              CREATE INDEX IF NOT EXISTS idx_vendor_prod_comm ON manacommunity.vendor_product(community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.vendor_product_variant (
+                  id BIGSERIAL PRIMARY KEY,
+                  product_id BIGINT NOT NULL REFERENCES manacommunity.vendor_product(id) ON DELETE CASCADE,
+                  variant_name VARCHAR(120) NOT NULL,
+                  sku VARCHAR(80) NOT NULL,
+                  barcode VARCHAR(80),
+                  pack_size VARCHAR(50) NOT NULL,
+                  mrp NUMERIC(12, 2) NOT NULL,
+                  vendor_cost NUMERIC(12, 2) NOT NULL,
+                  default_community_price NUMERIC(12, 2) NOT NULL,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_vendor_prod_variant_prod ON manacommunity.vendor_product_variant(product_id);
+              CREATE UNIQUE INDEX IF NOT EXISTS unq_vendor_variant_sku ON manacommunity.vendor_product_variant(sku);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.vendor_product_inventory (
+                  id BIGSERIAL PRIMARY KEY,
+                  variant_id BIGINT NOT NULL UNIQUE REFERENCES manacommunity.vendor_product_variant(id) ON DELETE CASCADE,
+                  available_qty INTEGER NOT NULL DEFAULT 0,
+                  reserved_qty INTEGER NOT NULL DEFAULT 0,
+                  committed_qty INTEGER NOT NULL DEFAULT 0,
+                  allocated_qty INTEGER NOT NULL DEFAULT 0,
+                  picked_qty INTEGER NOT NULL DEFAULT 0,
+                  dispatched_qty INTEGER NOT NULL DEFAULT 0,
+                  delivered_qty INTEGER NOT NULL DEFAULT 0,
+                  damaged_qty INTEGER NOT NULL DEFAULT 0,
+                  version BIGINT NOT NULL DEFAULT 0,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.vendor_inventory_batch (
+                  id BIGSERIAL PRIMARY KEY,
+                  variant_id BIGINT NOT NULL REFERENCES manacommunity.vendor_product_variant(id) ON DELETE CASCADE,
+                  batch_number VARCHAR(60) NOT NULL,
+                  manufacturing_date DATE,
+                  expiry_date DATE,
+                  received_qty INTEGER NOT NULL,
+                  remaining_qty INTEGER NOT NULL,
+                  status VARCHAR(30) NOT NULL DEFAULT 'AVAILABLE',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_vendor_batch_variant ON manacommunity.vendor_inventory_batch(variant_id);
+              CREATE INDEX IF NOT EXISTS idx_vendor_batch_expiry ON manacommunity.vendor_inventory_batch(expiry_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.vendor_inventory_batch CASCADE;
+              DROP TABLE IF EXISTS manacommunity.vendor_product_inventory CASCADE;
+              DROP TABLE IF EXISTS manacommunity.vendor_product_variant CASCADE;
+              DROP TABLE IF EXISTS manacommunity.vendor_product CASCADE;
+
+  - changeSet:
+      id: "202612230431-003-v163__buying_groups"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V163__buying_groups.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: buying_group
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.buying_group (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  name VARCHAR(255) NOT NULL,
+                  tower VARCHAR(128),
+                  block VARCHAR(128),
+                  leader_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  description TEXT,
+                  total_saved NUMERIC(12, 2) DEFAULT 0,
+                  member_count INT DEFAULT 1,
+                  active_deals_count INT DEFAULT 0,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_buying_group_comm ON manacommunity.buying_group(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.buying_group CASCADE;
+
+  - changeSet:
+      id: "202612230431-004-v164__shared_commerce_core"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V164__shared_commerce_core.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_order (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_number VARCHAR(40) UNIQUE NOT NULL,
+                  channel VARCHAR(32) NOT NULL,
+                  buyer_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  seller_id BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  vendor_id VARCHAR(64),
+                  vendor_name VARCHAR(150),
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  channel_reference_id VARCHAR(64),
+                  status VARCHAR(32) NOT NULL DEFAULT 'CONFIRMED',
+                  subtotal_amount NUMERIC(12, 2) NOT NULL,
+                  discount_amount NUMERIC(12, 2) DEFAULT 0,
+                  delivery_fee NUMERIC(12, 2) DEFAULT 0,
+                  tax_amount NUMERIC(12, 2) DEFAULT 0,
+                  total_amount NUMERIC(12, 2) NOT NULL,
+                  savings_amount NUMERIC(12, 2) DEFAULT 0,
+                  payment_method VARCHAR(32) NOT NULL DEFAULT 'UPI',
+                  payment_status VARCHAR(32) NOT NULL DEFAULT 'INITIATED',
+                  fulfillment_type VARCHAR(32) NOT NULL DEFAULT 'CLUBHOUSE_PICKUP',
+                  delivery_address TEXT,
+                  pickup_point VARCHAR(150),
+                  pickup_slot VARCHAR(80),
+                  handover_otp VARCHAR(8),
+                  qr_token VARCHAR(120) UNIQUE,
+                  is_escrow_locked BOOLEAN DEFAULT TRUE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_order_buyer ON manacommunity.commerce_order(buyer_id);
+              CREATE INDEX IF NOT EXISTS idx_comm_order_comm ON manacommunity.commerce_order(community_id);
+              CREATE INDEX IF NOT EXISTS idx_comm_order_status ON manacommunity.commerce_order(status);
+              CREATE INDEX IF NOT EXISTS idx_comm_order_chan ON manacommunity.commerce_order(channel);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_order_item (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_id BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  product_id VARCHAR(64),
+                  variant_id VARCHAR(64),
+                  sku VARCHAR(64),
+                  title VARCHAR(200) NOT NULL,
+                  pack_size VARCHAR(50),
+                  unit_price NUMERIC(12, 2) NOT NULL,
+                  quantity INT NOT NULL DEFAULT 1,
+                  tax_rate NUMERIC(5, 2) DEFAULT 0,
+                  tax_amount NUMERIC(12, 2) DEFAULT 0,
+                  total_price NUMERIC(12, 2) NOT NULL,
+                  image_url TEXT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_item_order ON manacommunity.commerce_order_item(order_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_payment (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_id BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  payment_ref VARCHAR(80) UNIQUE NOT NULL,
+                  gateway VARCHAR(32) NOT NULL DEFAULT 'RAZORPAY',
+                  payment_method VARCHAR(32) NOT NULL,
+                  amount NUMERIC(12, 2) NOT NULL,
+                  currency VARCHAR(8) NOT NULL DEFAULT 'INR',
+                  status VARCHAR(32) NOT NULL DEFAULT 'CAPTURED',
+                  gateway_signature TEXT,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_handover_pass (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_id BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  pass_code VARCHAR(64) UNIQUE NOT NULL,
+                  qr_payload TEXT NOT NULL,
+                  otp VARCHAR(8) NOT NULL,
+                  fulfillment_type VARCHAR(32) NOT NULL,
+                  pickup_point VARCHAR(150),
+                  verified_by_user_id BIGINT REFERENCES manacommunity.app_user(id),
+                  verified_at TIMESTAMP WITH TIME ZONE,
+                  status VARCHAR(32) NOT NULL DEFAULT 'ACTIVE',
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_review (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_id BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  channel VARCHAR(32) NOT NULL,
+                  target_type VARCHAR(32) NOT NULL,
+                  target_id VARCHAR(64) NOT NULL,
+                  rating INT NOT NULL,
+                  quality_score INT,
+                  on_time_score INT,
+                  comment TEXT,
+                  photos_json TEXT,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_dispute (
+                  id BIGSERIAL PRIMARY KEY,
+                  dispute_code VARCHAR(64) UNIQUE NOT NULL,
+                  order_id BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  channel VARCHAR(32) NOT NULL,
+                  reason VARCHAR(64) NOT NULL,
+                  description TEXT NOT NULL,
+                  requested_resolution VARCHAR(64) NOT NULL,
+                  claim_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  status VARCHAR(32) NOT NULL DEFAULT 'SUBMITTED',
+                  vendor_response TEXT,
+                  evidence_urls_json TEXT,
+                  resolved_at TIMESTAMP WITH TIME ZONE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.commerce_settlement (
+                  id BIGSERIAL PRIMARY KEY,
+                  settlement_number VARCHAR(64) UNIQUE NOT NULL,
+                  vendor_id VARCHAR(64),
+                  seller_id BIGINT REFERENCES manacommunity.app_user(id),
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  cycle_start_date TIMESTAMP WITH TIME ZONE NOT NULL,
+                  cycle_end_date TIMESTAMP WITH TIME ZONE NOT NULL,
+                  total_orders_count INT NOT NULL DEFAULT 0,
+                  gross_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  platform_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  deductions NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  net_payout NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  status VARCHAR(32) NOT NULL DEFAULT 'PENDING',
+                  payout_utr VARCHAR(64),
+                  payout_date TIMESTAMP WITH TIME ZONE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.commerce_settlement CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_dispute CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_review CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_handover_pass CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_payment CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_order_item CASCADE;
+              DROP TABLE IF EXISTS manacommunity.commerce_order CASCADE;
+
+  - changeSet:
+      id: "202612230431-005-v167__mana_commerce_platform_complete"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V167__mana_commerce_platform_complete.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V165: Mana Commerce Platform Complete Core
+              CREATE TABLE IF NOT EXISTS commerce_products (
+                  id BIGSERIAL PRIMARY KEY,
+                  sku VARCHAR(100) UNIQUE NOT NULL,
+                  title VARCHAR(255) NOT NULL,
+                  description TEXT,
+                  channel VARCHAR(50) NOT NULL,
+                  category VARCHAR(100) NOT NULL,
+                  base_price NUMERIC(12, 2) NOT NULL,
+                  discount_price NUMERIC(12, 2),
+                  seller_id BIGINT NOT NULL,
+                  seller_type VARCHAR(50) NOT NULL,
+                  seller_name VARCHAR(150),
+                  thumbnail_url VARCHAR(500),
+                  images_json TEXT,
+                  is_active BOOLEAN DEFAULT TRUE,
+                  community_id BIGINT,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_inventory (
+                  id BIGSERIAL PRIMARY KEY,
+                  product_id BIGINT NOT NULL REFERENCES commerce_products(id) ON DELETE CASCADE,
+                  available_stock INT NOT NULL DEFAULT 0,
+                  reserved_stock INT NOT NULL DEFAULT 0,
+                  committed_stock INT NOT NULL DEFAULT 0,
+                  batch_number VARCHAR(100),
+                  expiry_date DATE,
+                  reorder_point INT DEFAULT 5,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_carts (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  total_amount NUMERIC(12, 2) DEFAULT 0,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_cart_items (
+                  id BIGSERIAL PRIMARY KEY,
+                  cart_id BIGINT NOT NULL REFERENCES commerce_carts(id) ON DELETE CASCADE,
+                  product_id BIGINT NOT NULL,
+                  channel VARCHAR(50) NOT NULL,
+                  title VARCHAR(255) NOT NULL,
+                  quantity INT NOT NULL DEFAULT 1,
+                  unit_price NUMERIC(12, 2) NOT NULL,
+                  thumbnail_url VARCHAR(500),
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_refunds (
+                  id BIGSERIAL PRIMARY KEY,
+                  refund_number VARCHAR(100) UNIQUE NOT NULL,
+                  order_id BIGINT NOT NULL,
+                  order_number VARCHAR(100) NOT NULL,
+                  amount NUMERIC(12, 2) NOT NULL,
+                  reason TEXT NOT NULL,
+                  status VARCHAR(50) NOT NULL,
+                  bank_reference VARCHAR(100),
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_risk_assessments (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  order_id BIGINT,
+                  risk_score INT NOT NULL,
+                  flags_json TEXT,
+                  decision VARCHAR(50) NOT NULL,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_risk_assessments CASCADE;
+              DROP TABLE IF EXISTS commerce_refunds CASCADE;
+              DROP TABLE IF EXISTS commerce_cart_items CASCADE;
+              DROP TABLE IF EXISTS commerce_carts CASCADE;
+              DROP TABLE IF EXISTS commerce_inventory CASCADE;
+              DROP TABLE IF EXISTS commerce_products CASCADE;
+
+  - changeSet:
+      id: "202612230431-006-v168__marketplace_full_lifecycle_seller_kyc_inventory_settle"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V168__marketplace_full_lifecycle_seller_kyc_inventory_settlement.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V166: Mana Marketplace Full Lifecycle — Seller KYC, Inventory Reservations, and Settlements
+
+              ALTER TABLE marketplace_listings ADD COLUMN IF NOT EXISTS available_quantity INT DEFAULT 1;
+
+              CREATE TABLE IF NOT EXISTS market_seller_profiles (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL UNIQUE,
+                  business_name VARCHAR(150) NOT NULL,
+                  seller_type VARCHAR(50) NOT NULL DEFAULT 'HOMEPRENEUR',
+                  store_description TEXT,
+                  contact_phone VARCHAR(20),
+                  contact_email VARCHAR(100),
+                  flat_number VARCHAR(50),
+                  fssai_license_number VARCHAR(50),
+                  gstin VARCHAR(50),
+                  pan_number VARCHAR(50),
+                  bank_account_number VARCHAR(50),
+                  bank_ifsc_code VARCHAR(30),
+                  bank_account_holder_name VARCHAR(150),
+                  kyc_status VARCHAR(50) NOT NULL DEFAULT 'UNVERIFIED',
+                  kyc_rejection_reason TEXT,
+                  kyc_submitted_at TIMESTAMP,
+                  kyc_verified_at TIMESTAMP,
+                  is_active BOOLEAN DEFAULT TRUE,
+                  is_open BOOLEAN DEFAULT TRUE,
+                  rating NUMERIC(3, 2) DEFAULT 5.00,
+                  total_reviews INT DEFAULT 0,
+                  total_orders_completed INT DEFAULT 0,
+                  community_id BIGINT,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mkt_seller_comm ON market_seller_profiles(community_id);
+              CREATE INDEX IF NOT EXISTS idx_mkt_seller_kyc ON market_seller_profiles(kyc_status);
+              CREATE INDEX IF NOT EXISTS idx_mkt_seller_user ON market_seller_profiles(user_id);
+
+              CREATE TABLE IF NOT EXISTS market_inventory_reservations (
+                  id BIGSERIAL PRIMARY KEY,
+                  listing_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  order_number VARCHAR(100),
+                  quantity INT NOT NULL DEFAULT 1,
+                  status VARCHAR(50) NOT NULL DEFAULT 'RESERVED',
+                  reserved_until TIMESTAMP NOT NULL,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mkt_inv_res_listing ON market_inventory_reservations(listing_id);
+              CREATE INDEX IF NOT EXISTS idx_mkt_inv_res_status ON market_inventory_reservations(status);
+              CREATE INDEX IF NOT EXISTS idx_mkt_inv_res_expiry ON market_inventory_reservations(reserved_until);
+
+              CREATE TABLE IF NOT EXISTS market_settlement_records (
+                  id BIGSERIAL PRIMARY KEY,
+                  settlement_reference VARCHAR(100) UNIQUE NOT NULL,
+                  order_id BIGINT NOT NULL,
+                  order_number VARCHAR(100) NOT NULL,
+                  seller_id BIGINT NOT NULL,
+                  gross_amount NUMERIC(12, 2) NOT NULL,
+                  platform_fee NUMERIC(12, 2) DEFAULT 0.00,
+                  tax_deduction NUMERIC(12, 2) DEFAULT 0.00,
+                  net_payout_amount NUMERIC(12, 2) NOT NULL,
+                  payout_mode VARCHAR(50) NOT NULL DEFAULT 'WALLET',
+                  payout_reference VARCHAR(100),
+                  status VARCHAR(50) NOT NULL DEFAULT 'PENDING_CLEARANCE',
+                  settled_at TIMESTAMP,
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mkt_settle_seller ON market_settlement_records(seller_id);
+              CREATE INDEX IF NOT EXISTS idx_mkt_settle_status ON market_settlement_records(status);
+              CREATE INDEX IF NOT EXISTS idx_mkt_settle_order ON market_settlement_records(order_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS market_settlement_records CASCADE;
+              DROP TABLE IF EXISTS market_inventory_reservations CASCADE;
+              DROP TABLE IF EXISTS market_seller_profiles CASCADE;
+              ALTER TABLE marketplace_listings DROP COLUMN IF EXISTS available_quantity;
+
+  - changeSet:
+      id: "202612230431-007-v176__add_vendor_commerce_profile"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V176__add_vendor_commerce_profile.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 1: Vendor Commerce Extension
+              -- Creates the commerce profile table linked one-to-one with vms_vendors,
+              -- and adds an optional vms_vendor_id FK to vendor_product.
+
+              CREATE TABLE IF NOT EXISTS vms_vendor_commerce_profile (
+                  id                       BIGSERIAL PRIMARY KEY,
+                  vms_vendor_id            BIGINT NOT NULL REFERENCES vms_vendors(id) ON DELETE CASCADE,
+                  commerce_status          VARCHAR(30) NOT NULL DEFAULT 'DRAFT',
+
+                  -- Payment
+                  upi_enabled              BOOLEAN NOT NULL DEFAULT FALSE,
+                  upi_id                   VARCHAR(80),
+
+                  -- Delivery
+                  delivery_available       BOOLEAN NOT NULL DEFAULT FALSE,
+                  delivery_radius_km       INTEGER DEFAULT 5,
+                  avg_delivery_time_minutes INTEGER DEFAULT 60,
+                  min_order_amount         NUMERIC(19,4) NOT NULL DEFAULT 0,
+
+                  -- Pickup
+                  pickup_available         BOOLEAN NOT NULL DEFAULT TRUE,
+                  pickup_address           VARCHAR(400),
+
+                  -- Storefront
+                  storefront_enabled       BOOLEAN NOT NULL DEFAULT FALSE,
+                  storefront_description   VARCHAR(1000),
+                  storefront_banner_url    VARCHAR(500),
+                  community_visible        BOOLEAN NOT NULL DEFAULT FALSE,
+
+                  -- Verification
+                  verified_at              TIMESTAMP,
+                  verified_by_user_id      BIGINT,
+                  rejection_reason         VARCHAR(500),
+                  submitted_at             TIMESTAMP,
+
+                  -- Audit
+                  created_at               TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at               TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by               BIGINT,
+                  updated_by               BIGINT,
+
+                  CONSTRAINT uq_vendor_commerce_profile UNIQUE (vms_vendor_id),
+                  CONSTRAINT chk_commerce_status CHECK (commerce_status IN (
+                      'DRAFT','PENDING_VERIFICATION','VERIFIED','SUSPENDED','REJECTED','INACTIVE'
+                  ))
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_vcp_vendor_id     ON vms_vendor_commerce_profile (vms_vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_vcp_status        ON vms_vendor_commerce_profile (commerce_status);
+              CREATE INDEX IF NOT EXISTS idx_vcp_community_visible ON vms_vendor_commerce_profile (community_visible)
+                  WHERE community_visible = TRUE;
+
+              -- Add optional VmsVendor link to vendor_product (nullable — existing rows have no vendor)
+              ALTER TABLE vendor_product
+                  ADD COLUMN IF NOT EXISTS vms_vendor_id BIGINT REFERENCES vms_vendors(id) ON DELETE SET NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_vp_vms_vendor_id ON vendor_product (vms_vendor_id)
+                  WHERE vms_vendor_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS vms_vendor_commerce_profile CASCADE;
+              DROP INDEX IF EXISTS idx_vp_vms_vendor_id;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS vms_vendor_id;
+
+  - changeSet:
+      id: "202612230431-008-v177__add_product_type_and_pricing_tiers"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V177__add_product_type_and_pricing_tiers.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 2: Product/Catalog
+              -- Adds product type, community pricing tiers, and product categories.
+
+              -- 1. Commerce product categories (hierarchical)
+              CREATE TABLE IF NOT EXISTS commerce_product_category (
+                  id            BIGSERIAL PRIMARY KEY,
+                  name          VARCHAR(120) NOT NULL,
+                  slug          VARCHAR(120) NOT NULL UNIQUE,
+                  icon          VARCHAR(100),
+                  description   VARCHAR(500),
+                  parent_id     BIGINT REFERENCES commerce_product_category(id) ON DELETE SET NULL,
+                  community_id  BIGINT REFERENCES community(id) ON DELETE CASCADE,
+                  active        BOOLEAN NOT NULL DEFAULT TRUE,
+                  display_order INTEGER NOT NULL DEFAULT 0,
+                  created_at    TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cpc_community   ON commerce_product_category (community_id);
+              CREATE INDEX IF NOT EXISTS idx_cpc_parent      ON commerce_product_category (parent_id) WHERE parent_id IS NOT NULL;
+              CREATE INDEX IF NOT EXISTS idx_cpc_active      ON commerce_product_category (active) WHERE active = TRUE;
+
+              -- 2. Extend vendor_product with type, community flags, physical attributes
+              ALTER TABLE vendor_product
+                  ADD COLUMN IF NOT EXISTS product_type         VARCHAR(30) NOT NULL DEFAULT 'PHYSICAL_PRODUCT',
+                  ADD COLUMN IF NOT EXISTS community_only        BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS additional_images     TEXT,
+                  ADD COLUMN IF NOT EXISTS weight_grams          INTEGER,
+                  ADD COLUMN IF NOT EXISTS dimensions_cm         VARCHAR(60),
+                  ADD COLUMN IF NOT EXISTS commerce_category_id  BIGINT REFERENCES commerce_product_category(id) ON DELETE SET NULL,
+                  ADD COLUMN IF NOT EXISTS product_code          VARCHAR(60),
+                  ADD COLUMN IF NOT EXISTS tags                  TEXT;
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_product_type') THEN
+                      ALTER TABLE vendor_product
+                          ADD CONSTRAINT chk_product_type CHECK (product_type IN (
+                              'PHYSICAL_PRODUCT','DIGITAL_PRODUCT','SERVICE','FOOD','BOOKING','SUBSCRIPTION'
+                          ));
+                  END IF;
+              END $$;
+
+              CREATE INDEX IF NOT EXISTS idx_vp_product_type ON vendor_product (product_type);
+              CREATE INDEX IF NOT EXISTS idx_vp_community_only ON vendor_product (community_only) WHERE community_only = TRUE;
+              CREATE INDEX IF NOT EXISTS idx_vp_category_id ON vendor_product (commerce_category_id) WHERE commerce_category_id IS NOT NULL;
+
+              -- 3. Extend vendor_product_variant with community pricing tiers
+              -- New price columns use NUMERIC(19,4) per the master prompt's financial precision standard.
+              ALTER TABLE vendor_product_variant
+                  ADD COLUMN IF NOT EXISTS member_price           NUMERIC(19,4),
+                  ADD COLUMN IF NOT EXISTS bulk_min_qty           INTEGER DEFAULT 5,
+                  ADD COLUMN IF NOT EXISTS bulk_price             NUMERIC(19,4),
+                  ADD COLUMN IF NOT EXISTS promotional_price      NUMERIC(19,4),
+                  ADD COLUMN IF NOT EXISTS promotional_end_date   DATE,
+                  ADD COLUMN IF NOT EXISTS festival_tag           VARCHAR(60),
+                  ADD COLUMN IF NOT EXISTS festival_price         NUMERIC(19,4);
+
+              -- Ensure mrp / vendorCost / defaultCommunityPrice are always positive
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_vpv_mrp_positive') THEN
+                      ALTER TABLE vendor_product_variant
+                          ADD CONSTRAINT chk_vpv_mrp_positive    CHECK (mrp >= 0);
+                  END IF;
+                  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_vpv_cost_positive') THEN
+                      ALTER TABLE vendor_product_variant
+                          ADD CONSTRAINT chk_vpv_cost_positive   CHECK (vendor_cost >= 0);
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_product_category CASCADE;
+              DROP INDEX IF EXISTS idx_vp_product_type;
+              DROP INDEX IF EXISTS idx_vp_community_only;
+              DROP INDEX IF EXISTS idx_vp_category_id;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS product_type;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS community_only;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS additional_images;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS weight_grams;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS dimensions_cm;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS commerce_category_id;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS product_code;
+              ALTER TABLE vendor_product DROP COLUMN IF EXISTS tags;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS member_price;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS bulk_min_qty;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS bulk_price;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS promotional_price;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS promotional_end_date;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS festival_tag;
+              ALTER TABLE vendor_product_variant DROP COLUMN IF EXISTS festival_price;
+
+  - changeSet:
+      id: "202612230431-009-v178__add_commerce_customer_profile"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V178__add_commerce_customer_profile.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 3: Commerce Customer Profile & Addresses
+
+              CREATE TABLE IF NOT EXISTS commerce_customer_profile (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  user_id               BIGINT NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+                  community_id          BIGINT NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  display_name          VARCHAR(150),
+                  phone_number          VARCHAR(20),
+                  customer_status       VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'
+                                            CHECK (customer_status IN ('ACTIVE','INACTIVE','BLACKLISTED')),
+                  loyalty_points        NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  total_orders          INTEGER      NOT NULL DEFAULT 0,
+                  total_spend           NUMERIC(19,4) NOT NULL DEFAULT 0,
+                  is_member             BOOLEAN      NOT NULL DEFAULT FALSE,
+                  preferred_categories  TEXT,
+                  kyc_verified          BOOLEAN      NOT NULL DEFAULT FALSE,
+                  kyc_verified_at       TIMESTAMP,
+                  default_address_id    BIGINT,                           -- FK added after address table
+                  created_at            TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at            TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  UNIQUE (user_id, community_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ccp_user        ON commerce_customer_profile(user_id);
+              CREATE INDEX IF NOT EXISTS idx_ccp_community   ON commerce_customer_profile(community_id);
+              CREATE INDEX IF NOT EXISTS idx_ccp_status      ON commerce_customer_profile(customer_status)
+                  WHERE customer_status != 'ACTIVE';
+
+              -- ── Customer delivery addresses ─────────────────────────────────────────────
+
+              CREATE TABLE IF NOT EXISTS commerce_customer_address (
+                  id           BIGSERIAL PRIMARY KEY,
+                  customer_id  BIGINT      NOT NULL REFERENCES commerce_customer_profile(id) ON DELETE CASCADE,
+                  label        VARCHAR(20) NOT NULL DEFAULT 'HOME'
+                                   CHECK (label IN ('HOME','WORK','OTHER')),
+                  address_line1 VARCHAR(255) NOT NULL,
+                  address_line2 VARCHAR(255),
+                  landmark      VARCHAR(150),
+                  city          VARCHAR(100) NOT NULL,
+                  state         VARCHAR(100) NOT NULL,
+                  pincode       VARCHAR(12)  NOT NULL,
+                  latitude      NUMERIC(10,7),
+                  longitude     NUMERIC(10,7),
+                  is_default    BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at    TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cca_customer ON commerce_customer_address(customer_id);
+              CREATE INDEX IF NOT EXISTS idx_cca_default  ON commerce_customer_address(customer_id, is_default)
+                  WHERE is_default = TRUE;
+
+              -- wire up the FK now that address table exists
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_ccp_default_address') THEN
+                      ALTER TABLE commerce_customer_profile
+                          ADD CONSTRAINT fk_ccp_default_address
+                          FOREIGN KEY (default_address_id) REFERENCES commerce_customer_address(id)
+                          ON DELETE SET NULL;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_customer_address CASCADE;
+              DROP TABLE IF EXISTS commerce_customer_profile CASCADE;
+
+  - changeSet:
+      id: "202612230431-010-v179__extend_commerce_order_lifecycle"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V179__extend_commerce_order_lifecycle.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 4: Order lifecycle extensions
+
+              ALTER TABLE commerce_order
+                  ADD COLUMN IF NOT EXISTS customer_profile_id     BIGINT REFERENCES commerce_customer_profile(id) ON DELETE SET NULL,
+                  ADD COLUMN IF NOT EXISTS notes                   TEXT,
+                  ADD COLUMN IF NOT EXISTS vendor_notes            TEXT,
+                  ADD COLUMN IF NOT EXISTS estimated_delivery_date DATE,
+                  ADD COLUMN IF NOT EXISTS actual_delivery_at      TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS cancellation_reason     VARCHAR(300);
+
+              CREATE INDEX IF NOT EXISTS idx_co_customer_profile ON commerce_order(customer_profile_id)
+                  WHERE customer_profile_id IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_co_vendor_id_status  ON commerce_order(vendor_id, status);
+              CREATE INDEX IF NOT EXISTS idx_co_community_status  ON commerce_order(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_co_buyer_status       ON commerce_order(buyer_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_co_customer_profile;
+              DROP INDEX IF EXISTS idx_co_vendor_id_status;
+              DROP INDEX IF EXISTS idx_co_community_status;
+              DROP INDEX IF EXISTS idx_co_buyer_status;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS customer_profile_id;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS notes;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS vendor_notes;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS estimated_delivery_date;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS actual_delivery_at;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS cancellation_reason;
+
+  - changeSet:
+      id: "202612230431-011-v180__commerce_payment_razorpay"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V180__commerce_payment_razorpay.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 5: Razorpay payment integration for commerce orders
+              -- Extends commerce_payment with Razorpay-specific tracking fields.
+
+              ALTER TABLE commerce_payment
+                  ADD COLUMN IF NOT EXISTS razorpay_order_id   VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS razorpay_payment_id  VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS failure_reason       VARCHAR(300),
+                  ADD COLUMN IF NOT EXISTS captured_at          TIMESTAMP;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_cp_razorpay_order_id
+                  ON commerce_payment(razorpay_order_id)
+                  WHERE razorpay_order_id IS NOT NULL;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_cp_razorpay_payment_id
+                  ON commerce_payment(razorpay_payment_id)
+                  WHERE razorpay_payment_id IS NOT NULL;
+
+              -- Update commerce_order payment_status allowed values comment (no constraint change needed,
+              -- existing status column is an unconstrained VARCHAR; PAYMENT_AUTHORIZED is already in the enum)
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cp_razorpay_order_id;
+              DROP INDEX IF EXISTS idx_cp_razorpay_payment_id;
+              ALTER TABLE commerce_payment DROP COLUMN IF EXISTS razorpay_order_id;
+              ALTER TABLE commerce_payment DROP COLUMN IF EXISTS razorpay_payment_id;
+              ALTER TABLE commerce_payment DROP COLUMN IF EXISTS failure_reason;
+              ALTER TABLE commerce_payment DROP COLUMN IF EXISTS captured_at;
+
+  - changeSet:
+      id: "202612230431-012-v181__commerce_order_invoice_link"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V181__commerce_order_invoice_link.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 6: Link commerce orders to finance invoices auto-generated on completion.
+
+              ALTER TABLE commerce_order
+                  ADD COLUMN IF NOT EXISTS invoice_document_id BIGINT
+                      REFERENCES finance_documents(id) ON DELETE SET NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_co_invoice_document
+                  ON commerce_order(invoice_document_id)
+                  WHERE invoice_document_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_co_invoice_document;
+              ALTER TABLE commerce_order DROP COLUMN IF EXISTS invoice_document_id;
+
+  - changeSet:
+      id: "202612230431-013-v182__commerce_settlement_payout_fields"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V182__commerce_settlement_payout_fields.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 7: Settlement & Payouts — extended settlement tracking fields.
+
+              ALTER TABLE commerce_settlement
+                  ADD COLUMN IF NOT EXISTS processed_at         TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS admin_note           VARCHAR(300),
+                  ADD COLUMN IF NOT EXISTS bank_account_number  VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS bank_ifsc            VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS upi_id               VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS total_orders_count   INT NOT NULL DEFAULT 0;
+
+              -- Allow querying settlements by community + status for admin dashboard
+              CREATE INDEX IF NOT EXISTS idx_cs_community_status
+                  ON commerce_settlement(community_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_cs_seller_status
+                  ON commerce_settlement(seller_id, status)
+                  WHERE seller_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cs_community_status;
+              DROP INDEX IF EXISTS idx_cs_seller_status;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS processed_at;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS admin_note;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS bank_account_number;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS bank_ifsc;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS upi_id;
+              ALTER TABLE commerce_settlement DROP COLUMN IF EXISTS total_orders_count;
+
+  - changeSet:
+      id: "202612230431-014-v183__commerce_loyalty_points"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V183__commerce_loyalty_points.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V183: Commerce Loyalty Points — earn on purchase, redeem on checkout
+
+              CREATE TABLE IF NOT EXISTS commerce_loyalty_account (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  user_id             BIGINT NOT NULL UNIQUE REFERENCES app_user(id) ON DELETE CASCADE,
+                  community_id        BIGINT NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  total_points_earned BIGINT NOT NULL DEFAULT 0,
+                  total_points_spent  BIGINT NOT NULL DEFAULT 0,
+                  available_points    BIGINT NOT NULL DEFAULT 0,
+                  tier                VARCHAR(20) NOT NULL DEFAULT 'BRONZE',
+                  updated_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_loyalty_user ON commerce_loyalty_account(user_id);
+              CREATE INDEX IF NOT EXISTS idx_loyalty_community ON commerce_loyalty_account(community_id);
+
+              CREATE TABLE IF NOT EXISTS commerce_loyalty_transaction (
+                  id              BIGSERIAL PRIMARY KEY,
+                  account_id      BIGINT NOT NULL REFERENCES commerce_loyalty_account(id) ON DELETE CASCADE,
+                  order_number    VARCHAR(40),
+                  type            VARCHAR(20) NOT NULL,  -- EARN | REDEEM | EXPIRE | ADJUST
+                  points          BIGINT NOT NULL,       -- positive = earn, negative = deduct
+                  balance_after   BIGINT NOT NULL,
+                  description     VARCHAR(200),
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_loyalty_txn_account ON commerce_loyalty_transaction(account_id);
+              CREATE INDEX IF NOT EXISTS idx_loyalty_txn_order ON commerce_loyalty_transaction(order_number);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_loyalty_transaction CASCADE;
+              DROP TABLE IF EXISTS commerce_loyalty_account CASCADE;
+
+  - changeSet:
+      id: "202612230431-015-v184__commerce_flash_sales"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V184__commerce_flash_sales.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V184: Commerce Flash Sales — time-bounded discounted product campaigns
+
+              CREATE TABLE IF NOT EXISTS commerce_flash_sale (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  title           VARCHAR(200) NOT NULL,
+                  description     TEXT,
+                  starts_at       TIMESTAMP NOT NULL,
+                  ends_at         TIMESTAMP NOT NULL,
+                  discount_type   VARCHAR(20) NOT NULL DEFAULT 'PERCENT',  -- PERCENT | FLAT
+                  discount_value  NUMERIC(12, 2) NOT NULL,
+                  max_quantity    INT,                -- NULL = unlimited per item
+                  status          VARCHAR(20) NOT NULL DEFAULT 'SCHEDULED', -- SCHEDULED | ACTIVE | ENDED | CANCELLED
+                  created_by      BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_flash_sale_community ON commerce_flash_sale(community_id);
+              CREATE INDEX IF NOT EXISTS idx_flash_sale_status ON commerce_flash_sale(status);
+              CREATE INDEX IF NOT EXISTS idx_flash_sale_dates ON commerce_flash_sale(starts_at, ends_at);
+
+              CREATE TABLE IF NOT EXISTS commerce_flash_sale_item (
+                  id              BIGSERIAL PRIMARY KEY,
+                  flash_sale_id   BIGINT NOT NULL REFERENCES commerce_flash_sale(id) ON DELETE CASCADE,
+                  product_id      BIGINT NOT NULL REFERENCES commerce_products(id) ON DELETE CASCADE,
+                  original_price  NUMERIC(12, 2) NOT NULL,
+                  flash_price     NUMERIC(12, 2) NOT NULL,
+                  quantity_limit  INT,               -- per-item stock cap for this sale
+                  quantity_sold   INT NOT NULL DEFAULT 0,
+                  UNIQUE (flash_sale_id, product_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_flash_item_sale ON commerce_flash_sale_item(flash_sale_id);
+              CREATE INDEX IF NOT EXISTS idx_flash_item_product ON commerce_flash_sale_item(product_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_flash_sale_item CASCADE;
+              DROP TABLE IF EXISTS commerce_flash_sale CASCADE;
+
+  - changeSet:
+      id: "202612230431-016-v185__commerce_dispute_resolution_fields"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V185__commerce_dispute_resolution_fields.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V185: Add resolution fields to commerce_dispute for Phase 15 admin resolve flow
+
+              ALTER TABLE commerce_dispute
+                  ADD COLUMN IF NOT EXISTS resolution       VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS admin_note       TEXT,
+                  ADD COLUMN IF NOT EXISTS resolved_by_id   BIGINT REFERENCES app_user(id) ON DELETE SET NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE commerce_dispute DROP COLUMN IF EXISTS resolution;
+              ALTER TABLE commerce_dispute DROP COLUMN IF EXISTS admin_note;
+              ALTER TABLE commerce_dispute DROP COLUMN IF EXISTS resolved_by_id;
+
+  - changeSet:
+      id: "202612230431-017-v187__commerce_commission_rules"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V187__commerce_commission_rules.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: commerce_commission_rule
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V187: Commission rules engine for configurable platform fee per vendor / category
+
+              CREATE TABLE IF NOT EXISTS commerce_commission_rule (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  community_id        BIGINT        NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  rule_name           VARCHAR(100)  NOT NULL,
+                  vendor_user_id      BIGINT        REFERENCES app_user(id) ON DELETE SET NULL,
+                  category            VARCHAR(100),
+                  channel             VARCHAR(50),
+                  fee_percent         NUMERIC(6,4)  NOT NULL DEFAULT 2.5000,
+                  gst_on_fee          BOOLEAN       NOT NULL DEFAULT FALSE,
+                  tds_percent         NUMERIC(6,4),
+                  priority            INT           NOT NULL DEFAULT 100,
+                  active              BOOLEAN       NOT NULL DEFAULT TRUE,
+                  notes               TEXT,
+                  created_at          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at          TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_commission_rule_community  ON commerce_commission_rule (community_id, active);
+              CREATE INDEX IF NOT EXISTS idx_commission_rule_vendor     ON commerce_commission_rule (vendor_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_commission_rule CASCADE;
+
+  - changeSet:
+      id: "202612230431-018-v188__commerce_subscriptions"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V188__commerce_subscriptions.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: commerce_subscription
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 18: Subscription / Recurring Orders
+              CREATE TABLE IF NOT EXISTS commerce_subscription (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  subscription_code   VARCHAR(50)  NOT NULL UNIQUE,
+                  community_id        BIGINT       NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  customer_user_id    BIGINT       NOT NULL REFERENCES app_user(id),
+                  product_id          BIGINT       REFERENCES commerce_products(id) ON DELETE SET NULL,
+                  product_name        VARCHAR(255) NOT NULL,
+                  sku                 VARCHAR(100),
+                  seller_id           BIGINT       REFERENCES app_user(id) ON DELETE SET NULL,
+                  seller_name         VARCHAR(150),
+                  unit_price          NUMERIC(12,2) NOT NULL,
+                  quantity            INT          NOT NULL DEFAULT 1,
+                  channel             VARCHAR(50)  NOT NULL DEFAULT 'MARKETPLACE',
+                  frequency           VARCHAR(20)  NOT NULL DEFAULT 'WEEKLY',   -- DAILY WEEKLY FORTNIGHTLY MONTHLY
+                  status              VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',   -- ACTIVE PAUSED CANCELLED
+                  next_run_date       DATE         NOT NULL,
+                  last_run_date       DATE,
+                  total_cycles        INT,                                       -- NULL = infinite
+                  completed_cycles    INT          NOT NULL DEFAULT 0,
+                  delivery_address    TEXT,
+                  notes               TEXT,
+                  created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_commerce_sub_community ON commerce_subscription (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_commerce_sub_customer  ON commerce_subscription (customer_user_id);
+              CREATE INDEX IF NOT EXISTS idx_commerce_sub_next_run  ON commerce_subscription (next_run_date, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_subscription CASCADE;
+
+  - changeSet:
+      id: "202612230431-019-v189__commerce_returns"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V189__commerce_returns.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: commerce_return
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 19: Return & Exchange
+              CREATE TABLE IF NOT EXISTS commerce_return (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  return_code         VARCHAR(50)  NOT NULL UNIQUE,
+                  order_id            BIGINT       NOT NULL REFERENCES commerce_order(id),
+                  order_number        VARCHAR(40)  NOT NULL,
+                  customer_user_id    BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id        BIGINT       NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  return_type         VARCHAR(20)  NOT NULL DEFAULT 'RETURN',  -- RETURN EXCHANGE
+                  reason              VARCHAR(100) NOT NULL,
+                  description         TEXT,
+                  items_json          TEXT,
+                  refund_amount       NUMERIC(12,2),
+                  status              VARCHAR(30)  NOT NULL DEFAULT 'REQUESTED',
+                  -- REQUESTED APPROVED REJECTED ITEM_RECEIVED REFUNDED EXCHANGED
+                  admin_note          TEXT,
+                  resolved_by_id      BIGINT       REFERENCES app_user(id),
+                  resolved_at         TIMESTAMP,
+                  exchange_order_id   BIGINT       REFERENCES commerce_order(id),
+                  created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_commerce_return_order    ON commerce_return (order_id);
+              CREATE INDEX IF NOT EXISTS idx_commerce_return_customer ON commerce_return (customer_user_id);
+              CREATE INDEX IF NOT EXISTS idx_commerce_return_community ON commerce_return (community_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_return CASCADE;
+
+  - changeSet:
+      id: "202612230431-020-v190__commerce_wallet"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V190__commerce_wallet.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 20: Digital Wallet (MANA Pay)
+              CREATE TABLE IF NOT EXISTS commerce_wallet (
+                  id              BIGSERIAL PRIMARY KEY,
+                  user_id         BIGINT       NOT NULL REFERENCES app_user(id),
+                  community_id    BIGINT       NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  balance         NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                  currency        VARCHAR(5)   NOT NULL DEFAULT 'INR',
+                  status          VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',  -- ACTIVE FROZEN
+                  created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE (user_id, community_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_wallet_transaction (
+                  id              BIGSERIAL PRIMARY KEY,
+                  wallet_id       BIGINT       NOT NULL REFERENCES commerce_wallet(id),
+                  txn_ref         VARCHAR(60)  NOT NULL UNIQUE,
+                  txn_type        VARCHAR(20)  NOT NULL,  -- TOPUP PAYMENT REFUND CASHBACK ADJUSTMENT
+                  amount          NUMERIC(14,2) NOT NULL,
+                  balance_after   NUMERIC(14,2) NOT NULL,
+                  reference_id    VARCHAR(80),            -- order_number / razorpay_ref
+                  description     VARCHAR(300),
+                  created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_wallet_user      ON commerce_wallet (user_id, community_id);
+              CREATE INDEX IF NOT EXISTS idx_wallet_txn_wallet ON commerce_wallet_transaction (wallet_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_wallet_transaction CASCADE;
+              DROP TABLE IF EXISTS commerce_wallet CASCADE;
+
+  - changeSet:
+      id: "202612230431-021-v191__commerce_bulk_orders"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V191__commerce_bulk_orders.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: commerce_bulk_order
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 21: Bulk Orders
+              CREATE TABLE IF NOT EXISTS commerce_bulk_order (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  bulk_order_code     VARCHAR(50)  NOT NULL UNIQUE,
+                  community_id        BIGINT       NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  customer_user_id    BIGINT       NOT NULL REFERENCES app_user(id),
+                  vendor_user_id      BIGINT       REFERENCES app_user(id) ON DELETE SET NULL,
+                  items_json          TEXT         NOT NULL,   -- [{productName, sku, qty, unitPrice}]
+                  quoted_amount       NUMERIC(14,2),
+                  final_amount        NUMERIC(14,2),
+                  delivery_address    TEXT,
+                  requested_date      DATE,
+                  status              VARCHAR(30)  NOT NULL DEFAULT 'REQUESTED',
+                  -- REQUESTED QUOTED APPROVED FULFILLED CANCELLED
+                  customer_note       TEXT,
+                  admin_note          TEXT,
+                  vendor_note         TEXT,
+                  approved_by_id      BIGINT       REFERENCES app_user(id),
+                  approved_at         TIMESTAMP,
+                  fulfilled_order_id  BIGINT       REFERENCES commerce_order(id),
+                  created_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at          TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_bulk_order_community ON commerce_bulk_order (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_bulk_order_customer  ON commerce_bulk_order (customer_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_bulk_order CASCADE;
+
+  - changeSet:
+      id: "202612230431-022-v192__commerce_coupons"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V192__commerce_coupons.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 22: Coupon Engine
+              CREATE TABLE IF NOT EXISTS commerce_coupon (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  coupon_code     VARCHAR(30)  NOT NULL,
+                  title           VARCHAR(150) NOT NULL,
+                  description     TEXT,
+                  coupon_type     VARCHAR(20)  NOT NULL DEFAULT 'PERCENT',  -- PERCENT FLAT FREE_DELIVERY
+                  value           NUMERIC(10,2) NOT NULL,
+                  min_order_amount NUMERIC(12,2),
+                  max_discount    NUMERIC(12,2),              -- cap for PERCENT type
+                  vendor_user_id  BIGINT       REFERENCES app_user(id) ON DELETE SET NULL,
+                  category        VARCHAR(100),
+                  channel         VARCHAR(50),
+                  max_uses        INT,                        -- NULL = unlimited
+                  used_count      INT          NOT NULL DEFAULT 0,
+                  max_uses_per_user INT        DEFAULT 1,
+                  valid_from      TIMESTAMP    NOT NULL,
+                  valid_to        TIMESTAMP    NOT NULL,
+                  active          BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_by_id   BIGINT       REFERENCES app_user(id),
+                  created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  UNIQUE (community_id, coupon_code)
+              );
+
+              CREATE TABLE IF NOT EXISTS commerce_coupon_usage (
+                  id          BIGSERIAL PRIMARY KEY,
+                  coupon_id   BIGINT       NOT NULL REFERENCES commerce_coupon(id),
+                  user_id     BIGINT       NOT NULL REFERENCES app_user(id),
+                  order_id    BIGINT       REFERENCES commerce_order(id),
+                  order_number VARCHAR(40),
+                  discount_amount NUMERIC(12,2) NOT NULL,
+                  used_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_coupon_community ON commerce_coupon (community_id, active);
+              CREATE INDEX IF NOT EXISTS idx_coupon_code      ON commerce_coupon (community_id, coupon_code);
+              CREATE INDEX IF NOT EXISTS idx_coupon_usage     ON commerce_coupon_usage (coupon_id, user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS commerce_coupon_usage CASCADE;
+              DROP TABLE IF EXISTS commerce_coupon CASCADE;
+
+  - changeSet:
+      id: "202612230431-023-v227__vendor_product_variant_unit_of_measure"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V227__vendor_product_variant_unit_of_measure.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE manacommunity.vendor_product_variant
+                  ADD COLUMN IF NOT EXISTS unit_of_measure VARCHAR(30);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.vendor_product_variant DROP COLUMN IF EXISTS unit_of_measure;
+
+  - changeSet:
+      id: "202612230431-024-v245__community_market_bazaar"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V245__community_market_bazaar.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS market_event_bazaar (
+                  id BIGINT PRIMARY KEY REFERENCES event_community(id) ON DELETE CASCADE,
+                  status VARCHAR(24) NOT NULL DEFAULT 'PUBLISHED',
+                  banner_url VARCHAR(1000),
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_market_event_bazaar_status ON market_event_bazaar(status);
+
+              CREATE TABLE IF NOT EXISTS market_stall (
+                  id BIGSERIAL PRIMARY KEY,
+                  event_id BIGINT NOT NULL REFERENCES market_event_bazaar(id) ON DELETE CASCADE,
+                  stall_number VARCHAR(40) NOT NULL,
+                  zone VARCHAR(100),
+                  package_name VARCHAR(100) NOT NULL,
+                  description TEXT,
+                  size VARCHAR(100),
+                  price NUMERIC(12,2) NOT NULL CHECK (price >= 1.00),
+                  currency VARCHAR(5) NOT NULL DEFAULT 'INR',
+                  facilities TEXT,
+                  allowed_categories TEXT,
+                  floor_row INTEGER CHECK (floor_row IS NULL OR floor_row > 0),
+                  floor_column INTEGER CHECK (floor_column IS NULL OR floor_column > 0),
+                  status VARCHAR(20) NOT NULL DEFAULT 'AVAILABLE',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_market_stall_number UNIQUE(event_id, stall_number)
+              );
+              CREATE INDEX IF NOT EXISTS idx_market_stall_event_status ON market_stall(event_id, status);
+
+              CREATE TABLE IF NOT EXISTS market_application (
+                  id BIGSERIAL PRIMARY KEY,
+                  event_id BIGINT NOT NULL REFERENCES market_event_bazaar(id) ON DELETE CASCADE,
+                  stall_id BIGINT NOT NULL REFERENCES market_stall(id) ON DELETE CASCADE,
+                  applicant_id BIGINT NOT NULL REFERENCES app_user(id),
+                  vendor_name VARCHAR(150) NOT NULL,
+                  business_name VARCHAR(150) NOT NULL,
+                  category VARCHAR(100) NOT NULL,
+                  phone VARCHAR(30) NOT NULL,
+                  products TEXT NOT NULL,
+                  compliance_documents TEXT,
+                  status VARCHAR(24) NOT NULL DEFAULT 'SUBMITTED',
+                  rejection_reason VARCHAR(1000),
+                  requested_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_market_application_vendor ON market_application(applicant_id, requested_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_market_application_event_status ON market_application(event_id, status);
+
+              CREATE TABLE IF NOT EXISTS market_booking (
+                  id BIGSERIAL PRIMARY KEY,
+                  application_id BIGINT NOT NULL UNIQUE REFERENCES market_application(id) ON DELETE CASCADE,
+                  stall_id BIGINT NOT NULL REFERENCES market_stall(id) ON DELETE CASCADE,
+                  applicant_id BIGINT NOT NULL REFERENCES app_user(id),
+                  amount NUMERIC(12,2) NOT NULL CHECK (amount >= 0),
+                  currency VARCHAR(5) NOT NULL DEFAULT 'INR',
+                  status VARCHAR(24) NOT NULL DEFAULT 'PAYMENT_PENDING',
+                  hold_expires_at TIMESTAMP NOT NULL,
+                  payment_order_id VARCHAR(50),
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+              CREATE INDEX IF NOT EXISTS idx_market_booking_status_expiry ON market_booking(status, hold_expires_at);
+              CREATE INDEX IF NOT EXISTS idx_market_booking_stall_status ON market_booking(stall_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS market_booking CASCADE;
+              DROP TABLE IF EXISTS market_application CASCADE;
+              DROP TABLE IF EXISTS market_stall CASCADE;
+              DROP TABLE IF EXISTS market_event_bazaar CASCADE;
+
+  - changeSet:
+      id: "202612230431-025-v262__commerce_wallet_optimistic_lock"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V262__commerce_wallet_optimistic_lock.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V262: Add JPA optimistic-lock version column to commerce_wallet
+              -- Prevents concurrent wallet debit double-spend by letting Hibernate
+              -- detect mid-flight concurrent updates and raise OptimisticLockException.
+
+              ALTER TABLE manacommunity.commerce_wallet
+                  ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.commerce_wallet DROP COLUMN IF EXISTS version;
+
+  - changeSet:
+      id: "202612230431-026-v420__home_chef_seller_extensions"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V420__home_chef_seller_extensions.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Extend existing market_seller_profiles with home chef / community seller features
+              ALTER TABLE market_seller_profiles
+                  ADD COLUMN IF NOT EXISTS operating_hours   JSONB,
+                  ADD COLUMN IF NOT EXISTS whatsapp_contact  VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS seller_category   VARCHAR(50),  -- HOME_CHEF, TUTOR, TAILOR, BEAUTY, PET_SERVICES, OTHER
+                  ADD COLUMN IF NOT EXISTS is_verified_chef  BOOLEAN NOT NULL DEFAULT FALSE;
+
+              -- Community-specific seller listings (slot-based or catalogue items)
+              CREATE TABLE IF NOT EXISTS community_seller_listings (
+                  id               BIGSERIAL PRIMARY KEY,
+                  seller_id        BIGINT NOT NULL REFERENCES market_seller_profiles(id) ON DELETE CASCADE,
+                  community_id     BIGINT NOT NULL,
+                  title            VARCHAR(300) NOT NULL,
+                  description      TEXT,
+                  category         VARCHAR(100),    -- Breakfast, Lunch, Tiffin, Maths, English, etc.
+                  price            NUMERIC(10,2),
+                  price_unit       VARCHAR(50),     -- per meal, per hour, per session, per piece
+                  images           JSONB,           -- [{url, caption}]
+                  is_available     BOOLEAN NOT NULL DEFAULT TRUE,
+                  slot_based       BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              -- Seller reviews (extends existing market reviews with community scoping)
+              CREATE TABLE IF NOT EXISTS community_seller_reviews (
+                  id               BIGSERIAL PRIMARY KEY,
+                  seller_id        BIGINT NOT NULL REFERENCES market_seller_profiles(id) ON DELETE CASCADE,
+                  reviewer_id      BIGINT NOT NULL,
+                  community_id     BIGINT NOT NULL,
+                  rating           SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 5),
+                  comment          TEXT,
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE (seller_id, reviewer_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_csl_community   ON community_seller_listings(community_id, is_available);
+              CREATE INDEX IF NOT EXISTS idx_csl_seller      ON community_seller_listings(seller_id);
+              CREATE INDEX IF NOT EXISTS idx_csr_seller      ON community_seller_reviews(seller_id);
+              CREATE INDEX IF NOT EXISTS idx_msp_category    ON market_seller_profiles(community_id, seller_category, is_active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_seller_reviews CASCADE;
+              DROP TABLE IF EXISTS community_seller_listings CASCADE;
+              DROP INDEX IF EXISTS idx_msp_category;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS operating_hours;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS whatsapp_contact;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS seller_category;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS is_verified_chef;
+
+  - changeSet:
+      id: "202612230431-027-v421__order_fulfillment_tracking"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V421__order_fulfillment_tracking.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Append-only fulfillment event log for all order types
+              CREATE TABLE IF NOT EXISTS order_fulfillment_events (
+                  id               BIGSERIAL PRIMARY KEY,
+                  order_id         VARCHAR(100) NOT NULL,  -- external reference (food, grocery, marketplace, service)
+                  order_type       VARCHAR(50)  NOT NULL,  -- FOOD, GROCERY, MARKETPLACE, HOME_SERVICE
+                  community_id     BIGINT       NOT NULL,
+                  event_type       VARCHAR(50)  NOT NULL,
+                  -- PLACED, CONFIRMED, PREPARING, READY, PICKED_UP, OUT_FOR_DELIVERY, DELIVERED, CANCELLED
+                  actor_id         BIGINT,
+                  actor_role       VARCHAR(50),  -- SELLER, DELIVERY_PARTNER, SYSTEM, CUSTOMER
+                  note             TEXT,
+                  lat              NUMERIC(9,6),
+                  lng              NUMERIC(9,6),
+                  occurred_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS delivery_assignments (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  order_id               VARCHAR(100) NOT NULL,
+                  community_id           BIGINT       NOT NULL,
+                  delivery_person_id     BIGINT,
+                  delivery_person_name   VARCHAR(200),
+                  delivery_person_phone  VARCHAR(20),
+                  estimated_arrival      TIMESTAMPTZ,
+                  actual_delivery        TIMESTAMPTZ,
+                  status                 VARCHAR(30) NOT NULL DEFAULT 'ASSIGNED',
+                  -- ASSIGNED, EN_ROUTE, DELIVERED, FAILED
+                  created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ofe_order     ON order_fulfillment_events(order_id, occurred_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_ofe_community ON order_fulfillment_events(community_id, occurred_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_da_order      ON delivery_assignments(order_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS delivery_assignments CASCADE;
+              DROP TABLE IF EXISTS order_fulfillment_events CASCADE;
+
+  - changeSet:
+      id: "202612230431-028-v725__commerce_random_handover_qr"
+      author: "mana-community-dev"
+      labels: "commerce,marketplace,v2.1"
+      context: "default"
+      comment: "Sync from service V725__commerce_random_handover_qr.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230431-commerce-core-marketplace.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- An order's handover QR code was 'QR-MANA-' followed by the order number,
+              -- which the seller already knows, so a seller could complete an order without
+              -- the buyer. New orders get a random code; this gives existing orders one too.
+              -- gen_random_uuid() is built into Postgres 13 and later.
+
+              UPDATE manacommunity.commerce_order
+                 SET qr_token = 'QR-' || upper(replace(gen_random_uuid()::text, '-', ''))
+               WHERE qr_token LIKE 'QR-MANA-%';
+
+              UPDATE manacommunity.commerce_handover_pass p
+                 SET qr_payload = o.qr_token
+                FROM manacommunity.commerce_order o
+               WHERE p.order_id = o.id
+                 AND p.qr_payload LIKE 'QR-MANA-%';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;

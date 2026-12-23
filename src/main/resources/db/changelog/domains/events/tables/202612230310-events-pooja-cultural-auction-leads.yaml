@@ -1,0 +1,2324 @@
+databaseChangeLog:
+  # Events Pooja, Cultural, Media, Auction, Experiences & Sponsor Leads (V42-V742)
+
+  - changeSet:
+      id: "202612230310-001-v42__cultural_activity_registration"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V42__cultural_activity_registration.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE IF EXISTS manacommunity.event_program
+                ADD COLUMN IF NOT EXISTS capacity INT,
+                ADD COLUMN IF NOT EXISTS requires_registration BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN IF NOT EXISTS requires_approval BOOLEAN NOT NULL DEFAULT FALSE,
+                ADD COLUMN IF NOT EXISTS allow_waitlist BOOLEAN NOT NULL DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS max_per_registration INT NOT NULL DEFAULT 10;
+
+              ALTER TABLE IF EXISTS manacommunity.community_event_activity_registration
+                ADD COLUMN IF NOT EXISTS registration_type VARCHAR(30) DEFAULT 'individual',
+                ADD COLUMN IF NOT EXISTS primary_name VARCHAR(200),
+                ADD COLUMN IF NOT EXISTS primary_email VARCHAR(200),
+                ADD COLUMN IF NOT EXISTS primary_phone VARCHAR(50),
+                ADD COLUMN IF NOT EXISTS participant_data TEXT,
+                ADD COLUMN IF NOT EXISTS custom_data TEXT,
+                ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS waitlist_position INT,
+                ADD COLUMN IF NOT EXISTS decision_reason VARCHAR(500),
+                ADD COLUMN IF NOT EXISTS approved_by BIGINT REFERENCES manacommunity.app_user(id),
+                ADD COLUMN IF NOT EXISTS approved_at TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_activity_reg_status
+                ON manacommunity.community_event_activity_registration (program_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_activity_reg_idempotency
+                ON manacommunity.community_event_activity_registration (program_id, user_id, idempotency_key);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_activity_reg_status;
+              DROP INDEX IF EXISTS idx_activity_reg_idempotency;
+              ALTER TABLE manacommunity.event_program DROP COLUMN IF EXISTS capacity;
+              ALTER TABLE manacommunity.event_program DROP COLUMN IF EXISTS requires_registration;
+              ALTER TABLE manacommunity.event_program DROP COLUMN IF EXISTS requires_approval;
+              ALTER TABLE manacommunity.event_program DROP COLUMN IF EXISTS allow_waitlist;
+              ALTER TABLE manacommunity.event_program DROP COLUMN IF EXISTS max_per_registration;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS registration_type;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS primary_name;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS primary_email;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS primary_phone;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS participant_data;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS custom_data;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS idempotency_key;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS waitlist_position;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS decision_reason;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS approved_by;
+              ALTER TABLE manacommunity.community_event_activity_registration DROP COLUMN IF EXISTS approved_at;
+
+  - changeSet:
+      id: "202612230310-002-v43__event_optional_fields"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V43__event_optional_fields.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add optional metadata fields to community_event and introduce draft/publish status
+              ALTER TABLE IF EXISTS manacommunity.community_event
+                ADD COLUMN IF NOT EXISTS venue        VARCHAR(200),
+                ADD COLUMN IF NOT EXISTS city         VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS category     VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS status       VARCHAR(20) NOT NULL DEFAULT 'PUBLISHED',
+                ADD COLUMN IF NOT EXISTS max_attendees INT;
+
+              CREATE INDEX IF NOT EXISTS idx_community_event_status
+                ON manacommunity.community_event (community_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_community_event_status;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS venue;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS city;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS category;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS status;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS max_attendees;
+
+  - changeSet:
+      id: "202612230310-003-v44__event_media_day_category"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V44__event_media_day_category.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Day tags and categories for the event media gallery (community-scoped)
+              CREATE TABLE IF NOT EXISTS manacommunity.event_media_day (
+                id          BIGSERIAL PRIMARY KEY,
+                community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                label       VARCHAR(100) NOT NULL,
+                sort_order  INT NOT NULL DEFAULT 0,
+                created_at  TIMESTAMP NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_event_media_day_community
+                ON manacommunity.event_media_day (community_id, sort_order);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.event_media_category (
+                id          BIGSERIAL PRIMARY KEY,
+                community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                name        VARCHAR(100) NOT NULL,
+                sort_order  INT NOT NULL DEFAULT 0,
+                created_at  TIMESTAMP NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_event_media_category_community
+                ON manacommunity.event_media_category (community_id, sort_order);
+
+              -- Add day_tag and category columns to the gallery item table
+              ALTER TABLE IF EXISTS manacommunity.event_gallery_item
+                ADD COLUMN IF NOT EXISTS day_tag  VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS category VARCHAR(100);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.event_media_category CASCADE;
+              DROP TABLE IF EXISTS manacommunity.event_media_day CASCADE;
+              ALTER TABLE manacommunity.event_gallery_item DROP COLUMN IF EXISTS day_tag;
+              ALTER TABLE manacommunity.event_gallery_item DROP COLUMN IF EXISTS category;
+
+  - changeSet:
+      id: "202612230310-004-v45__schema_validation_fix"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V45__schema_validation_fix.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V45: Schema validation sync for event_gallery_item, event_department, invoice_category, and email_theme
+
+              -- 1. Ensure event_gallery_item has missing columns (day_tag, category)
+              ALTER TABLE IF EXISTS manacommunity.event_gallery_item
+                ADD COLUMN IF NOT EXISTS day_tag  VARCHAR(100),
+                ADD COLUMN IF NOT EXISTS category VARCHAR(100);
+
+              -- 2. Create event_department table if not exists
+              CREATE TABLE IF NOT EXISTS manacommunity.event_department (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT,
+                  event_id BIGINT,
+                  name VARCHAR(120) NOT NULL,
+                  head_name VARCHAR(120),
+                  total_target INT NOT NULL DEFAULT 10,
+                  present_count INT NOT NULL DEFAULT 0,
+                  color VARCHAR(30) DEFAULT '#6366f1',
+                  description TEXT,
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              -- 3. Create invoice_category table if not exists
+              CREATE TABLE IF NOT EXISTS manacommunity.invoice_category (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT,
+                  name VARCHAR(120) NOT NULL,
+                  code VARCHAR(60),
+                  description TEXT,
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              -- 4. Create email_theme table if not exists
+              CREATE TABLE IF NOT EXISTS manacommunity.email_theme (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(160) NOT NULL,
+                  theme_json TEXT NOT NULL,
+                  is_default BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              -- 5. Add theme_json column to email_builder_template if not exists
+              ALTER TABLE IF EXISTS manacommunity.email_builder_template
+                ADD COLUMN IF NOT EXISTS theme_json TEXT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.email_theme CASCADE;
+              DROP TABLE IF EXISTS manacommunity.invoice_category CASCADE;
+              DROP TABLE IF EXISTS manacommunity.event_department CASCADE;
+              ALTER TABLE manacommunity.event_gallery_item DROP COLUMN IF EXISTS day_tag;
+              ALTER TABLE manacommunity.event_gallery_item DROP COLUMN IF EXISTS category;
+              ALTER TABLE manacommunity.email_builder_template DROP COLUMN IF EXISTS theme_json;
+
+  - changeSet:
+      id: "202612230310-005-v46__event_auction"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V46__event_auction.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V46: Event fundraising auction (items + bids)
+
+              CREATE TABLE IF NOT EXISTS manacommunity.event_auction_item (
+                  id             BIGSERIAL    PRIMARY KEY,
+                  community_id   BIGINT       NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  event_id       BIGINT       REFERENCES manacommunity.community_event(id) ON DELETE CASCADE,
+                  name           VARCHAR(200) NOT NULL,
+                  description    TEXT,
+                  category       VARCHAR(100),
+                  base_price     DECIMAL(12,2) NOT NULL DEFAULT 0,
+                  current_bid    DECIMAL(12,2) NOT NULL DEFAULT 0,
+                  min_increment  DECIMAL(12,2) NOT NULL DEFAULT 500,
+                  image_emoji    VARCHAR(10),
+                  image_url      VARCHAR(500),
+                  status         VARCHAR(20)  NOT NULL DEFAULT 'UPCOMING',
+                  sort_order     INT          NOT NULL DEFAULT 0,
+                  bid_count      INT          NOT NULL DEFAULT 0,
+                  leader_name    VARCHAR(200),
+                  closed_at      TIMESTAMP,
+                  created_at     TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at     TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.event_auction_bid (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  item_id         BIGINT       NOT NULL REFERENCES manacommunity.event_auction_item(id) ON DELETE CASCADE,
+                  community_id    BIGINT       NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  event_id        BIGINT       REFERENCES manacommunity.community_event(id),
+                  bidder_user_id  BIGINT,
+                  bidder_name     VARCHAR(200) NOT NULL,
+                  amount          DECIMAL(12,2) NOT NULL,
+                  bid_at          TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_event_auction_item_community
+                  ON manacommunity.event_auction_item(community_id);
+
+              CREATE INDEX IF NOT EXISTS idx_event_auction_item_event_status
+                  ON manacommunity.event_auction_item(event_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_event_auction_bid_item
+                  ON manacommunity.event_auction_bid(item_id);
+
+              CREATE INDEX IF NOT EXISTS idx_event_auction_bid_community_time
+                  ON manacommunity.event_auction_bid(community_id, bid_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.event_auction_bid CASCADE;
+              DROP TABLE IF EXISTS manacommunity.event_auction_item CASCADE;
+
+  - changeSet:
+      id: "202612230310-006-v49__link_gallery_to_media_object"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V49__link_gallery_to_media_object.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V49: Link event_gallery_item to media_objects via media_external_id
+              -- This allows EventGalleryService to generate fresh presigned/CloudFront URLs
+              -- from the MediaObject's S3 key at read time, instead of storing expiring presigned URLs.
+
+              ALTER TABLE event_gallery_item
+                  ADD COLUMN IF NOT EXISTS media_external_id UUID;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_gallery_item DROP COLUMN IF EXISTS media_external_id;
+
+  - changeSet:
+      id: "202612230310-007-v53__add_gotram_to_event_registrations"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V53__add_gotram_to_event_registrations.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V53: Add gotram column to event registration tables
+
+              ALTER TABLE event_booking_registrations ADD COLUMN IF NOT EXISTS gotram VARCHAR(100);
+              ALTER TABLE event_registration ADD COLUMN IF NOT EXISTS gotram VARCHAR(100);
+              ALTER TABLE community_event_activity_registration ADD COLUMN IF NOT EXISTS gotram VARCHAR(100);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS gotram;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS gotram;
+              ALTER TABLE community_event_activity_registration DROP COLUMN IF EXISTS gotram;
+
+  - changeSet:
+      id: "202612230310-008-v54__add_payment_modes_to_community_event"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V54__add_payment_modes_to_community_event.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V54: Add payment_modes to community_event table
+
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS payment_modes VARCHAR(255);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS payment_modes;
+
+  - changeSet:
+      id: "202612230310-009-v55__add_multi_day_to_pooja_sevas"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V55__add_multi_day_to_pooja_sevas.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V55: Add end_date and multi_day columns to event_pooja_sevas table
+
+              ALTER TABLE event_pooja_sevas ADD COLUMN IF NOT EXISTS end_date DATE;
+              ALTER TABLE event_pooja_sevas ADD COLUMN IF NOT EXISTS multi_day BOOLEAN DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS end_date;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS multi_day;
+
+  - changeSet:
+      id: "202612230310-010-v56__add_start_times_to_pooja_sevas"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V56__add_start_times_to_pooja_sevas.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_pooja_seva_start_times
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V56: Add multiple start times collection table for event_pooja_sevas
+
+              CREATE TABLE IF NOT EXISTS event_pooja_seva_start_times (
+                  pooja_seva_id BIGINT NOT NULL,
+                  start_time_slot VARCHAR(50) NOT NULL,
+                  CONSTRAINT fk_pooja_seva_start_times FOREIGN KEY (pooja_seva_id) REFERENCES event_pooja_sevas(id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pooja_seva_start_times_id ON event_pooja_seva_start_times(pooja_seva_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_seva_start_times CASCADE;
+
+  - changeSet:
+      id: "202612230310-011-v57__create_event_pooja_types"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V57__create_event_pooja_types.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V57: Create event_pooja_types table and seed default ritual types
+
+              CREATE TABLE IF NOT EXISTS event_pooja_types (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT,
+                  name VARCHAR(150) NOT NULL,
+                  description VARCHAR(500),
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pooja_types_community ON event_pooja_types(community_id);
+              CREATE INDEX IF NOT EXISTS idx_pooja_types_name ON event_pooja_types(name);
+
+              -- Seed standard default types if not already present
+              INSERT INTO event_pooja_types (community_id, name, description, created_at)
+              SELECT NULL, val.name, 'Default temple ritual', NOW()
+              FROM (
+                  VALUES 
+                      ('Ganesh Puja'),
+                      ('Ganapati Homam'),
+                      ('Abhishekam'),
+                      ('Maha Aarti'),
+                      ('Satyanarayan Puja'),
+                      ('Laghu Rudra'),
+                      ('Navagraha Puja'),
+                      ('Sahasranama Archana')
+              ) AS val(name)
+              WHERE NOT EXISTS (
+                  SELECT 1 FROM event_pooja_types ept WHERE LOWER(ept.name) = LOWER(val.name)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_types CASCADE;
+
+  - changeSet:
+      id: "202612230310-012-v58__add_payment_and_contact_details_to_community_event"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V58__add_payment_and_contact_details_to_community_event.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V58: Add payment details, notes, and contacts to community_event table
+
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS upi_id VARCHAR(100);
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS scanner_url VARCHAR(500);
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS notes VARCHAR(3000);
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS contacts_json VARCHAR(3000);
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS payment_instructions VARCHAR(2000);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS upi_id;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS scanner_url;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS notes;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS contacts_json;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS payment_instructions;
+
+  - changeSet:
+      id: "202612230310-013-v59__link_event_images_to_media_objects"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V59__link_event_images_to_media_objects.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Link create-event image fields to centralized media_objects rows.
+              -- image_url/scanner_url remain as legacy URL fallbacks; media UUIDs are the durable S3-backed path.
+
+              ALTER TABLE IF EXISTS manacommunity.community_event
+                ADD COLUMN IF NOT EXISTS image_media_external_id UUID,
+                ADD COLUMN IF NOT EXISTS scanner_media_external_id UUID;
+
+              CREATE INDEX IF NOT EXISTS idx_community_event_image_media
+                ON manacommunity.community_event (image_media_external_id);
+
+              CREATE INDEX IF NOT EXISTS idx_community_event_scanner_media
+                ON manacommunity.community_event (scanner_media_external_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_community_event_image_media;
+              DROP INDEX IF EXISTS idx_community_event_scanner_media;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS image_media_external_id;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS scanner_media_external_id;
+
+  - changeSet:
+      id: "202612230310-014-v61__add_registration_deadline_to_community_event"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V61__add_registration_deadline_to_community_event.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE manacommunity.community_event
+                  ADD COLUMN IF NOT EXISTS registration_deadline DATE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.community_event DROP COLUMN IF EXISTS registration_deadline;
+
+  - changeSet:
+      id: "202612230310-015-v66__add_check_in_to_event_registration"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V66__add_check_in_to_event_registration.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V66: Add check-in status and timestamp to event registrations
+              ALTER TABLE event_registration ADD COLUMN IF NOT EXISTS checked_in BOOLEAN DEFAULT FALSE;
+              ALTER TABLE event_registration ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMP;
+
+              ALTER TABLE event_booking_registrations ADD COLUMN IF NOT EXISTS checked_in BOOLEAN DEFAULT FALSE;
+              ALTER TABLE event_booking_registrations ADD COLUMN IF NOT EXISTS checked_in_at TIMESTAMP;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS checked_in;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS checked_in_at;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS checked_in;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS checked_in_at;
+
+  - changeSet:
+      id: "202612230310-016-v70__add_ticket_types_to_community_event"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V70__add_ticket_types_to_community_event.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V70: Add ticket_types_json column to community_event table
+
+              ALTER TABLE community_event ADD COLUMN IF NOT EXISTS ticket_types_json TEXT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS ticket_types_json;
+
+  - changeSet:
+      id: "202612230310-017-v71__add_main_event_id_to_booking_registrations"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V71__add_main_event_id_to_booking_registrations.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V71: Add main_event_id column to event_booking_registrations
+              --
+              -- Purpose: Link each registration to its parent community (top-level) event.
+              --          This enables reliable deduplication for pooja seva registrations:
+              --          if a user has already registered for a Pooja Seva, the backend can
+              --          detect it by activityId + mainEventId and the frontend can present
+              --          Update Mode instead of allowing a duplicate fresh booking.
+              --
+              -- Safe to run on existing data: column is nullable so old rows are unaffected.
+
+              ALTER TABLE event_booking_registrations
+                  ADD COLUMN IF NOT EXISTS main_event_id BIGINT NULL;
+
+              -- Index for future queries: registrations by user within a parent event
+              CREATE INDEX IF NOT EXISTS idx_ebr_user_main_event
+                  ON event_booking_registrations (user_id, main_event_id)
+                  WHERE main_event_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_ebr_user_main_event;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS main_event_id;
+
+  - changeSet:
+      id: "202612230310-018-v72__create_pooja_schedule_and_reservation"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V72__create_pooja_schedule_and_reservation.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V72: Production-grade Pooja Schedule and Slot Reservation
+              -- Replaces embedded PoojaSevaDayTimeSlot with a lockable, first-class entity.
+              -- pooja_slot_reservation enables pessimistic capacity control with expiry.
+
+              CREATE TABLE IF NOT EXISTS pooja_schedule (
+                  id               BIGSERIAL PRIMARY KEY,
+                  pooja_id         BIGINT        NOT NULL,
+                  schedule_date    DATE          NOT NULL,
+                  start_time       TIME          NOT NULL,
+                  end_time         TIME,
+                  family_capacity  INTEGER       NOT NULL DEFAULT 10,
+                  devotee_capacity INTEGER       NOT NULL DEFAULT 30,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'OPEN',
+                  next_token_seq   INTEGER       NOT NULL DEFAULT 1,
+                  created_at       TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at       TIMESTAMP,
+                  CONSTRAINT fk_ps_pooja    FOREIGN KEY (pooja_id) REFERENCES event_pooja_sevas(id) ON DELETE CASCADE,
+                  CONSTRAINT uq_pooja_schedule_slot UNIQUE (pooja_id, schedule_date, start_time)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ps_pooja_date  ON pooja_schedule(pooja_id, schedule_date);
+              CREATE INDEX IF NOT EXISTS idx_ps_status      ON pooja_schedule(status);
+
+              -- ------------------------------------------------------------------
+              -- Temporary capacity hold — 5-minute default window (configurable).
+              -- status: RESERVED | PAYMENT_PENDING | CONFIRMED | EXPIRED | CANCELLED
+              -- ------------------------------------------------------------------
+              CREATE TABLE IF NOT EXISTS pooja_slot_reservation (
+                  id                     BIGSERIAL    PRIMARY KEY,
+                  schedule_id            BIGINT       NOT NULL,
+                  user_id                BIGINT       NOT NULL,
+                  registration_id        BIGINT,
+                  reserved_family_count  INTEGER      NOT NULL DEFAULT 1,
+                  reserved_devotee_count INTEGER      NOT NULL DEFAULT 1,
+                  status                 VARCHAR(30)  NOT NULL DEFAULT 'RESERVED',
+                  expires_at             TIMESTAMP    NOT NULL,
+                  idempotency_key        VARCHAR(100),
+                  created_at             TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at             TIMESTAMP,
+                  CONSTRAINT fk_psr_schedule FOREIGN KEY (schedule_id) REFERENCES pooja_schedule(id),
+                  CONSTRAINT uq_psr_idempotency UNIQUE (idempotency_key)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_psr_schedule_status ON pooja_slot_reservation(schedule_id, status, expires_at);
+              CREATE INDEX IF NOT EXISTS idx_psr_user            ON pooja_slot_reservation(user_id);
+              CREATE INDEX IF NOT EXISTS idx_psr_expires         ON pooja_slot_reservation(expires_at, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS pooja_slot_reservation CASCADE;
+              DROP TABLE IF EXISTS pooja_schedule CASCADE;
+
+  - changeSet:
+      id: "202612230310-019-v73__update_pooja_registration_for_schedule"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V73__update_pooja_registration_for_schedule.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V73: Link pooja registrations to the new schedule entity
+              -- and extend event_pooja_sevas with booking-engine config fields.
+
+              -- ── event_pooja_user_registrations: add schedule + reservation FK columns ──
+              ALTER TABLE event_pooja_user_registrations
+                  ADD COLUMN IF NOT EXISTS schedule_id    BIGINT,
+                  ADD COLUMN IF NOT EXISTS reservation_id BIGINT;
+
+              ALTER TABLE event_pooja_user_registrations
+                  ADD CONSTRAINT IF NOT EXISTS fk_eppur_schedule
+                      FOREIGN KEY (schedule_id) REFERENCES pooja_schedule(id);
+
+              CREATE INDEX IF NOT EXISTS idx_eppur_schedule    ON event_pooja_user_registrations(schedule_id);
+              CREATE INDEX IF NOT EXISTS idx_eppur_reservation ON event_pooja_user_registrations(reservation_id);
+
+              -- ── event_pooja_sevas: booking-engine configuration fields ──
+              ALTER TABLE event_pooja_sevas
+                  ADD COLUMN IF NOT EXISTS booking_open              TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS booking_close             TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS max_devotees_per_booking  INTEGER DEFAULT 6,
+                  ADD COLUMN IF NOT EXISTS prasadam_available        BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS sankalpam_required        BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS approval_required         BOOLEAN NOT NULL DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_eppur_schedule;
+              DROP INDEX IF EXISTS idx_eppur_reservation;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS schedule_id;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS reservation_id;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS booking_open;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS booking_close;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS max_devotees_per_booking;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS prasadam_available;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS sankalpam_required;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS approval_required;
+
+  - changeSet:
+      id: "202612230310-020-v74__add_created_updated_by_to_event_tables"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V74__add_created_updated_by_to_event_tables.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V74: Add created_by / updated_by audit columns to event management tables
+              --
+              -- All columns are nullable so existing rows are unaffected and no backfill
+              -- is required. The application layer (Spring Data @CreatedBy / @LastModifiedBy)
+              -- populates them on every new insert / update going forward.
+              --
+              -- Tables covered:
+              --   event_booking_registrations   — main unified booking table
+              --   event_pooja_user_registrations — dedicated pooja registration table
+              --   pooja_schedule                 — admin-managed booking slot definitions
+              --   pooja_slot_reservation         — pre-hold capacity reservations (TTL-based)
+              --   event_pooja_sevas              — pooja seva definitions (also gains updated_at)
+              --   community_event                — top-level event (already has created_by FK; adds updated_by)
+
+              -- ── event_booking_registrations ─────────────────────────────────────────────
+              ALTER TABLE event_booking_registrations
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_ebr_created_by ON event_booking_registrations(created_by);
+
+              -- ── event_pooja_user_registrations ──────────────────────────────────────────
+              ALTER TABLE event_pooja_user_registrations
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_epur_created_by ON event_pooja_user_registrations(created_by);
+
+              -- ── pooja_schedule ──────────────────────────────────────────────────────────
+              ALTER TABLE pooja_schedule
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- ── pooja_slot_reservation ──────────────────────────────────────────────────
+              ALTER TABLE pooja_slot_reservation
+                  ADD COLUMN IF NOT EXISTS created_by BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+
+              -- ── event_pooja_sevas ───────────────────────────────────────────────────────
+              -- Also adds updated_at which was missing from this table.
+              ALTER TABLE event_pooja_sevas
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT;
+
+              -- ── community_event ─────────────────────────────────────────────────────────
+              -- created_by is an existing FK column (BIGINT → app_user.id); only updated_by is new.
+              ALTER TABLE community_event
+                  ADD COLUMN IF NOT EXISTS updated_by BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_ebr_created_by;
+              DROP INDEX IF EXISTS idx_epur_created_by;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE pooja_schedule DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE pooja_schedule DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE pooja_slot_reservation DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE pooja_slot_reservation DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE community_event DROP COLUMN IF EXISTS updated_by;
+
+  - changeSet:
+      id: "202612230310-021-v75__add_audit_to_sub_event_tables"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V75__add_audit_to_sub_event_tables.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V75: Add full audit columns (created_at/updated_at/created_by/updated_by) to
+              -- sub-event tables that previously tracked only created_at.
+              --
+              -- Columns are nullable so existing rows are unaffected.
+              -- Spring Data @CreatedBy / @LastModifiedBy populates the actor columns on new
+              -- writes; @PrePersist / @PreUpdate on BaseAuditEntity handles the timestamps.
+              --
+              -- Tables:
+              --   event_competitions        — adds updated_at, created_by, updated_by
+              --   event_cultural_events     — adds updated_at, created_by, updated_by
+              --   event_lunch_dinners       — adds updated_at, created_by, updated_by
+              --   event_ticket_categories   — adds created_by, updated_by (already has timestamps)
+              --   event_registration        — adds updated_at, created_by, updated_by
+
+              -- ── event_competitions ───────────────────────────────────────────────────────
+              ALTER TABLE event_competitions
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0;
+
+              -- ── event_cultural_events ────────────────────────────────────────────────────
+              ALTER TABLE event_cultural_events
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0;
+
+              -- ── event_lunch_dinners ──────────────────────────────────────────────────────
+              ALTER TABLE event_lunch_dinners
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0;
+
+              -- ── event_ticket_categories ──────────────────────────────────────────────────
+              ALTER TABLE event_ticket_categories
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0;
+
+              -- ── event_registration ───────────────────────────────────────────────────────
+              ALTER TABLE event_registration
+                  ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_competitions DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_competitions DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_competitions DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_lunch_dinners DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_lunch_dinners DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_lunch_dinners DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS updated_by;
+
+  - changeSet:
+      id: "202612230310-022-v76__rename_event_tables_to_event_prefix"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V76__rename_event_tables_to_event_prefix.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V76: Standardise event-module table names to the event_ prefix.
+              --
+              -- PostgreSQL ALTER TABLE RENAME preserves all indexes, constraints,
+              -- triggers, and foreign-key references automatically — no manual FK
+              -- recreation is required.
+              --
+              -- Tables skipped (already have event_ prefix):
+              --   event_competitions, event_competition_age_groups, event_competition_categories,
+              --   event_cultural_events, event_cultural_performance_types, event_cultural_categories,
+              --   event_auction_bid, event_auction_item, event_booking_registrations,
+              --   event_donation, event_invoice, event_family_members, event_gallery_item,
+              --   event_media_category, event_media_day, event_pooja_user_registrations,
+              --   event_registration, event_program, event_venues, event_ticket_categories,
+              --   event_ticket_category_names, event_pooja_types, event_pooja_sevas,
+              --   event_lunch_dinners, event_lunch_dinner_menu_items
+
+              -- ── community_event → event_community ───────────────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event
+                  RENAME TO event_community;
+
+              -- ── community_event_expense → event_expense ──────────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_expense
+                  RENAME TO event_expense;
+
+              -- ── community_event_task → event_task ────────────────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_task
+                  RENAME TO event_task;
+
+              -- ── community_event_sponsor → event_sponsor ──────────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_sponsor
+                  RENAME TO event_sponsor;
+
+              -- ── community_event_notification → event_scheduled_notification ──────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_notification
+                  RENAME TO event_scheduled_notification;
+
+              -- ── community_event_volunteer → event_volunteer ──────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_volunteer
+                  RENAME TO event_volunteer;
+
+              -- ── community_event_meal_registration → event_meal_registrations ─────────────
+              ALTER TABLE IF EXISTS manacommunity.community_event_meal_registration
+                  RENAME TO event_meal_registrations;
+
+              -- ── community_event_activity_registration → event_activity_registrations ─────
+              ALTER TABLE IF EXISTS manacommunity.community_event_activity_registration
+                  RENAME TO event_activity_registrations;
+
+              -- ── pooja_schedule → event_pooja_schedule ────────────────────────────────────
+              ALTER TABLE IF EXISTS manacommunity.pooja_schedule
+                  RENAME TO event_pooja_schedule;
+
+              -- ── pooja_slot_reservation → event_pooja_slot_reservation ────────────────────
+              ALTER TABLE IF EXISTS manacommunity.pooja_slot_reservation
+                  RENAME TO event_pooja_slot_reservation;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230310-023-v77__pooja_reservation_token_fk_and_poojatype_updated_at"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V77__pooja_reservation_token_fk_and_poojatype_updated_at.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V77: token_number on event_pooja_slot_reservation, FK for reservation_id, updated_at on event_pooja_types
+
+              -- #12: Store token number on the reservation row so it can be returned on idempotency hits
+              ALTER TABLE event_pooja_slot_reservation
+                  ADD COLUMN IF NOT EXISTS token_number INTEGER DEFAULT 0;
+
+              -- #13: FK constraint from event_pooja_user_registrations.reservation_id → event_pooja_slot_reservation(id)
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (
+                      SELECT 1 FROM information_schema.table_constraints
+                      WHERE constraint_name = 'fk_epur_reservation_id'
+                        AND table_name       = 'event_pooja_user_registrations'
+                  ) THEN
+                      ALTER TABLE event_pooja_user_registrations
+                          ADD CONSTRAINT fk_epur_reservation_id
+                          FOREIGN KEY (reservation_id) REFERENCES event_pooja_slot_reservation(id) ON DELETE SET NULL;
+                  END IF;
+              END $$;
+
+              -- #25: Add updated_at to event_pooja_types (was only tracking created_at)
+              ALTER TABLE event_pooja_types
+                  ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP;
+
+              UPDATE event_pooja_types SET updated_at = created_at WHERE updated_at IS NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_pooja_slot_reservation DROP COLUMN IF EXISTS token_number;
+              ALTER TABLE event_pooja_types DROP COLUMN IF EXISTS updated_at;
+
+  - changeSet:
+      id: "202612230310-024-v78__cleanup_legacy_event_tables"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V78__cleanup_legacy_event_tables.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V78: Drop old legacy table names if they still exist anywhere to avoid ambiguity.
+
+              DROP TABLE IF EXISTS manacommunity.community_event_activity_registration CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_meal_registration CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_notification CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_volunteer CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_sponsor CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_expense CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event_task CASCADE;
+              DROP TABLE IF EXISTS manacommunity.pooja_slot_reservation CASCADE;
+              DROP TABLE IF EXISTS manacommunity.pooja_schedule CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_event CASCADE;
+
+              DROP TABLE IF EXISTS public.community_event_activity_registration CASCADE;
+              DROP TABLE IF EXISTS public.community_event_meal_registration CASCADE;
+              DROP TABLE IF EXISTS public.community_event_notification CASCADE;
+              DROP TABLE IF EXISTS public.community_event_volunteer CASCADE;
+              DROP TABLE IF EXISTS public.community_event_sponsor CASCADE;
+              DROP TABLE IF EXISTS public.community_event_expense CASCADE;
+              DROP TABLE IF EXISTS public.community_event_task CASCADE;
+              DROP TABLE IF EXISTS public.pooja_slot_reservation CASCADE;
+              DROP TABLE IF EXISTS public.pooja_schedule CASCADE;
+              DROP TABLE IF EXISTS public.community_event CASCADE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230310-025-v79__add_community_id_to_event_registration_tables"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V79__add_community_id_to_event_registration_tables.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE event_registration ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE event_meal_registrations ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE event_activity_registrations ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE event_pooja_schedule ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE event_pooja_slot_reservation ADD COLUMN IF NOT EXISTS community_id BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_registration DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE event_meal_registrations DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE event_activity_registrations DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE event_pooja_schedule DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE event_pooja_slot_reservation DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230310-026-v80__add_audit_columns_to_event_ticket_categories"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V80__add_audit_columns_to_event_ticket_categories.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V80: Ensure all audit columns (created_at, updated_at, created_by, updated_by)
+              -- exist on event_ticket_categories.
+
+              DO $$
+              BEGIN
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.tables
+                      WHERE table_name = 'event_ticket_categories'
+                  ) THEN
+                      ALTER TABLE event_ticket_categories
+                          ADD COLUMN IF NOT EXISTS created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                          ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                          ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                          ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0,
+                          ADD COLUMN IF NOT EXISTS community_id BIGINT;
+                  END IF;
+
+                  -- Also check manacommunity schema explicitly if schema-qualified
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.tables
+                      WHERE table_schema = 'manacommunity' AND table_name = 'event_ticket_categories'
+                  ) THEN
+                      ALTER TABLE manacommunity.event_ticket_categories
+                          ADD COLUMN IF NOT EXISTS created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                          ADD COLUMN IF NOT EXISTS updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                          ADD COLUMN IF NOT EXISTS created_by  BIGINT       NOT NULL DEFAULT 0,
+                          ADD COLUMN IF NOT EXISTS updated_by  BIGINT       NOT NULL DEFAULT 0,
+                          ADD COLUMN IF NOT EXISTS community_id BIGINT;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE event_ticket_categories DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE manacommunity.event_ticket_categories DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE manacommunity.event_ticket_categories DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE manacommunity.event_ticket_categories DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE manacommunity.event_ticket_categories DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE manacommunity.event_ticket_categories DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230310-027-v82__create_event_contacts_table"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V82__create_event_contacts_table.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_contacts
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V82: Create event_contacts table to normalize committee and event organizer contacts
+              -- from contacts_json column in event_community into a dedicated table.
+
+              DO $$
+              BEGIN
+                  CREATE TABLE IF NOT EXISTS manacommunity.event_contacts (
+                      id                BIGSERIAL PRIMARY KEY,
+                      event_id          BIGINT NOT NULL REFERENCES manacommunity.event_community(id) ON DELETE CASCADE,
+                      community_id      BIGINT,
+                      contact_code      VARCHAR(100),
+                      name              VARCHAR(150) NOT NULL,
+                      phone             VARCHAR(50),
+                      email             VARCHAR(100),
+                      role              VARCHAR(100),
+                      notes             VARCHAR(1000),
+                      display_order     INTEGER NOT NULL DEFAULT 1,
+                      is_primary        BOOLEAN NOT NULL DEFAULT FALSE,
+                      created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      updated_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      created_by        BIGINT NOT NULL DEFAULT 0,
+                      updated_by        BIGINT NOT NULL DEFAULT 0
+                  );
+
+                  CREATE INDEX IF NOT EXISTS idx_event_contacts_event_id ON manacommunity.event_contacts (event_id);
+                  CREATE INDEX IF NOT EXISTS idx_event_contacts_community_id ON manacommunity.event_contacts (community_id);
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.event_contacts CASCADE;
+
+  - changeSet:
+      id: "202612230310-028-v82_1__expand_family_member_avatar"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V82_1__expand_family_member_avatar.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V82: Expand avatar column in family_members table to TEXT
+              ALTER TABLE manacommunity.family_members ALTER COLUMN avatar TYPE TEXT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230310-029-v83__add_pooja_type_id_to_event_pooja_sevas"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V83__add_pooja_type_id_to_event_pooja_sevas.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V83: Add pooja_type_id column to event_pooja_sevas table and establish foreign key to event_pooja_types
+
+              ALTER TABLE event_pooja_sevas 
+              ADD COLUMN IF NOT EXISTS pooja_type_id BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_pooja_sevas_pooja_type_id ON event_pooja_sevas(pooja_type_id);
+
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (
+                      SELECT 1 FROM information_schema.table_constraints 
+                      WHERE constraint_name = 'fk_pooja_sevas_pooja_type'
+                  ) THEN
+                      ALTER TABLE event_pooja_sevas
+                      ADD CONSTRAINT fk_pooja_sevas_pooja_type
+                      FOREIGN KEY (pooja_type_id) REFERENCES event_pooja_types(id)
+                      ON DELETE SET NULL;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_pooja_sevas_pooja_type_id;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS pooja_type_id;
+
+  - changeSet:
+      id: "202612230310-030-v84__add_title_to_event_pooja_seva_time_slots"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V84__add_title_to_event_pooja_seva_time_slots.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- Migration V84: Add title column to event_pooja_seva_time_slots table for storing slot name
+
+              CREATE TABLE IF NOT EXISTS event_pooja_seva_time_slots (
+                  pooja_seva_id BIGINT NOT NULL,
+                  slot_date DATE,
+                  start_time VARCHAR(20),
+                  title VARCHAR(200),
+                  slot_count INT,
+                  CONSTRAINT fk_pooja_seva_time_slots FOREIGN KEY (pooja_seva_id) REFERENCES event_pooja_sevas(id) ON DELETE CASCADE
+              );
+
+              ALTER TABLE event_pooja_seva_time_slots ADD COLUMN IF NOT EXISTS title VARCHAR(200);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_seva_time_slots CASCADE;
+
+  - changeSet:
+      id: "202612230310-031-v85__add_end_time_to_event_pooja_seva_time_slots"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V85__add_end_time_to_event_pooja_seva_time_slots.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- Migration V85: Add end_time column to event_pooja_seva_time_slots table
+
+              CREATE TABLE IF NOT EXISTS event_pooja_seva_time_slots (
+                  pooja_seva_id BIGINT NOT NULL,
+                  slot_date DATE,
+                  start_time VARCHAR(20),
+                  end_time VARCHAR(20),
+                  title VARCHAR(200),
+                  slot_count INT,
+                  CONSTRAINT fk_pooja_seva_time_slots FOREIGN KEY (pooja_seva_id) REFERENCES event_pooja_sevas(id) ON DELETE CASCADE
+              );
+
+              ALTER TABLE event_pooja_seva_time_slots ADD COLUMN IF NOT EXISTS end_time VARCHAR(20);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_seva_time_slots CASCADE;
+
+  - changeSet:
+      id: "202612230310-032-v86__add_primary_key_id_to_event_pooja_seva_time_slots"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V86__add_primary_key_id_to_event_pooja_seva_time_slots.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V86: Add primary key id column to event_pooja_seva_time_slots table
+
+              CREATE TABLE IF NOT EXISTS event_pooja_seva_time_slots (
+                  id BIGSERIAL PRIMARY KEY,
+                  pooja_seva_id BIGINT NOT NULL,
+                  slot_date DATE,
+                  start_time VARCHAR(20),
+                  end_time VARCHAR(20),
+                  title VARCHAR(200),
+                  slot_count INT,
+                  CONSTRAINT fk_pooja_seva_time_slots FOREIGN KEY (pooja_seva_id) REFERENCES event_pooja_sevas(id) ON DELETE CASCADE
+              );
+
+              DO $$
+              BEGIN
+                  -- 1. Check if column id exists, if not add it as BIGSERIAL
+                  IF NOT EXISTS (
+                      SELECT 1 FROM information_schema.columns 
+                      WHERE table_name = 'event_pooja_seva_time_slots' AND column_name = 'id'
+                  ) THEN
+                      ALTER TABLE event_pooja_seva_time_slots ADD COLUMN id BIGSERIAL;
+                  END IF;
+
+                  -- 2. Check if primary key exists on event_pooja_seva_time_slots, if not add it
+                  IF NOT EXISTS (
+                      SELECT 1 FROM information_schema.table_constraints 
+                      WHERE table_name = 'event_pooja_seva_time_slots' AND constraint_type = 'PRIMARY KEY'
+                  ) THEN
+                      ALTER TABLE event_pooja_seva_time_slots ADD PRIMARY KEY (id);
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_seva_time_slots CASCADE;
+
+  - changeSet:
+      id: "202612230310-033-v87__add_needs_registration_to_sub_events"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V87__add_needs_registration_to_sub_events.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE event_pooja_sevas ADD COLUMN IF NOT EXISTS needs_registration BOOLEAN DEFAULT TRUE;
+              ALTER TABLE event_cultural_events ADD COLUMN IF NOT EXISTS needs_registration BOOLEAN DEFAULT TRUE;
+              ALTER TABLE event_competitions ADD COLUMN IF NOT EXISTS needs_registration BOOLEAN DEFAULT TRUE;
+              ALTER TABLE event_lunch_dinners ADD COLUMN IF NOT EXISTS needs_registration BOOLEAN DEFAULT TRUE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_pooja_sevas DROP COLUMN IF EXISTS needs_registration;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS needs_registration;
+              ALTER TABLE event_competitions DROP COLUMN IF EXISTS needs_registration;
+              ALTER TABLE event_lunch_dinners DROP COLUMN IF EXISTS needs_registration;
+
+  - changeSet:
+      id: "202612230310-034-v87_1__ensure_sequence_and_pk_on_event_pooja_seva_time_slots"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V87_1__ensure_sequence_and_pk_on_event_pooja_seva_time_slots.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V87: Ensure sequence, default nextval, and primary key on event_pooja_seva_time_slots
+
+              -- 1. Create dedicated sequence in manacommunity schema if it does not exist
+              CREATE SEQUENCE IF NOT EXISTS manacommunity.event_pooja_seva_time_slots_id_seq;
+
+              -- 2. Ensure column id exists in table
+              ALTER TABLE manacommunity.event_pooja_seva_time_slots 
+                  ADD COLUMN IF NOT EXISTS id BIGINT;
+
+              -- 3. Set default to nextval of the sequence
+              ALTER TABLE manacommunity.event_pooja_seva_time_slots 
+                  ALTER COLUMN id SET DEFAULT nextval('manacommunity.event_pooja_seva_time_slots_id_seq');
+
+              -- 4. Backfill any existing NULL ids from the sequence
+              UPDATE manacommunity.event_pooja_seva_time_slots 
+              SET id = nextval('manacommunity.event_pooja_seva_time_slots_id_seq') 
+              WHERE id IS NULL;
+
+              -- 5. Ensure id is NOT NULL
+              ALTER TABLE manacommunity.event_pooja_seva_time_slots 
+                  ALTER COLUMN id SET NOT NULL;
+
+              -- 6. Own sequence by table column
+              ALTER SEQUENCE manacommunity.event_pooja_seva_time_slots_id_seq 
+                  OWNED BY manacommunity.event_pooja_seva_time_slots.id;
+
+              -- 7. Ensure primary key constraint exists on id
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint 
+                      WHERE conrelid = 'manacommunity.event_pooja_seva_time_slots'::regclass 
+                      AND contype = 'p'
+                  ) THEN
+                      ALTER TABLE manacommunity.event_pooja_seva_time_slots ADD PRIMARY KEY (id);
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.event_pooja_seva_time_slots DROP COLUMN IF EXISTS id;
+
+  - changeSet:
+      id: "202612230310-035-v88__booking_engine_gap_fixes"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V88__booking_engine_gap_fixes.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V88: Fill booking-engine schema gaps (C-1, L-2, M-2)
+              -- C-1: Three entity columns mapped in Java but absent from previous migrations.
+              --       Without these, Hibernate validate mode (prod) throws SchemaManagementException at startup.
+              -- L-2: Persist token number on the registration row so it survives reservation purge.
+              -- M-2: Scope idempotency uniqueness to (key, schedule) so a retried key can't lock out a different slot.
+
+              -- ── C-1a: event_pooja_schedule ──────────────────────────────────────────────
+              ALTER TABLE event_pooja_schedule
+                  ADD COLUMN IF NOT EXISTS notes               VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS time_slot_config_id BIGINT;
+
+              -- ── C-1b + L-2: event_pooja_user_registrations ──────────────────────────────
+              ALTER TABLE event_pooja_user_registrations
+                  ADD COLUMN IF NOT EXISTS pooja_seva_time_slots_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS token_number             INTEGER;
+
+              -- ── M-2: Scope idempotency key to (key, schedule_id) ─────────────────────────
+              ALTER TABLE event_pooja_slot_reservation
+                  DROP CONSTRAINT IF EXISTS uq_psr_idempotency;
+
+              ALTER TABLE event_pooja_slot_reservation
+                  ADD CONSTRAINT IF NOT EXISTS uq_psr_idempotency_schedule
+                      UNIQUE (idempotency_key, schedule_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_pooja_schedule DROP COLUMN IF EXISTS notes;
+              ALTER TABLE event_pooja_schedule DROP COLUMN IF EXISTS time_slot_config_id;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS pooja_seva_time_slots_id;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS token_number;
+
+  - changeSet:
+      id: "202612230310-036-v88_1__add_end_time_to_event_pooja_sevas"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V88_1__add_end_time_to_event_pooja_sevas.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V88: Add end_time column to event_pooja_sevas
+
+              ALTER TABLE manacommunity.event_pooja_sevas 
+                  ADD COLUMN IF NOT EXISTS end_time TIME;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.event_pooja_sevas DROP COLUMN IF EXISTS end_time;
+
+  - changeSet:
+      id: "202612230310-037-v89__pooja_booking_guards"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V89__pooja_booking_guards.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V89: Backend guard gaps -- duplicate booking DB-level constraints (G-4)
+              --
+              -- G-4a: Prevent a user from having more than one non-cancelled registration
+              --       for the same Pooja schedule row.
+              --       Uses a partial index (WHERE status != 'CANCELLED') so cancelled rows
+              --       are excluded and a user can re-book after cancelling.
+              --
+              -- G-4b: Prevent a user from having more than one active (RESERVED or CONFIRMED)
+              --       reservation for the same schedule slot -- adds a DB-level race-condition
+              --       guard on top of the pessimistic-lock application check.
+              --
+              -- Note: Partial index syntax (WHERE clause) is PostgreSQL-specific.
+              --       On MySQL/MariaDB, remove the WHERE clause and rely solely on the
+              --       application-level check in EventPoojaUserRegistrationServiceImpl.
+
+              -- G-4a: event_pooja_user_registrations
+              -- Only enforce uniqueness on rows that are NOT cancelled.
+              -- Allows a user to cancel and then re-book the same slot.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pooja_reg_user_schedule_active
+                  ON event_pooja_user_registrations (user_id, schedule_id)
+                  WHERE status <> 'CANCELLED';
+
+              -- G-4b: event_pooja_slot_reservation
+              -- Enforce uniqueness only on rows that are RESERVED or CONFIRMED.
+              -- EXPIRED / CANCELLED rows are excluded so the seat can be re-reserved.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pooja_reservation_user_schedule_active
+                  ON event_pooja_slot_reservation (user_id, schedule_id)
+                  WHERE status IN ('RESERVED', 'CONFIRMED');
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_pooja_reg_user_schedule_active;
+              DROP INDEX IF EXISTS uq_pooja_reservation_user_schedule_active;
+
+  - changeSet:
+      id: "202612230310-038-v90__add_admin_override_audit_fields"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V90__add_admin_override_audit_fields.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Audit trail for admin-created / override bookings
+              -- registration_source: SELF (normal user), ADMIN (created by admin), IMPORT (bulk import)
+              -- registered_by:       ID of the admin who created the booking on behalf of someone else
+              -- override_used:       true when adminOverride=true bypassed capacity / duplicate checks
+              -- override_reason:     free-text reason the admin provided for the override
+
+              ALTER TABLE event_booking_registrations
+                  ADD COLUMN IF NOT EXISTS registration_source VARCHAR(20) NOT NULL DEFAULT 'SELF',
+                  ADD COLUMN IF NOT EXISTS registered_by        BIGINT,
+                  ADD COLUMN IF NOT EXISTS override_used        BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS override_reason      TEXT;
+
+              ALTER TABLE event_pooja_user_registrations
+                  ADD COLUMN IF NOT EXISTS registration_source VARCHAR(20) NOT NULL DEFAULT 'SELF',
+                  ADD COLUMN IF NOT EXISTS registered_by        BIGINT,
+                  ADD COLUMN IF NOT EXISTS override_used        BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS override_reason      TEXT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS registration_source;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS registered_by;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS override_used;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS override_reason;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS registration_source;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS registered_by;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS override_used;
+              ALTER TABLE event_pooja_user_registrations DROP COLUMN IF EXISTS override_reason;
+
+  - changeSet:
+      id: "202612230310-039-v91__add_pooja_booking_unique_constraint"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V91__add_pooja_booking_unique_constraint.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Enforce one active booking per user per schedule slot at the DB level.
+              -- Application-level guards (existsByUserIdAndScheduleIdAndStatusNot) have a race window;
+              -- this partial unique index closes it completely.
+              --
+              -- The index is partial: it only covers rows where status is active (not CANCELLED / EXPIRED)
+              -- and both columns are non-null, so legacy rows without schedule_id are unaffected.
+
+              -- Step 1: de-duplicate any existing active doubles — keep the earliest booking per pair.
+              DELETE FROM event_pooja_user_registrations
+              WHERE id NOT IN (
+                  SELECT MIN(id)
+                  FROM event_pooja_user_registrations
+                  WHERE user_id    IS NOT NULL
+                    AND schedule_id IS NOT NULL
+                    AND status NOT IN ('CANCELLED', 'EXPIRED')
+                  GROUP BY user_id, schedule_id
+              )
+              AND user_id     IS NOT NULL
+              AND schedule_id IS NOT NULL
+              AND status NOT IN ('CANCELLED', 'EXPIRED');
+
+              -- Step 2: create the index.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_pooja_booking_active
+                  ON event_pooja_user_registrations (user_id, schedule_id)
+                  WHERE status NOT IN ('CANCELLED', 'EXPIRED')
+                    AND user_id    IS NOT NULL
+                    AND schedule_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_pooja_booking_active;
+
+  - changeSet:
+      id: "202612230310-040-v92__create_pooja_booking_participants"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V92__create_pooja_booking_participants.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_pooja_booking_participants
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Replaces the JSON blob in event_pooja_user_registrations.attending_devotees with proper rows.
+              -- attending_devotees is kept for backwards compatibility; participants table is authoritative.
+
+              CREATE TABLE IF NOT EXISTS event_pooja_booking_participants (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  registration_id BIGINT       NOT NULL,
+                  name            VARCHAR(255) NOT NULL,
+                  gotram          VARCHAR(100),
+                  nakshatra       VARCHAR(100),
+                  relation        VARCHAR(50),        -- head / spouse / child / parent / other
+                  qr_code_url     TEXT,
+                  checked_in      BOOLEAN      NOT NULL DEFAULT FALSE,
+                  checked_in_at   TIMESTAMP,
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_epbp_registration
+                      FOREIGN KEY (registration_id)
+                      REFERENCES event_pooja_user_registrations(id)
+                      ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_epbp_registration_id
+                  ON event_pooja_booking_participants (registration_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_pooja_booking_participants CASCADE;
+
+  - changeSet:
+      id: "202612230310-041-v93__add_status_to_pooja_seva_time_slots"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V93__add_status_to_pooja_seva_time_slots.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Admin-visible status for a config-level time slot.
+              -- OPEN   → available for booking (default)
+              -- BLOCKED → admin has temporarily disabled this slot (no new bookings; existing ones unaffected)
+              -- CLOSED  → permanently closed; will not be included when auto-creating schedule rows
+              ALTER TABLE event_pooja_seva_time_slots
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'OPEN';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_pooja_seva_time_slots DROP COLUMN IF EXISTS status;
+
+  - changeSet:
+      id: "202612230310-042-v95__cultural_events_schema_improvements"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V95__cultural_events_schema_improvements.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add status lifecycle field to cultural sub-events
+              ALTER TABLE event_cultural_events
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'PENDING';
+
+              -- Add capacity tracking (needed once registration flow is active)
+              ALTER TABLE event_cultural_events
+                  ADD COLUMN IF NOT EXISTS capacity INT;
+
+              -- Add sort_order so admins can define program schedule sequence
+              ALTER TABLE event_cultural_events
+                  ADD COLUMN IF NOT EXISTS sort_order INT;
+
+              -- Fix: has_backtrack was defaulting to TRUE; most performances don't use a backing track
+              ALTER TABLE event_cultural_events
+                  ALTER COLUMN has_backtrack SET DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS status;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS capacity;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS sort_order;
+
+  - changeSet:
+      id: "202612230310-043-v96__cultural_registrations_table"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V96__cultural_registrations_table.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_cultural_registrations
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Dedicated registration table for cultural sub-events.
+              -- Replaces the generic event_booking_registrations path for cultural-prefixed activity IDs.
+
+              CREATE TABLE IF NOT EXISTS event_cultural_registrations (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  reg_code             VARCHAR(100) NOT NULL UNIQUE,
+                  cultural_event_id    BIGINT       NOT NULL,
+                  main_event_id        BIGINT,
+                  community_id         BIGINT,
+                  user_id              BIGINT,
+                  participant_name     VARCHAR(255) NOT NULL,
+                  gotram               VARCHAR(100),
+                  devotee_count        INT          NOT NULL DEFAULT 1,
+                  members_json         TEXT,
+                  status               VARCHAR(20)  NOT NULL DEFAULT 'CONFIRMED',
+                  registration_source  VARCHAR(20)  NOT NULL DEFAULT 'SELF',
+                  registered_by        BIGINT,
+                  override_used        BOOLEAN      NOT NULL DEFAULT FALSE,
+                  qr_code_url          VARCHAR(500),
+                  checked_in           BOOLEAN      NOT NULL DEFAULT FALSE,
+                  checked_in_at        TIMESTAMP,
+                  cancellation_reason  VARCHAR(500),
+                  cancelled_at         TIMESTAMP,
+                  created_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP,
+                  created_by           BIGINT,
+                  updated_by           BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ecr_cultural_event_id ON event_cultural_registrations (cultural_event_id);
+              CREATE INDEX IF NOT EXISTS idx_ecr_user_id           ON event_cultural_registrations (user_id);
+              CREATE INDEX IF NOT EXISTS idx_ecr_main_event_id     ON event_cultural_registrations (main_event_id);
+              CREATE INDEX IF NOT EXISTS idx_ecr_status            ON event_cultural_registrations (status);
+              CREATE INDEX IF NOT EXISTS idx_ecr_community_id      ON event_cultural_registrations (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_cultural_registrations CASCADE;
+
+  - changeSet:
+      id: "202612230310-044-v97__cultural_events_reg_deadline"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V97__cultural_events_reg_deadline.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add registration deadline to cultural sub-events (mirrors the reg_deadline already on event_competitions).
+              -- Allows admins to close registration before the event date.
+
+              ALTER TABLE event_cultural_events
+                  ADD COLUMN IF NOT EXISTS reg_deadline DATE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_cultural_events DROP COLUMN IF EXISTS reg_deadline;
+
+  - changeSet:
+      id: "202612230310-045-v99__add_flat_number_to_event_donation"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V99__add_flat_number_to_event_donation.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE event_donation
+                  ADD COLUMN IF NOT EXISTS flat_number VARCHAR(50);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_donation DROP COLUMN IF EXISTS flat_number;
+
+  - changeSet:
+      id: "202612230310-046-v198__add_registration_wizard_fields"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V198__add_registration_wizard_fields.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add wizard fields captured by the Eventify-style registration flow
+              ALTER TABLE event_booking_registrations
+                  ADD COLUMN IF NOT EXISTS phone       VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS email       VARCHAR(255),
+                  ADD COLUMN IF NOT EXISTS ticket_type VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS notes       TEXT,
+                  ADD COLUMN IF NOT EXISTS agreed      BOOLEAN NOT NULL DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS phone;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS email;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS ticket_type;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS notes;
+              ALTER TABLE event_booking_registrations DROP COLUMN IF EXISTS agreed;
+
+  - changeSet:
+      id: "202612230310-047-v614__experiences_persistence"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V614__experiences_persistence.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V614: Persistent Experiences, Bookings, Waitlist, Refunds, Reviews & User Interests
+
+              CREATE TABLE IF NOT EXISTS experiences (
+                  id VARCHAR(64) PRIMARY KEY,
+                  community_id BIGINT,
+                  organizer_user_id BIGINT,
+                  title VARCHAR(200) NOT NULL,
+                  category VARCHAR(40) NOT NULL,
+                  emoji VARCHAR(20),
+                  backdrop_color VARCHAR(20),
+                  description TEXT,
+                  organizer_name VARCHAR(120),
+                  organizer_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                  venue VARCHAR(200),
+                  venue_area VARCHAR(120),
+                  start_date VARCHAR(40),
+                  start_time VARCHAR(20),
+                  duration_mins INTEGER,
+                  is_free BOOLEAN NOT NULL DEFAULT FALSE,
+                  price_individual INTEGER,
+                  price_group INTEGER,
+                  group_min_size INTEGER,
+                  group_current_size INTEGER,
+                  group_deadline VARCHAR(40),
+                  visibility VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                  community_tag VARCHAR(80),
+                  capacity INTEGER NOT NULL DEFAULT 50,
+                  registered_count INTEGER NOT NULL DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'UPCOMING',
+                  is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+                  tags_csv TEXT,
+                  age_suitability VARCHAR(80),
+                  refund_policy VARCHAR(160),
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_experiences_community ON experiences(community_id);
+              CREATE INDEX IF NOT EXISTS idx_experiences_category ON experiences(category);
+
+              CREATE TABLE IF NOT EXISTS experience_bookings (
+                  booking_id VARCHAR(64) PRIMARY KEY,
+                  experience_id VARCHAR(64) NOT NULL REFERENCES experiences(id) ON DELETE CASCADE,
+                  user_id BIGINT,
+                  community_id BIGINT,
+                  resident_name VARCHAR(120),
+                  resident_phone VARCHAR(30),
+                  ticket_type VARCHAR(30) NOT NULL DEFAULT 'GENERAL',
+                  attendee_count INTEGER NOT NULL DEFAULT 1,
+                  total_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  original_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  discount_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  coupon_code VARCHAR(40),
+                  status VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
+                  booked_at VARCHAR(40),
+                  qr_data VARCHAR(255),
+                  refund_status VARCHAR(30) NOT NULL DEFAULT 'NONE',
+                  checked_in BOOLEAN NOT NULL DEFAULT FALSE,
+                  checked_in_at VARCHAR(40),
+                  family_members_json TEXT,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_exp_bookings_exp ON experience_bookings(experience_id);
+              CREATE INDEX IF NOT EXISTS idx_exp_bookings_user ON experience_bookings(user_id);
+
+              CREATE TABLE IF NOT EXISTS experience_waitlist (
+                  waitlist_id VARCHAR(64) PRIMARY KEY,
+                  experience_id VARCHAR(64) NOT NULL REFERENCES experiences(id) ON DELETE CASCADE,
+                  user_id BIGINT,
+                  position INTEGER NOT NULL,
+                  name VARCHAR(120),
+                  phone VARCHAR(30),
+                  joined_at VARCHAR(40),
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_exp_waitlist_exp ON experience_waitlist(experience_id, position);
+
+              CREATE TABLE IF NOT EXISTS experience_refunds (
+                  refund_id VARCHAR(64) PRIMARY KEY,
+                  booking_id VARCHAR(64) NOT NULL,
+                  user_id BIGINT,
+                  reason TEXT,
+                  amount_requested NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'REQUESTED',
+                  requested_at VARCHAR(40),
+                  estimated_days INTEGER NOT NULL DEFAULT 5,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_exp_refunds_booking ON experience_refunds(booking_id);
+
+              CREATE TABLE IF NOT EXISTS experience_reviews (
+                  review_id VARCHAR(64) PRIMARY KEY,
+                  experience_id VARCHAR(64) NOT NULL,
+                  user_id BIGINT,
+                  reviewer_name VARCHAR(120),
+                  reviewer_initials VARCHAR(10),
+                  rating DOUBLE PRECISION NOT NULL,
+                  title VARCHAR(200),
+                  body TEXT,
+                  attended_date VARCHAR(40),
+                  created_at VARCHAR(40),
+                  helpful_count INTEGER NOT NULL DEFAULT 0,
+                  verified_attendee BOOLEAN NOT NULL DEFAULT TRUE,
+                  photos_count INTEGER NOT NULL DEFAULT 0
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_exp_reviews_exp ON experience_reviews(experience_id);
+
+              CREATE TABLE IF NOT EXISTS experience_user_interests (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT NOT NULL UNIQUE,
+                  interests_csv TEXT,
+                  updated_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS experience_user_interests CASCADE;
+              DROP TABLE IF EXISTS experience_reviews CASCADE;
+              DROP TABLE IF EXISTS experience_refunds CASCADE;
+              DROP TABLE IF EXISTS experience_waitlist CASCADE;
+              DROP TABLE IF EXISTS experience_bookings CASCADE;
+              DROP TABLE IF EXISTS experiences CASCADE;
+
+  - changeSet:
+      id: "202612230310-048-v742__event_sponsor_leads"
+      author: "mana-community-dev"
+      labels: "events,pooja,experiences,v2.1"
+      context: "default"
+      comment: "Sync from service V742__event_sponsor_leads.sql"
+      logicalFilePath: "db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Sponsor stalls at community events: each sponsor gets a QR code for its stall; an attendee who scans it
+              -- chooses whether to share their phone number with that sponsor. One lead per attendee per sponsor.
+              CREATE TABLE IF NOT EXISTS event_sponsor_stall_code (
+                  sponsor_id  BIGINT       PRIMARY KEY,
+                  code        VARCHAR(40)  NOT NULL UNIQUE,
+                  created_at  TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS event_sponsor_lead (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  sponsor_id      BIGINT       NOT NULL,
+                  event_id        BIGINT,
+                  community_id    BIGINT       NOT NULL,
+                  user_id         BIGINT       NOT NULL,
+                  name            VARCHAR(150) NOT NULL,
+                  phone           VARCHAR(20),
+                  shared_contact  BOOLEAN      NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_event_sponsor_lead UNIQUE (sponsor_id, user_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_event_sponsor_lead_sponsor ON event_sponsor_lead(sponsor_id, created_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS event_sponsor_lead CASCADE;
+              DROP TABLE IF EXISTS event_sponsor_stall_code CASCADE;

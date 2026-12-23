@@ -19,3 +19,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/payments/tables/202511190024-payment-enhancements.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/payments/tables/202612230330-payments-insurance-gateways-splits.yaml
+      relativeToChangelogFile: false

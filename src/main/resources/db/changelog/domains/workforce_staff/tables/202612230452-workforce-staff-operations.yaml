@@ -1,0 +1,884 @@
+databaseChangeLog:
+  # Society & Household Staff Core, Shifts, Checkpoints, Vendor Billing & Termination (V337-V751)
+
+  - changeSet:
+      id: "202612230452-001-v364__staff_attendance"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V364__staff_attendance.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE attendance_status AS ENUM ('PRESENT','ABSENT','HALF_DAY','ON_LEAVE');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE leave_status AS ENUM ('PENDING','APPROVED','REJECTED','CANCELLED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE leave_type AS ENUM ('SICK','CASUAL','EARNED','UNPAID');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS staff_shift (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  staff_user_id   BIGINT NOT NULL,
+                  shift_date      DATE NOT NULL,
+                  expected_start  TIME NOT NULL,
+                  expected_end    TIME NOT NULL,
+                  actual_start    TIMESTAMP,
+                  actual_end      TIMESTAMP,
+                  status          attendance_status NOT NULL DEFAULT 'ABSENT',
+                  marked_by       BIGINT,
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE(community_id, staff_user_id, shift_date)
+              );
+
+              CREATE TABLE IF NOT EXISTS staff_leave_request (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  staff_user_id   BIGINT NOT NULL,
+                  leave_type      leave_type NOT NULL,
+                  from_date       DATE NOT NULL,
+                  to_date         DATE NOT NULL,
+                  reason          TEXT,
+                  status          leave_status NOT NULL DEFAULT 'PENDING',
+                  reviewed_by     BIGINT,
+                  reviewed_at     TIMESTAMP,
+                  review_notes    TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_staff_shift_comm ON staff_shift(community_id, shift_date);
+              CREATE INDEX IF NOT EXISTS idx_staff_shift_user ON staff_shift(staff_user_id, shift_date);
+              CREATE INDEX IF NOT EXISTS idx_leave_comm       ON staff_leave_request(community_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_leave_request CASCADE;
+              DROP TABLE IF EXISTS staff_shift CASCADE;
+              DROP TYPE IF EXISTS leave_type;
+              DROP TYPE IF EXISTS leave_status;
+              DROP TYPE IF EXISTS attendance_status;
+
+  - changeSet:
+      id: "202612230452-002-v406__household_staff_link"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V406__household_staff_link.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: household_staff_link
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V406: Home help staff linked to residential flats
+              -- Full staff registry (attendance, tasks) will be added by ops agent separately
+
+              CREATE TABLE IF NOT EXISTS household_staff_link (
+                id              BIGSERIAL PRIMARY KEY,
+                flat_id         BIGINT NOT NULL REFERENCES community_flat(id),
+                staff_name      VARCHAR(200) NOT NULL,
+                staff_type      VARCHAR(30) NOT NULL, -- MAID, COOK, DRIVER, NANNY, GARDENER, OTHER
+                phone           VARCHAR(20),
+                external_ref_id BIGINT,              -- FK to full staff registry when added
+                active          BOOLEAN NOT NULL DEFAULT TRUE,
+                since_date      DATE,
+                created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_staff_link_flat   ON household_staff_link(flat_id);
+              CREATE INDEX IF NOT EXISTS idx_staff_link_active ON household_staff_link(flat_id, active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS household_staff_link CASCADE;
+
+  - changeSet:
+      id: "202612230452-003-v408__staff_household_tasks"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V408__staff_household_tasks.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V406: Domestic staff household links and resident-assigned tasks
+              -- Extends the existing domestic_staff (homeservices module) table.
+
+              CREATE TABLE IF NOT EXISTS staff_household_link (
+                  id               BIGSERIAL PRIMARY KEY,
+                  staff_id         BIGINT NOT NULL,           -- references domestic_staff(id)
+                  community_id     BIGINT NOT NULL,
+                  resident_user_id BIGINT NOT NULL,
+                  flat_number      VARCHAR(50),
+                  schedule         JSONB,  -- {"mon":["08:00-10:00"],"wed":["08:00-10:00"]}
+                  since_date       DATE,
+                  active           BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE(staff_id, resident_user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_staff_household_resident ON staff_household_link(resident_user_id, active);
+              CREATE INDEX IF NOT EXISTS idx_staff_household_staff    ON staff_household_link(staff_id, active);
+              CREATE INDEX IF NOT EXISTS idx_staff_household_community ON staff_household_link(community_id);
+
+              CREATE TABLE IF NOT EXISTS staff_task (
+                  id               BIGSERIAL PRIMARY KEY,
+                  staff_id         BIGINT NOT NULL,           -- references domestic_staff(id)
+                  assigned_by      BIGINT NOT NULL,           -- resident user_id
+                  community_id     BIGINT NOT NULL,
+                  title            VARCHAR(300) NOT NULL,
+                  description      TEXT,
+                  due_date         DATE,
+                  status           VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                                   -- OPEN, IN_PROGRESS, DONE, CANCELLED
+                  completed_at     TIMESTAMPTZ,
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_staff_task_staff       ON staff_task(staff_id, status);
+              CREATE INDEX IF NOT EXISTS idx_staff_task_resident    ON staff_task(assigned_by, status);
+              CREATE INDEX IF NOT EXISTS idx_staff_task_community   ON staff_task(community_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_task CASCADE;
+              DROP TABLE IF EXISTS staff_household_link CASCADE;
+
+  - changeSet:
+      id: "202612230452-004-v528__daily_help_patrol_hyperlocal_marketplace"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V528__daily_help_patrol_hyperlocal_marketplace.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Daily Help Cross-Society Attendance, Guard Patrol Security, and Hyperlocal S2 Marketplace
+
+              -- 1. Daily Help Cross-Society & Private Flat Contracts
+              CREATE TABLE IF NOT EXISTS manacommunity.global_staff_profile (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  staff_uuid           VARCHAR(64) NOT NULL UNIQUE,
+                  phone_hash           VARCHAR(64) NOT NULL UNIQUE,
+                  masked_phone         VARCHAR(20) NOT NULL,
+                  display_name         VARCHAR(120) NOT NULL,
+                  primary_category     VARCHAR(30) NOT NULL,
+                  aggregate_rating     NUMERIC(3, 2) NOT NULL DEFAULT 5.00,
+                  rating_sample_size   INT NOT NULL DEFAULT 0,
+                  created_at           TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.society_staff_affiliation (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  staff_id             BIGINT NOT NULL REFERENCES manacommunity.global_staff_profile(id) ON DELETE RESTRICT,
+                  community_id         BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  local_badge_id       VARCHAR(32) NOT NULL,
+                  current_gate_state   VARCHAR(10) NOT NULL DEFAULT 'OUT',
+                  last_gate_event_at   TIMESTAMP,
+                  status               VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  created_at           TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_society_staff UNIQUE (community_id, staff_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_society_staff_comm ON manacommunity.society_staff_affiliation(community_id, status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.flat_staff_contract (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  affiliation_id              BIGINT NOT NULL REFERENCES manacommunity.society_staff_affiliation(id) ON DELETE RESTRICT,
+                  community_id                BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  flat_id                     BIGINT NOT NULL,
+                  resident_id                 BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  service_type                VARCHAR(30) NOT NULL,
+                  days_of_week_mask           INT NOT NULL DEFAULT 127,
+                  scheduled_start_time        TIME NOT NULL,
+                  scheduled_end_time          TIME NOT NULL,
+                  monthly_stipend             NUMERIC(10, 2) NOT NULL,
+                  leave_allowance_per_month   INT NOT NULL DEFAULT 2,
+                  deduction_policy            VARCHAR(30) NOT NULL DEFAULT 'WORKING_DAYS_PRO_RATA',
+                  is_active                   BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at                  TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_flat_staff_contract UNIQUE (flat_id, affiliation_id, service_type)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_flat_staff_contract_lookup ON manacommunity.flat_staff_contract(community_id, flat_id, is_active);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.flat_attendance_session (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  contract_id                 BIGINT NOT NULL REFERENCES manacommunity.flat_staff_contract(id) ON DELETE CASCADE,
+                  work_date                   DATE NOT NULL,
+                  attendance_status           VARCHAR(20) NOT NULL,
+                  scheduled_minutes           INT NOT NULL,
+                  society_dwell_minutes       INT DEFAULT 0,
+                  pro_rata_multiplier         NUMERIC(3, 2) NOT NULL DEFAULT 1.00,
+                  resident_override_status    VARCHAR(20),
+                  override_reason             VARCHAR(255),
+                  reconciled_at               TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_flat_attendance_session UNIQUE (contract_id, work_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_flat_attendance_contract_date ON manacommunity.flat_attendance_session(contract_id, work_date);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.staff_monthly_salary_ledger (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  contract_id                 BIGINT NOT NULL REFERENCES manacommunity.flat_staff_contract(id) ON DELETE CASCADE,
+                  billing_month               VARCHAR(7) NOT NULL,
+                  calendar_days               INT NOT NULL,
+                  scheduled_working_days      INT NOT NULL,
+                  present_days                INT NOT NULL,
+                  paid_leave_days             INT NOT NULL,
+                  unpaid_absence_days         INT NOT NULL,
+                  base_stipend                NUMERIC(10, 2) NOT NULL,
+                  pro_rata_deduction          NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+                  net_payable                 NUMERIC(10, 2) NOT NULL,
+                  payment_status              VARCHAR(20) NOT NULL DEFAULT 'UNPAID',
+                  calculated_at               TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_staff_monthly_salary UNIQUE (contract_id, billing_month)
+              );
+
+              -- 2. Guard Patrols & Anti-Spoofing Verification
+              CREATE TABLE IF NOT EXISTS manacommunity.patrol_checkpoint_node (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  community_id                BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  route_name                  VARCHAR(100) NOT NULL,
+                  sequence_order              INT NOT NULL,
+                  name                        VARCHAR(100) NOT NULL,
+                  latitude                    NUMERIC(10, 7) NOT NULL,
+                  longitude                   NUMERIC(10, 7) NOT NULL,
+                  geofence_radius_meters      INT NOT NULL DEFAULT 25,
+                  tag_type                    VARCHAR(20) NOT NULL DEFAULT 'NTAG_424_DNA',
+                  nfc_tag_uid                 VARCHAR(32),
+                  nfc_key_secret              VARCHAR(64),
+                  last_known_tap_counter      BIGINT NOT NULL DEFAULT 0,
+                  expected_offset_minutes     INT NOT NULL DEFAULT 0,
+                  allowed_grace_minutes       INT NOT NULL DEFAULT 10,
+                  is_active                   BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at                  TIMESTAMP NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_checkpoint_route_seq UNIQUE (community_id, route_name, sequence_order)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.patrol_scan_audit (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  community_id                BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  checkpoint_id               BIGINT NOT NULL REFERENCES manacommunity.patrol_checkpoint_node(id) ON DELETE CASCADE,
+                  guard_user_id               BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  shift_id                    BIGINT,
+                  scanned_at_device_boot_ms   BIGINT NOT NULL,
+                  server_received_at          TIMESTAMP NOT NULL DEFAULT NOW(),
+                  latitude                    NUMERIC(10, 7) NOT NULL,
+                  longitude                   NUMERIC(10, 7) NOT NULL,
+                  gps_accuracy_meters         NUMERIC(6, 2),
+                  is_mock_detected            BOOLEAN NOT NULL DEFAULT FALSE,
+                  nfc_counter_verified        BOOLEAN NOT NULL DEFAULT TRUE,
+                  ble_beacon_verified         BOOLEAN NOT NULL DEFAULT TRUE,
+                  kinematic_speed_kmh         NUMERIC(5, 2),
+                  scan_validity_status        VARCHAR(30) NOT NULL,
+                  rejection_reason            VARCHAR(255)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_patrol_scan_audit_comm ON manacommunity.patrol_scan_audit(community_id, shift_id, server_received_at DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.patrol_breach_incident (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  community_id                BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  checkpoint_id               BIGINT NOT NULL REFERENCES manacommunity.patrol_checkpoint_node(id) ON DELETE CASCADE,
+                  guard_user_id               BIGINT,
+                  shift_id                    BIGINT,
+                  expected_deadline           TIMESTAMP NOT NULL,
+                  breach_type                 VARCHAR(30) NOT NULL,
+                  escalation_status           VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+                  triggered_at                TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              -- 3. Hyperlocal S2 Marketplace
+              CREATE TABLE IF NOT EXISTS manacommunity.market_cluster_listing (
+                  id                          BIGSERIAL PRIMARY KEY,
+                  community_id                BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  seller_user_id              BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  title                       VARCHAR(150) NOT NULL,
+                  description                 TEXT NOT NULL,
+                  category                    VARCHAR(40) NOT NULL,
+                  price                       NUMERIC(10, 2) NOT NULL,
+                  visibility_scope            VARCHAR(20) NOT NULL DEFAULT 'CLUSTER_3KM',
+                  latitude                    NUMERIC(10, 7) NOT NULL,
+                  longitude                   NUMERIC(10, 7) NOT NULL,
+                  s2_cell_id_l13              VARCHAR(16) NOT NULL,
+                  seller_trust_score          NUMERIC(3, 2) NOT NULL DEFAULT 1.00,
+                  is_seller_verified_resident BOOLEAN NOT NULL DEFAULT TRUE,
+                  moderation_status           VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  fraud_risk_score            NUMERIC(3, 2) NOT NULL DEFAULT 0.00,
+                  report_count                INT NOT NULL DEFAULT 0,
+                  expires_at                  TIMESTAMP NOT NULL,
+                  created_at                  TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_market_cluster_s2 ON manacommunity.market_cluster_listing(s2_cell_id_l13, moderation_status, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_market_cluster_comm_cat ON manacommunity.market_cluster_listing(community_id, category, moderation_status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.market_cluster_listing CASCADE;
+              DROP TABLE IF EXISTS manacommunity.patrol_breach_incident CASCADE;
+              DROP TABLE IF EXISTS manacommunity.patrol_scan_audit CASCADE;
+              DROP TABLE IF EXISTS manacommunity.patrol_checkpoint_node CASCADE;
+              DROP TABLE IF EXISTS manacommunity.staff_monthly_salary_ledger CASCADE;
+              DROP TABLE IF EXISTS manacommunity.flat_attendance_session CASCADE;
+              DROP TABLE IF EXISTS manacommunity.flat_staff_contract CASCADE;
+              DROP TABLE IF EXISTS manacommunity.society_staff_affiliation CASCADE;
+              DROP TABLE IF EXISTS manacommunity.global_staff_profile CASCADE;
+
+  - changeSet:
+      id: "202612230452-005-v564__staff_core"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V564__staff_core.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Staff member and multi-site assignment
+              CREATE TABLE IF NOT EXISTS staff_member (
+                  id                         BIGSERIAL PRIMARY KEY,
+                  community_id               BIGINT       NOT NULL,
+                  full_name                  VARCHAR(200) NOT NULL,
+                  phone                      VARCHAR(20)  NOT NULL,
+                  email                      VARCHAR(200),
+                  employee_code              VARCHAR(50)  NOT NULL,
+                  category                   VARCHAR(40)  NOT NULL,
+                  status                     VARCHAR(30)  NOT NULL DEFAULT 'ACTIVE',
+                  hire_date                  DATE,
+                  -- guard
+                  license_number             VARCHAR(100),
+                  weapon_permit              BOOLEAN      NOT NULL DEFAULT FALSE,
+                  assigned_gate              VARCHAR(100),
+                  patrol_route               VARCHAR(500),
+                  police_verification_status VARCHAR(20),
+                  -- housekeeping
+                  assigned_blocks            VARCHAR(500),
+                  cleaning_schedule          VARCHAR(200),
+                  supply_kit                 VARCHAR(200),
+                  -- maintenance
+                  skillset                   VARCHAR(500),
+                  tools_issued               VARCHAR(500),
+                  complaint_queue_id         BIGINT,
+                  -- vendor deployed
+                  vendor_id                  BIGINT,
+                  vendor_contract_ref        VARCHAR(100),
+                  billable_rate              DECIMAL(12, 2),
+                  replacement_policy         VARCHAR(100),
+                  created_at                 TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at                 TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uk_staff_code UNIQUE (employee_code)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_staff_community ON staff_member (community_id);
+              CREATE INDEX IF NOT EXISTS idx_staff_category  ON staff_member (community_id, category);
+              CREATE INDEX IF NOT EXISTS idx_staff_vendor    ON staff_member (vendor_id);
+
+              CREATE TABLE IF NOT EXISTS staff_assignment (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  staff_id            BIGINT       NOT NULL,
+                  community_id        BIGINT       NOT NULL,
+                  role                VARCHAR(100),
+                  shift_definition_id BIGINT,
+                  start_date          DATE         NOT NULL,
+                  end_date            DATE,
+                  is_primary          BOOLEAN      NOT NULL DEFAULT FALSE,
+                  is_active           BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sa_staff     ON staff_assignment (staff_id);
+              CREATE INDEX IF NOT EXISTS idx_sa_community ON staff_assignment (community_id);
+              CREATE INDEX IF NOT EXISTS idx_sa_active    ON staff_assignment (staff_id, is_active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_assignment CASCADE;
+              DROP TABLE IF EXISTS staff_member CASCADE;
+
+  - changeSet:
+      id: "202612230452-006-v565__staff_shift_definition"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V565__staff_shift_definition.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: staff_shift_definition
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Shift punch-to-status mapping
+              CREATE TABLE IF NOT EXISTS staff_shift_definition (
+                  id                       BIGSERIAL PRIMARY KEY,
+                  community_id             BIGINT       NOT NULL,
+                  name                     VARCHAR(100) NOT NULL,
+                  shift_start              TIME         NOT NULL,
+                  shift_end                TIME         NOT NULL,
+                  duration_hours           DECIMAL(4,1) NOT NULL DEFAULT 8.0,
+                  late_threshold_minutes   INT          NOT NULL DEFAULT 15,
+                  absent_threshold_minutes INT          NOT NULL DEFAULT 120,
+                  is_active                BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at               TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ssd_community ON staff_shift_definition (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_shift_definition CASCADE;
+
+  - changeSet:
+      id: "202612230452-007-v566__staff_attendance_anomaly"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V566__staff_attendance_anomaly.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: staff_attendance_anomaly
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_attendance_anomaly (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  staff_id            BIGINT       NOT NULL,
+                  community_id        BIGINT       NOT NULL,
+                  anomaly_type        VARCHAR(50)  NOT NULL,
+                  severity            VARCHAR(10)  NOT NULL DEFAULT 'MEDIUM',
+                  details             VARCHAR(1000),
+                  attendance_punch_id BIGINT,
+                  status              VARCHAR(20)  NOT NULL DEFAULT 'FLAGGED',
+                  flagged_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  reviewed_at         TIMESTAMP,
+                  reviewed_by         BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_saa_community_status ON staff_attendance_anomaly (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_saa_staff            ON staff_attendance_anomaly (staff_id);
+              CREATE INDEX IF NOT EXISTS idx_saa_type             ON staff_attendance_anomaly (staff_id, anomaly_type);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_attendance_anomaly CASCADE;
+
+  - changeSet:
+      id: "202612230452-008-v567__staff_checkpoint_qr_token"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V567__staff_checkpoint_qr_token.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: staff_checkpoint_qr_token
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_checkpoint_qr_token (
+                  id            BIGSERIAL PRIMARY KEY,
+                  community_id  BIGINT       NOT NULL,
+                  location_id   BIGINT       NOT NULL,
+                  location_name VARCHAR(200),
+                  token_date    DATE         NOT NULL,
+                  token_hash    VARCHAR(64)  NOT NULL,
+                  created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uk_checkpoint_date UNIQUE (community_id, location_id, token_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_qr_hash_date ON staff_checkpoint_qr_token (token_hash, token_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_checkpoint_qr_token CASCADE;
+
+  - changeSet:
+      id: "202612230452-009-v568__staff_replacement_offer"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V568__staff_replacement_offer.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: staff_replacement_offer
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_replacement_offer (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  leave_request_id    BIGINT       NOT NULL,
+                  absent_staff_id     BIGINT       NOT NULL,
+                  offered_to_staff_id BIGINT       NOT NULL,
+                  community_id        BIGINT       NOT NULL,
+                  shift_date          DATE         NOT NULL,
+                  shift_definition_id BIGINT,
+                  status              VARCHAR(30)  NOT NULL DEFAULT 'PENDING',
+                  offered_at          TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  responded_at        TIMESTAMP,
+                  escalated_at        TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sro_leave_request ON staff_replacement_offer (leave_request_id);
+              CREATE INDEX IF NOT EXISTS idx_sro_staff         ON staff_replacement_offer (offered_to_staff_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_replacement_offer CASCADE;
+
+  - changeSet:
+      id: "202612230452-010-v569__staff_document"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V569__staff_document.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: staff_document
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_document (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  staff_id              BIGINT       NOT NULL,
+                  community_id          BIGINT       NOT NULL,
+                  document_type         VARCHAR(40)  NOT NULL,
+                  issued_date           DATE,
+                  expiry_date           DATE,
+                  verified_by           BIGINT,
+                  verified_at           TIMESTAMP,
+                  document_url          VARCHAR(500),
+                  status                VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                  uploaded_at           TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  expiry_alert_sent_30d BOOLEAN      NOT NULL DEFAULT FALSE,
+                  expiry_alert_sent_7d  BOOLEAN      NOT NULL DEFAULT FALSE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sd_staff      ON staff_document (staff_id, status);
+              CREATE INDEX IF NOT EXISTS idx_sd_expiry     ON staff_document (expiry_date, status);
+              CREATE INDEX IF NOT EXISTS idx_sd_type_staff ON staff_document (staff_id, document_type, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_document CASCADE;
+
+  - changeSet:
+      id: "202612230452-011-v570__staff_vendor_billing"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V570__staff_vendor_billing.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_vendor_contract (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  vendor_id              BIGINT         NOT NULL,
+                  vendor_name            VARCHAR(200)   NOT NULL,
+                  community_id           BIGINT         NOT NULL,
+                  staff_count            INT            NOT NULL DEFAULT 0,
+                  category_wise          TEXT,
+                  monthly_rate           DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  daily_rate             DECIMAL(10, 2) NOT NULL DEFAULT 0,
+                  billing_type           VARCHAR(30)    NOT NULL DEFAULT 'FIXED_MONTHLY',
+                  penalty_per_absent_day DECIMAL(10, 2) NOT NULL DEFAULT 0,
+                  start_date             DATE           NOT NULL,
+                  end_date               DATE,
+                  status                 VARCHAR(20)    NOT NULL DEFAULT 'ACTIVE',
+                  created_at             TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_svc_community ON staff_vendor_contract (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_svc_vendor    ON staff_vendor_contract (vendor_id, status);
+
+              CREATE TABLE IF NOT EXISTS staff_vendor_invoice (
+                  id               BIGSERIAL PRIMARY KEY,
+                  contract_id      BIGINT         NOT NULL,
+                  vendor_id        BIGINT         NOT NULL,
+                  community_id     BIGINT         NOT NULL,
+                  invoice_month    VARCHAR(7)     NOT NULL,
+                  total_staff_days INT            NOT NULL DEFAULT 0,
+                  total_amount     DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  penalty_amount   DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  tds_amount       DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  net_payable      DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  status           VARCHAR(30)    NOT NULL DEFAULT 'DRAFT',
+                  generated_at     TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  approved_at      TIMESTAMP,
+                  approved_by      BIGINT,
+
+                  CONSTRAINT uk_vendor_invoice_month UNIQUE (contract_id, invoice_month)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_svi_community ON staff_vendor_invoice (community_id, status);
+
+              CREATE TABLE IF NOT EXISTS staff_vendor_invoice_line (
+                  id                BIGSERIAL PRIMARY KEY,
+                  invoice_id        BIGINT         NOT NULL,
+                  staff_id          BIGINT         NOT NULL,
+                  staff_name        VARCHAR(200)   NOT NULL,
+                  present_days      INT            NOT NULL DEFAULT 0,
+                  absent_days       INT            NOT NULL DEFAULT 0,
+                  daily_rate        DECIMAL(10, 2) NOT NULL DEFAULT 0,
+                  gross_amount      DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  penalty_deduction DECIMAL(14, 2) NOT NULL DEFAULT 0,
+                  line_total        DECIMAL(14, 2) NOT NULL DEFAULT 0
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_svil_invoice ON staff_vendor_invoice_line (invoice_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_vendor_invoice_line CASCADE;
+              DROP TABLE IF EXISTS staff_vendor_invoice CASCADE;
+              DROP TABLE IF EXISTS staff_vendor_contract CASCADE;
+
+  - changeSet:
+      id: "202612230452-012-v571__staff_termination"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V571__staff_termination.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS staff_termination_request (
+                  id                      BIGSERIAL PRIMARY KEY,
+                  staff_id                BIGINT         NOT NULL,
+                  community_id            BIGINT         NOT NULL,
+                  reason                  VARCHAR(1000),
+                  effective_date          DATE           NOT NULL,
+                  notice_served           BOOLEAN        NOT NULL DEFAULT FALSE,
+                  initiated_by            BIGINT,
+                  status                  VARCHAR(30)    NOT NULL DEFAULT 'DRAFT',
+                  final_settlement_amount DECIMAL(14, 2),
+                  created_at              TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  completed_at            TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_str_staff     ON staff_termination_request (staff_id);
+              CREATE INDEX IF NOT EXISTS idx_str_community ON staff_termination_request (community_id, status);
+
+              CREATE TABLE IF NOT EXISTS staff_termination_step (
+                  id           BIGSERIAL PRIMARY KEY,
+                  request_id   BIGINT      NOT NULL,
+                  step_type    VARCHAR(30) NOT NULL,
+                  status       VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  notes        VARCHAR(1000),
+                  completed_by BIGINT,
+                  completed_at TIMESTAMP,
+
+                  CONSTRAINT uk_step_type UNIQUE (request_id, step_type)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sts_request ON staff_termination_step (request_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS staff_termination_step CASCADE;
+              DROP TABLE IF EXISTS staff_termination_request CASCADE;
+
+  - changeSet:
+      id: "202612230452-013-v572__staff_indexes"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V572__staff_indexes.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Additional performance indexes for staff module
+              CREATE INDEX IF NOT EXISTS idx_staff_status ON staff_member (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_staff_hire_date ON staff_member (hire_date);
+              CREATE INDEX IF NOT EXISTS idx_sa_shift ON staff_assignment (shift_definition_id, is_active);
+              CREATE INDEX IF NOT EXISTS idx_saa_flagged_at ON staff_attendance_anomaly (community_id, status, flagged_at);
+              CREATE INDEX IF NOT EXISTS idx_sro_pending ON staff_replacement_offer (status, offered_at);
+
+              -- Ensure alert columns exist (staff_document may have been created before these were added to V569)
+              ALTER TABLE staff_document ADD COLUMN IF NOT EXISTS expiry_alert_sent_30d BOOLEAN NOT NULL DEFAULT FALSE;
+              ALTER TABLE staff_document ADD COLUMN IF NOT EXISTS expiry_alert_sent_7d  BOOLEAN NOT NULL DEFAULT FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_sd_30d_alert ON staff_document (expiry_date, expiry_alert_sent_30d, status);
+              CREATE INDEX IF NOT EXISTS idx_sd_7d_alert ON staff_document (expiry_date, expiry_alert_sent_7d, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_staff_status;
+              DROP INDEX IF EXISTS idx_staff_hire_date;
+              DROP INDEX IF EXISTS idx_sa_shift;
+              DROP INDEX IF EXISTS idx_saa_flagged_at;
+              DROP INDEX IF EXISTS idx_sro_pending;
+              DROP INDEX IF EXISTS idx_sd_30d_alert;
+              DROP INDEX IF EXISTS idx_sd_7d_alert;
+              ALTER TABLE staff_document DROP COLUMN IF EXISTS expiry_alert_sent_30d;
+              ALTER TABLE staff_document DROP COLUMN IF EXISTS expiry_alert_sent_7d;
+
+  - changeSet:
+      id: "202612230452-014-v751__job_application_status"
+      author: "mana-community-dev"
+      labels: "staff,workforce,v2.1"
+      context: "default"
+      comment: "Sync from service V751__job_application_status.sql"
+      logicalFilePath: "db/changelog/domains/workforce_staff/tables/202612230452-workforce-staff-operations.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Job posters accept or reject applications; applicants can withdraw while the job is open.
+              ALTER TABLE job_application ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'PENDING';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE job_application DROP COLUMN IF EXISTS status;

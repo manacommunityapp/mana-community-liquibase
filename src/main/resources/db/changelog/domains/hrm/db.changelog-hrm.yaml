@@ -9,3 +9,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml
+      relativeToChangelogFile: false

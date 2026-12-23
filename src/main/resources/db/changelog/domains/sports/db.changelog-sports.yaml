@@ -68,3 +68,21 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/sports/tables/202511190062-sports-streams-budgets.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612140001-sports-fan-picks.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612140002-sports-tournament-prizes.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612150001-sports-event-required-teams.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612150002-sports-partner-requests.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612230301-sports-core-scoring-extensions.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml
+      relativeToChangelogFile: false

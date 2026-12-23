@@ -9,3 +9,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/interiors/tables/202511190011-interiors-workflows.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/interiors/tables/202511190012-interiors-lifecycle.yaml
+      relativeToChangelogFile: false

@@ -1,0 +1,617 @@
+databaseChangeLog:
+  # CPOS Broker/Lead CRM Pipeline, Drip Campaigns & Geospatial/Canonical Society Registry (V205-V542)
+
+  - changeSet:
+      id: "202612230501-001-v205__cpos_crm_pipeline"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V205__cpos_crm_pipeline.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V205__cpos_crm_pipeline.sql
+              -- CRM pipeline tables for the CPOS (Community Property Operating System) module.
+              -- Tracks buyer/investor leads through a 6-stage sales funnel, records per-lead
+              -- activity, and manages broker relationships with automated commission ledger.
+
+              CREATE TABLE IF NOT EXISTS cpos_crm_lead (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL REFERENCES community(id),
+                  lead_name       VARCHAR(255) NOT NULL,
+                  email           VARCHAR(255),
+                  phone           VARCHAR(50),
+                  source          VARCHAR(50)  NOT NULL DEFAULT 'PORTAL',
+                  stage           VARCHAR(50)  NOT NULL DEFAULT 'NEW',
+                  lead_type       VARCHAR(50)  NOT NULL DEFAULT 'APARTMENT',
+                  budget_lakhs    INT          NOT NULL DEFAULT 0,
+                  budget_display  VARCHAR(100),
+                  assigned_to     VARCHAR(255),
+                  days_in_stage   INT          NOT NULL DEFAULT 0,
+                  days_total      INT          NOT NULL DEFAULT 0,
+                  stage_changed_at TIMESTAMPTZ DEFAULT now(),
+                  is_deleted      BOOLEAN      NOT NULL DEFAULT false,
+                  created_at      TIMESTAMPTZ  NOT NULL DEFAULT now(),
+                  updated_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+              );
+
+              -- Source values: PORTAL, BROKER, WHATSAPP, WEBSITE, REFERRAL, WALK_IN
+              -- Stage values:  NEW, CONTACTED, QUALIFIED, SITE_VISIT, NEGOTIATION, CLOSED
+
+              CREATE TABLE IF NOT EXISTS cpos_crm_activity (
+                  id           BIGSERIAL PRIMARY KEY,
+                  lead_id      BIGINT      NOT NULL REFERENCES cpos_crm_lead(id),
+                  activity_type VARCHAR(50) NOT NULL,   -- CALL, VISIT, NOTE, OFFER, EMAIL
+                  note         TEXT,
+                  created_by   VARCHAR(255),
+                  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE TABLE IF NOT EXISTS cpos_broker (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL REFERENCES community(id),
+                  broker_name     VARCHAR(255) NOT NULL,
+                  firm_name       VARCHAR(255),
+                  phone           VARCHAR(50),
+                  email           VARCHAR(255),
+                  commission_rate DECIMAL(4,2) NOT NULL DEFAULT 2.00,
+                  is_active       BOOLEAN      NOT NULL DEFAULT true,
+                  created_at      TIMESTAMPTZ  NOT NULL DEFAULT now()
+              );
+
+              CREATE TABLE IF NOT EXISTS cpos_broker_commission (
+                  id               BIGSERIAL PRIMARY KEY,
+                  broker_id        BIGINT         NOT NULL REFERENCES cpos_broker(id),
+                  lead_id          BIGINT         NOT NULL REFERENCES cpos_crm_lead(id),
+                  commission_rate  DECIMAL(4,2)   NOT NULL,
+                  commission_lakhs DECIMAL(10,2)  NOT NULL,
+                  status           VARCHAR(50)    NOT NULL DEFAULT 'PENDING',
+                  -- status: PENDING, APPROVED, PAID
+                  created_at       TIMESTAMPTZ    NOT NULL DEFAULT now(),
+                  updated_at       TIMESTAMPTZ    NOT NULL DEFAULT now()
+              );
+
+              -- Indexes
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_lead_community  ON cpos_crm_lead(community_id);
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_lead_stage      ON cpos_crm_lead(stage);
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_lead_assigned   ON cpos_crm_lead(assigned_to);
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_activity_lead   ON cpos_crm_activity(lead_id);
+              CREATE INDEX IF NOT EXISTS idx_cpos_broker_community    ON cpos_broker(community_id);
+              CREATE INDEX IF NOT EXISTS idx_cpos_broker_comm_broker  ON cpos_broker_commission(broker_id);
+              CREATE INDEX IF NOT EXISTS idx_cpos_broker_comm_lead    ON cpos_broker_commission(lead_id);
+              CREATE INDEX IF NOT EXISTS idx_cpos_broker_comm_status  ON cpos_broker_commission(status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_broker_commission CASCADE;
+              DROP TABLE IF EXISTS cpos_broker CASCADE;
+              DROP TABLE IF EXISTS cpos_crm_activity CASCADE;
+              DROP TABLE IF EXISTS cpos_crm_lead CASCADE;
+
+  - changeSet:
+      id: "202612230501-002-v207__cpos_crm_followup"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V207__cpos_crm_followup.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 5: Follow-up reminder columns on CRM leads
+              ALTER TABLE cpos_crm_lead
+                  ADD COLUMN IF NOT EXISTS follow_up_at   TIMESTAMP NULL,
+                  ADD COLUMN IF NOT EXISTS follow_up_note VARCHAR(500) NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_lead_followup ON cpos_crm_lead (follow_up_at)
+                  WHERE follow_up_at IS NOT NULL AND is_deleted = FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cpos_crm_lead_followup;
+              ALTER TABLE cpos_crm_lead DROP COLUMN IF EXISTS follow_up_at;
+              ALTER TABLE cpos_crm_lead DROP COLUMN IF EXISTS follow_up_note;
+
+  - changeSet:
+      id: "202612230501-003-v208__cpos_crm_inbound_config"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V208__cpos_crm_inbound_config.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cpos_crm_inbound_config
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Portal inbound webhook configuration (one row per community)
+              CREATE TABLE IF NOT EXISTS cpos_crm_inbound_config (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT       NOT NULL,
+                  api_key      VARCHAR(64)  NOT NULL UNIQUE,
+                  agent_pool   TEXT         NULL,     -- JSON array of agent names, e.g. ["Ravi Sharma","Priya Nair"]
+                  rr_index     INT          NOT NULL DEFAULT 0,
+                  created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_inbound_config_community UNIQUE (community_id),
+                  CONSTRAINT fk_inbound_config_community FOREIGN KEY (community_id) REFERENCES community (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_inbound_config_api_key ON cpos_crm_inbound_config (api_key);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_inbound_config CASCADE;
+
+  - changeSet:
+      id: "202612230501-004-v209__cpos_crm_call_log"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V209__cpos_crm_call_log.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add call outcome tracking to CRM activity log
+              ALTER TABLE cpos_crm_activity
+                  ADD COLUMN IF NOT EXISTS call_outcome     VARCHAR(20)  NULL,  -- CONNECTED | MISSED | BUSY
+                  ADD COLUMN IF NOT EXISTS call_duration_min INT          NULL;  -- call duration in minutes (null for non-call activities)
+
+              CREATE INDEX IF NOT EXISTS idx_cpos_crm_activity_call ON cpos_crm_activity (activity_type, call_outcome)
+                  WHERE activity_type = 'CALL';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cpos_crm_activity_call;
+              ALTER TABLE cpos_crm_activity DROP COLUMN IF EXISTS call_outcome;
+              ALTER TABLE cpos_crm_activity DROP COLUMN IF EXISTS call_duration_min;
+
+  - changeSet:
+      id: "202612230501-005-v210__cpos_crm_document_vault"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V210__cpos_crm_document_vault.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cpos_crm_document
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Document Vault: attach files to CRM leads
+              CREATE TABLE IF NOT EXISTS cpos_crm_document (
+                  id           BIGSERIAL PRIMARY KEY,
+                  lead_id      BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  file_name    VARCHAR(255) NOT NULL,
+                  file_url     VARCHAR(1000) NOT NULL,
+                  file_size    BIGINT NULL,
+                  mime_type    VARCHAR(100) NULL,
+                  uploaded_by  VARCHAR(255) NULL,
+                  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT fk_crm_doc_lead FOREIGN KEY (lead_id) REFERENCES cpos_crm_lead (id),
+                  CONSTRAINT fk_crm_doc_community FOREIGN KEY (community_id) REFERENCES community (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_crm_doc_lead ON cpos_crm_document (lead_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_document CASCADE;
+
+  - changeSet:
+      id: "202612230501-006-v211__cpos_crm_email_templates"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V211__cpos_crm_email_templates.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Phase 8: CRM Email Templates per community
+              CREATE TABLE IF NOT EXISTS cpos_crm_email_template (
+                  id           BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name         VARCHAR(100) NOT NULL,
+                  subject      VARCHAR(255) NOT NULL,
+                  body         TEXT NOT NULL,
+                  created_by   VARCHAR(255) NULL,
+                  created_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at   TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT fk_crm_email_tpl_community FOREIGN KEY (community_id) REFERENCES community (id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_crm_email_tpl_community ON cpos_crm_email_template (community_id);
+
+              -- Seed three starter templates
+              INSERT INTO cpos_crm_email_template (community_id, name, subject, body, created_by)
+              SELECT c.id,
+                     'Welcome & Introduction',
+                     'Thank you for your interest — {{leadName}}',
+                     '<p>Dear {{leadName}},</p>\n<p>Thank you for your interest in our properties. We are excited to assist you in finding your perfect home.</p>\n<p>Please feel free to reply to this email or call us at any time. We look forward to connecting with you soon.</p>\n<p>Warm regards,<br/>{{agentName}}</p>',
+                     'system'
+              FROM community c
+              LIMIT 0; -- no seed rows — let each community create their own
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_email_template CASCADE;
+
+  - changeSet:
+      id: "202612230501-007-v212__cpos_crm_tags"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V212__cpos_crm_tags.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Lead Tags: community-scoped tag vocabulary + many-to-many join
+              CREATE TABLE IF NOT EXISTS cpos_crm_tag (
+                  id             BIGSERIAL PRIMARY KEY,
+                  community_id   BIGINT       NOT NULL,
+                  name           VARCHAR(50)  NOT NULL,
+                  color          VARCHAR(20)  NOT NULL DEFAULT '#4F6AF5',
+                  created_at     TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_crm_tag_community FOREIGN KEY (community_id) REFERENCES community (id),
+                  CONSTRAINT uq_crm_tag_community_name UNIQUE (community_id, name)
+              );
+
+              CREATE TABLE IF NOT EXISTS cpos_crm_lead_tag (
+                  lead_id BIGINT NOT NULL,
+                  tag_id  BIGINT NOT NULL,
+                  PRIMARY KEY (lead_id, tag_id),
+                  CONSTRAINT fk_lead_tag_lead FOREIGN KEY (lead_id) REFERENCES cpos_crm_lead (id) ON DELETE CASCADE,
+                  CONSTRAINT fk_lead_tag_tag  FOREIGN KEY (tag_id)  REFERENCES cpos_crm_tag  (id) ON DELETE CASCADE
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_lead_tag CASCADE;
+              DROP TABLE IF EXISTS cpos_crm_tag CASCADE;
+
+  - changeSet:
+      id: "202612230501-008-v213__cpos_crm_sales_targets"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V213__cpos_crm_sales_targets.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cpos_crm_sales_target
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Sales targets per agent per month
+              CREATE TABLE IF NOT EXISTS cpos_crm_sales_target (
+                  id                      BIGSERIAL PRIMARY KEY,
+                  community_id            BIGINT      NOT NULL,
+                  agent_name              VARCHAR(255) NOT NULL,
+                  period_month            SMALLINT    NOT NULL,
+                  period_year             SMALLINT    NOT NULL,
+                  target_leads_closed     INT         NOT NULL DEFAULT 0,
+                  target_revenue_lakhs    INT         NOT NULL DEFAULT 0,
+                  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_sales_target_community FOREIGN KEY (community_id) REFERENCES community (id),
+                  CONSTRAINT uq_sales_target UNIQUE (community_id, agent_name, period_month, period_year)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_sales_target CASCADE;
+
+  - changeSet:
+      id: "202612230501-009-v214__cpos_crm_email_campaigns"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V214__cpos_crm_email_campaigns.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cpos_crm_email_campaign
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Bulk email campaigns targeting filtered lead segments
+              CREATE TABLE IF NOT EXISTS cpos_crm_email_campaign (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL,
+                  subject         VARCHAR(255) NOT NULL,
+                  body_html       TEXT         NOT NULL,
+                  filter_stage    VARCHAR(50)  NULL,
+                  filter_source   VARCHAR(50)  NULL,
+                  filter_tag_id   BIGINT       NULL,
+                  sent_count      INT          NOT NULL DEFAULT 0,
+                  created_by      VARCHAR(255) NOT NULL,
+                  sent_at         TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_email_campaign_community FOREIGN KEY (community_id) REFERENCES community (id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_email_campaign CASCADE;
+
+  - changeSet:
+      id: "202612230501-010-v215__cpos_crm_approval_drip"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V215__cpos_crm_approval_drip.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Approval workflow columns on lead
+              ALTER TABLE cpos_crm_lead
+                  ADD COLUMN IF NOT EXISTS approval_status  VARCHAR(30)  NULL,
+                  ADD COLUMN IF NOT EXISTS approval_reason  VARCHAR(500) NULL,
+                  ADD COLUMN IF NOT EXISTS approval_comment VARCHAR(500) NULL;
+
+              -- Email drip sequences
+              CREATE TABLE IF NOT EXISTS cpos_crm_drip_sequence (
+                  id            BIGSERIAL PRIMARY KEY,
+                  community_id  BIGINT       NOT NULL,
+                  name          VARCHAR(255) NOT NULL,
+                  trigger_stage VARCHAR(50)  NULL,
+                  active        BOOLEAN      NOT NULL DEFAULT TRUE,
+                  CONSTRAINT fk_drip_seq_community FOREIGN KEY (community_id) REFERENCES community(id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS cpos_crm_drip_step (
+                  id          BIGSERIAL PRIMARY KEY,
+                  sequence_id BIGINT       NOT NULL,
+                  delay_days  INT          NOT NULL DEFAULT 0,
+                  subject     VARCHAR(500) NOT NULL,
+                  body_html   TEXT         NULL,
+                  CONSTRAINT fk_drip_step_seq FOREIGN KEY (sequence_id) REFERENCES cpos_crm_drip_sequence(id) ON DELETE CASCADE
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpos_crm_drip_step CASCADE;
+              DROP TABLE IF EXISTS cpos_crm_drip_sequence CASCADE;
+              ALTER TABLE cpos_crm_lead DROP COLUMN IF EXISTS approval_status;
+              ALTER TABLE cpos_crm_lead DROP COLUMN IF EXISTS approval_reason;
+              ALTER TABLE cpos_crm_lead DROP COLUMN IF EXISTS approval_comment;
+
+  - changeSet:
+      id: "202612230501-011-v510__align_cpos_and_home_service_columns"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V510__align_cpos_and_home_service_columns.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V510__align_cpos_and_home_service_columns.sql
+              -- Add missing columns to align JPA entity definitions with database schema:
+              -- 1. cpos_broker_commission: paid_at, payment_reference, payment_method, gl_voucher_number
+              -- 2. home_service_bookings: completion_otp
+              -- 3. home_service_workers: vms_vendor_id
+              -- 4. hs_worker: vms_vendor_id, user_id
+              -- =============================================================================
+
+              -- 1. cpos_broker_commission (com.manacommunity.api.model.CposBrokerCommission)
+              ALTER TABLE IF EXISTS cpos_broker_commission
+                  ADD COLUMN IF NOT EXISTS paid_at           TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS payment_reference VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS payment_method    VARCHAR(50),
+                  ADD COLUMN IF NOT EXISTS gl_voucher_number VARCHAR(60);
+
+              -- 2. home_service_bookings (com.manacommunity.api.homeservice.model.entity.HomeServiceBookingEntity)
+              ALTER TABLE IF EXISTS home_service_bookings
+                  ADD COLUMN IF NOT EXISTS completion_otp VARCHAR(6);
+
+              -- 3. home_service_workers (com.manacommunity.api.homeservice.model.entity.HomeServiceWorkerEntity)
+              ALTER TABLE IF EXISTS home_service_workers
+                  ADD COLUMN IF NOT EXISTS vms_vendor_id BIGINT;
+
+              -- 4. hs_worker (com.manacommunity.api.homeservices.entity.HsWorker)
+              ALTER TABLE IF EXISTS hs_worker
+                  ADD COLUMN IF NOT EXISTS vms_vendor_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS user_id       BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE cpos_broker_commission DROP COLUMN IF EXISTS paid_at;
+              ALTER TABLE cpos_broker_commission DROP COLUMN IF EXISTS payment_reference;
+              ALTER TABLE cpos_broker_commission DROP COLUMN IF EXISTS payment_method;
+              ALTER TABLE cpos_broker_commission DROP COLUMN IF EXISTS gl_voucher_number;
+              ALTER TABLE home_service_bookings DROP COLUMN IF EXISTS completion_otp;
+              ALTER TABLE home_service_workers DROP COLUMN IF EXISTS vms_vendor_id;
+              ALTER TABLE hs_worker DROP COLUMN IF EXISTS vms_vendor_id;
+              ALTER TABLE hs_worker DROP COLUMN IF EXISTS user_id;
+
+  - changeSet:
+      id: "202612230501-012-v542__create_geospatial_and_address_registry_schema"
+      author: "mana-community-dev"
+      labels: "cpos,crm,geospatial,v2.1"
+      context: "default"
+      comment: "Sync from service V542__create_geospatial_and_address_registry_schema.sql"
+      logicalFilePath: "db/changelog/domains/cpos_realestate/tables/202612230501-cpos-crm-geospatial.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Migration V542: Geospatial Geofence Boundaries, Multi-Gate Topology, and Canonical Society Address Registry
+
+              CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.community_geofences (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  community_id         BIGINT NOT NULL UNIQUE,
+                  name                 VARCHAR(150) NOT NULL,
+                  polygon_vertices     JSONB NOT NULL,
+                  min_lat              DOUBLE PRECISION NOT NULL,
+                  max_lat              DOUBLE PRECISION NOT NULL,
+                  min_lon              DOUBLE PRECISION NOT NULL,
+                  max_lon              DOUBLE PRECISION NOT NULL,
+                  center_lat           DOUBLE PRECISION NOT NULL,
+                  center_lon           DOUBLE PRECISION NOT NULL,
+                  area_sq_meters       DOUBLE PRECISION,
+                  created_at           TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_geofences_aabb 
+              ON manacommunity.community_geofences (min_lat, max_lat, min_lon, max_lon);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.community_gates (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  community_id         BIGINT NOT NULL,
+                  gate_code            VARCHAR(20) NOT NULL,
+                  gate_name            VARCHAR(100) NOT NULL,
+                  gate_type            VARCHAR(30) NOT NULL DEFAULT 'ALL_TRAFFIC',
+                  latitude             DOUBLE PRECISION NOT NULL,
+                  longitude            DOUBLE PRECISION NOT NULL,
+                  intercom_extension   VARCHAR(20),
+                  is_active            BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at           TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_community_gate_code UNIQUE (community_id, gate_code)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_gates_comm_type 
+              ON manacommunity.community_gates (community_id, gate_type, is_active);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.society_canonical_registry (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  community_id         BIGINT NOT NULL,
+                  canonical_name       VARCHAR(150) NOT NULL,
+                  alias_names          TEXT[],
+                  locality             VARCHAR(100) NOT NULL,
+                  city                 VARCHAR(100) NOT NULL,
+                  pincode              VARCHAR(10) NOT NULL,
+                  created_at           TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_society_registry_trgm 
+              ON manacommunity.society_canonical_registry USING GIN (canonical_name gin_trgm_ops);
+
+              CREATE INDEX IF NOT EXISTS idx_society_registry_pin_city 
+              ON manacommunity.society_canonical_registry (pincode, city);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.society_canonical_registry CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_gates CASCADE;
+              DROP TABLE IF EXISTS manacommunity.community_geofences CASCADE;

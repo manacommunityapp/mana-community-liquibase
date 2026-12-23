@@ -1,0 +1,2846 @@
+databaseChangeLog:
+  # Federation, CPN, Insights, IoT Mesh Partitioned Telemetry, Canary, Migration Center & Modules (V466-V746)
+
+  - changeSet:
+      id: "202612230512-001-v466__community_federation"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V466__community_federation.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Cross-community federation: Mana-enabled communities can federate to share verified identity
+              CREATE TABLE IF NOT EXISTS community_federation_links (
+                id               BIGSERIAL PRIMARY KEY,
+                community_id_a   BIGINT NOT NULL,
+                community_id_b   BIGINT NOT NULL,
+                link_type        VARCHAR(30) NOT NULL DEFAULT 'IDENTITY_SHARE',
+                                 -- IDENTITY_SHARE, SPORTS_LEAGUE, VENDOR_RATINGS, FULL
+                status           VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                                 -- PENDING, ACTIVE, SUSPENDED
+                initiated_by     BIGINT NOT NULL,
+                approved_by      BIGINT,
+                approved_at      TIMESTAMPTZ,
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(community_id_a, community_id_b, link_type)
+              );
+
+              -- Resident profile export bundle for portability (token shared only with the resident)
+              CREATE TABLE IF NOT EXISTS resident_portability_tokens (
+                id                   BIGSERIAL PRIMARY KEY,
+                resident_id          BIGINT NOT NULL,
+                source_community_id  BIGINT NOT NULL,
+                token_hash           VARCHAR(100) NOT NULL UNIQUE, -- SHA-256, shared with resident only
+                export_payload       JSONB NOT NULL,
+                -- payload: {name, verified, kyc_method, reputation_score, tenure_months,
+                --           amenity_usage, payment_history_summary, activity_badges}
+                expires_at           TIMESTAMPTZ NOT NULL,         -- 30-day window to claim
+                claimed_at           TIMESTAMPTZ,
+                claimed_by_community BIGINT,
+                created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              -- Resident reputation: computed from participation, payments, community role
+              CREATE TABLE IF NOT EXISTS resident_reputation_scores (
+                id               BIGSERIAL PRIMARY KEY,
+                resident_id      BIGINT NOT NULL,
+                community_id     BIGINT NOT NULL,
+                score            NUMERIC(5,2) NOT NULL DEFAULT 50.00, -- 0–100
+                payment_score    NUMERIC(5,2),   -- maintenance payment reliability
+                participation    NUMERIC(5,2),   -- events, votes, academy, groups
+                tenure_months    INT NOT NULL DEFAULT 0,
+                badges           JSONB,          -- [{type, label, earned_at}]
+                computed_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(resident_id, community_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_portability_resident ON resident_portability_tokens(resident_id, expires_at);
+              CREATE INDEX IF NOT EXISTS idx_reputation_community ON resident_reputation_scores(community_id, score DESC);
+              CREATE INDEX IF NOT EXISTS idx_federation_community ON community_federation_links(community_id_a, status);
+              CREATE INDEX IF NOT EXISTS idx_federation_community_b ON community_federation_links(community_id_b, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS resident_reputation_scores CASCADE;
+              DROP TABLE IF EXISTS resident_portability_tokens CASCADE;
+              DROP TABLE IF EXISTS community_federation_links CASCADE;
+
+  - changeSet:
+      id: "202612230512-002-v470__community_insights"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V470__community_insights.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Daily snapshot of key community metrics (append-only time series)
+              CREATE TABLE IF NOT EXISTS community_metrics_snapshots (
+                id               BIGSERIAL PRIMARY KEY,
+                community_id     BIGINT NOT NULL,
+                snapshot_date    DATE NOT NULL,
+                total_dues_outstanding NUMERIC(15,2),
+                collection_rate  NUMERIC(5,2),
+                avg_payment_delay_days NUMERIC(5,1),
+                open_complaints  INT,
+                avg_resolution_hours NUMERIC(7,1),
+                overdue_maintenance  INT,
+                active_residents_pct NUMERIC(5,2),
+                events_this_month    INT,
+                votes_cast_this_month INT,
+                gate_entries_today   INT,
+                unrecognised_entries INT,
+                water_kl         NUMERIC(10,2),
+                electricity_kwh  NUMERIC(10,2),
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(community_id, snapshot_date)
+              );
+
+              -- Rule-based insight cards surfaced on the ops dashboard
+              CREATE TABLE IF NOT EXISTS community_insights (
+                id               BIGSERIAL PRIMARY KEY,
+                community_id     BIGINT NOT NULL,
+                insight_type     VARCHAR(50) NOT NULL,
+                severity         VARCHAR(20) NOT NULL DEFAULT 'INFO',
+                title            VARCHAR(300) NOT NULL,
+                description      TEXT NOT NULL,
+                recommendation   TEXT,
+                metric_value     NUMERIC(15,2),
+                metric_unit      VARCHAR(50),
+                reference_period VARCHAR(50),
+                is_dismissed     BOOLEAN NOT NULL DEFAULT FALSE,
+                dismissed_by     BIGINT,
+                generated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at       TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_metrics_community ON community_metrics_snapshots(community_id, snapshot_date DESC);
+              CREATE INDEX IF NOT EXISTS idx_insights_active ON community_insights(community_id, severity, generated_at DESC)
+                WHERE is_dismissed = false;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_insights CASCADE;
+              DROP TABLE IF EXISTS community_metrics_snapshots CASCADE;
+
+  - changeSet:
+      id: "202612230512-003-v480__iot_mesh"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V480__iot_mesh.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- IoT mesh: environmental/non-utility sensors, anomaly alert configs, and triggered events
+              -- Note: utility metering (water/electricity/gas) already handled by smart_meters (V146).
+              -- This extends the IoT estate to environmental, structural, and emergency sensors.
+
+              CREATE TABLE IF NOT EXISTS iot_sensors (
+                id                       BIGSERIAL PRIMARY KEY,
+                community_id             BIGINT NOT NULL,
+                sensor_name              VARCHAR(200) NOT NULL,
+                sensor_type              VARCHAR(50)  NOT NULL,
+                                         -- TEMPERATURE, HUMIDITY, SMOKE_DETECTOR, FLOOD_SENSOR,
+                                         -- GENERATOR_STATUS, LIFT_STATUS, SOLAR_INVERTER,
+                                         -- AIR_QUALITY, CO_DETECTOR, MOTION_SENSOR
+                location                 VARCHAR(200) NOT NULL,
+                unit                     VARCHAR(20),            -- °C, %, ppm, boolean
+                vendor                   VARCHAR(100),
+                serial_number            VARCHAR(100),
+                api_endpoint             VARCHAR(500),
+                api_key_ref              VARCHAR(200),           -- reference to env secret, never the key itself
+                polling_interval_seconds INT NOT NULL DEFAULT 300,
+                is_active                BOOLEAN NOT NULL DEFAULT TRUE,
+                last_reading             NUMERIC(15,4),
+                last_reading_at          TIMESTAMPTZ,
+                created_at               TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS sensor_telemetry (
+                id            BIGSERIAL,
+                sensor_id     BIGINT NOT NULL,
+                community_id  BIGINT NOT NULL,
+                reading_value NUMERIC(15,4) NOT NULL,
+                reading_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                quality       VARCHAR(20) NOT NULL DEFAULT 'GOOD'  -- GOOD, ESTIMATED, BAD
+              ) PARTITION BY RANGE (reading_at);
+
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_2025_11 PARTITION OF sensor_telemetry
+                FOR VALUES FROM ('2025-11-01') TO ('2025-12-01');
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_2025_12 PARTITION OF sensor_telemetry
+                FOR VALUES FROM ('2025-12-01') TO ('2026-01-01');
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_2026_01 PARTITION OF sensor_telemetry
+                FOR VALUES FROM ('2026-01-01') TO ('2026-02-01');
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_2026_02 PARTITION OF sensor_telemetry
+                FOR VALUES FROM ('2026-02-01') TO ('2026-03-01');
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_2026_03 PARTITION OF sensor_telemetry
+                FOR VALUES FROM ('2026-03-01') TO ('2026-04-01');
+              CREATE TABLE IF NOT EXISTS sensor_telemetry_default PARTITION OF sensor_telemetry DEFAULT;
+
+              CREATE TABLE IF NOT EXISTS sensor_alert_configs (
+                id               BIGSERIAL PRIMARY KEY,
+                sensor_id        BIGINT NOT NULL REFERENCES iot_sensors(id),
+                alert_type       VARCHAR(50) NOT NULL,
+                                 -- THRESHOLD_HIGH, THRESHOLD_LOW, RATE_CHANGE, OFFLINE
+                threshold_value  NUMERIC(15,4),
+                rate_change_pct  NUMERIC(5,2),
+                window_minutes   INT NOT NULL DEFAULT 60,
+                severity         VARCHAR(20) NOT NULL DEFAULT 'WARNING', -- WARNING, CRITICAL
+                notify_roles     VARCHAR(200) NOT NULL DEFAULT 'FM,ADMIN',
+                is_active        BOOLEAN NOT NULL DEFAULT TRUE
+              );
+
+              CREATE TABLE IF NOT EXISTS sensor_anomaly_events (
+                id               BIGSERIAL PRIMARY KEY,
+                sensor_id        BIGINT NOT NULL REFERENCES iot_sensors(id),
+                community_id     BIGINT NOT NULL,
+                alert_config_id  BIGINT REFERENCES sensor_alert_configs(id),
+                event_type       VARCHAR(50) NOT NULL,
+                detected_value   NUMERIC(15,4),
+                threshold_value  NUMERIC(15,4),
+                severity         VARCHAR(20) NOT NULL,
+                description      TEXT,
+                resolved_at      TIMESTAMPTZ,
+                resolved_by      BIGINT,
+                detected_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_iot_sensors_community ON iot_sensors(community_id, sensor_type);
+              CREATE INDEX IF NOT EXISTS idx_telemetry_sensor ON sensor_telemetry(sensor_id, reading_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_anomaly_community_open ON sensor_anomaly_events(community_id, severity, detected_at DESC)
+                WHERE resolved_at IS NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS sensor_anomaly_events CASCADE;
+              DROP TABLE IF EXISTS sensor_alert_configs CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_default CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_2026_03 CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_2026_02 CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_2026_01 CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_2025_12 CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry_2025_11 CASCADE;
+              DROP TABLE IF EXISTS sensor_telemetry CASCADE;
+              DROP TABLE IF EXISTS iot_sensors CASCADE;
+
+  - changeSet:
+      id: "202612230512-004-v486__platform_ops"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V486__platform_ops.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Platform-level metrics time series (Mana platform team only)
+              CREATE TABLE IF NOT EXISTS platform_metrics_history (
+                id               BIGSERIAL PRIMARY KEY,
+                metric_type      VARCHAR(80) NOT NULL,
+                value            NUMERIC(15,4) NOT NULL,
+                unit             VARCHAR(30),
+                recorded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              -- Platform incident / alert log
+              CREATE TABLE IF NOT EXISTS platform_alerts (
+                id               BIGSERIAL PRIMARY KEY,
+                alert_type       VARCHAR(80) NOT NULL,
+                severity         VARCHAR(20) NOT NULL,
+                title            VARCHAR(300) NOT NULL,
+                description      TEXT,
+                community_id     BIGINT,
+                metric_value     NUMERIC(15,4),
+                threshold_value  NUMERIC(15,4),
+                resolved_at      TIMESTAMPTZ,
+                resolved_by      BIGINT,
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              -- CI/CD deploy event log
+              CREATE TABLE IF NOT EXISTS platform_deploy_events (
+                id               BIGSERIAL PRIMARY KEY,
+                service_name     VARCHAR(100) NOT NULL,
+                version          VARCHAR(100) NOT NULL,
+                environment      VARCHAR(30) NOT NULL DEFAULT 'PRODUCTION',
+                status           VARCHAR(30) NOT NULL,
+                deployed_by      VARCHAR(200),
+                commit_sha       VARCHAR(50),
+                release_notes    TEXT,
+                started_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                finished_at      TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_platform_metrics_type ON platform_metrics_history(metric_type, recorded_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_platform_alerts_open  ON platform_alerts(severity, created_at DESC) WHERE resolved_at IS NULL;
+              CREATE INDEX IF NOT EXISTS idx_deploy_events_svc     ON platform_deploy_events(service_name, started_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS platform_deploy_events CASCADE;
+              DROP TABLE IF EXISTS platform_alerts CASCADE;
+              DROP TABLE IF EXISTS platform_metrics_history CASCADE;
+
+  - changeSet:
+      id: "202612230512-005-v491__community_manager_cache"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V491__community_manager_cache.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_manager_snapshots
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community Manager Dashboard snapshot cache
+              CREATE TABLE IF NOT EXISTS community_manager_snapshots (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  community_id          BIGINT       NOT NULL,
+                  snapshot_json         TEXT         NOT NULL,
+                  captured_at           TIMESTAMPTZ  NOT NULL DEFAULT now()
+              );
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_community_manager_snapshot_community
+                  ON community_manager_snapshots (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_manager_snapshots CASCADE;
+
+  - changeSet:
+      id: "202612230512-006-v492__fm_ops_dashboard"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V492__fm_ops_dashboard.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- FM / Committee Operations Dashboard support tables
+
+              -- FM-level alert thresholds per community
+              CREATE TABLE IF NOT EXISTS fm_ops_alert_configs (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT      NOT NULL,
+                  metric_key      VARCHAR(80) NOT NULL,
+                  warn_threshold  NUMERIC(12,2),
+                  crit_threshold  NUMERIC(12,2),
+                  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  UNIQUE (community_id, metric_key)
+              );
+
+              -- Seed sensible defaults for the first community
+              INSERT INTO fm_ops_alert_configs (community_id, metric_key, warn_threshold, crit_threshold)
+              SELECT 1, t.key, t.warn, t.crit
+              FROM (VALUES
+                  ('COMPLAINT_OVERDUE_COUNT',  5,  10),
+                  ('DUES_OUTSTANDING_PCT',    15,  30),
+                  ('FUND_HEALTH_PCT',         70,  50),
+                  ('AMENITY_UTILIZATION_PCT', 80,  95)
+              ) AS t(key, warn, crit)
+              ON CONFLICT DO NOTHING;
+
+              -- Daily FM ops snapshot (richer than community_manager_snapshots)
+              CREATE TABLE IF NOT EXISTS fm_ops_snapshots (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT      NOT NULL,
+                  snapshot_json   TEXT        NOT NULL,
+                  captured_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_fm_ops_snapshot_community
+                  ON fm_ops_snapshots (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fm_ops_snapshots CASCADE;
+              DROP TABLE IF EXISTS fm_ops_alert_configs CASCADE;
+
+  - changeSet:
+      id: "202612230512-007-v493__business_revenue_dashboard"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V493__business_revenue_dashboard.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: business_revenue_snapshots
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS business_revenue_snapshots (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  captured_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  period_start          DATE NOT NULL,
+                  period_end            DATE NOT NULL,
+                  snapshot_json         JSONB NOT NULL,
+                  created_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+              CREATE INDEX IF NOT EXISTS idx_biz_rev_snapshot_captured ON business_revenue_snapshots(captured_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS business_revenue_snapshots CASCADE;
+
+  - changeSet:
+      id: "202612230512-008-v494__transactional_outbox"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V494__transactional_outbox.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: outbox_event
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V494: Transactional outbox table alignment (infrastructure created in V400)
+              CREATE TABLE IF NOT EXISTS outbox_event (
+                  id              UUID          PRIMARY KEY DEFAULT gen_random_uuid(),
+                  aggregate_type  VARCHAR(100)  NOT NULL,
+                  aggregate_id    VARCHAR(255)  NOT NULL,
+                  event_type      VARCHAR(200)  NOT NULL,
+                  payload         JSONB         NOT NULL,
+                  community_id    BIGINT,
+                  status          VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+                  created_at      TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+                  published_at    TIMESTAMPTZ,
+                  retry_count     INT           NOT NULL DEFAULT 0,
+                  last_error      TEXT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_outbox_pending_v494
+                  ON outbox_event (created_at)
+                  WHERE status = 'PENDING';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS outbox_event CASCADE;
+
+  - changeSet:
+      id: "202612230512-009-v495__dpdp_data_rights"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V495__dpdp_data_rights.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V495: DPDP Data Rights Request table supporting both platform DPDP and privacy modules
+              CREATE TABLE IF NOT EXISTS data_rights_requests (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  user_id             BIGINT,
+                  resident_id         BIGINT,
+                  community_id        BIGINT,
+                  user_email          VARCHAR(255),
+                  right_type          VARCHAR(50),
+                  request_type        VARCHAR(50),
+                  status              VARCHAR(30)   NOT NULL DEFAULT 'PENDING',
+                  description         VARCHAR(2000),
+                  reason              TEXT,
+                  correction_details  VARCHAR(1000),
+                  admin_notes         VARCHAR(1000),
+                  due_by              TIMESTAMPTZ,
+                  processed_by        BIGINT,
+                  requested_at        TIMESTAMPTZ   NOT NULL DEFAULT now(),
+                  resolved_at         TIMESTAMPTZ,
+                  resolved_by         BIGINT,
+                  resolution_notes    TEXT,
+                  created_at          TIMESTAMPTZ   NOT NULL DEFAULT now(),
+                  updated_at          TIMESTAMPTZ   NOT NULL DEFAULT now()
+              );
+
+              -- Ensure all columns exist if the table was created by an earlier entity or schema update
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS resident_id        BIGINT;
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS community_id       BIGINT;
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS request_type       VARCHAR(50);
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS reason             TEXT;
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS requested_at       TIMESTAMPTZ DEFAULT now();
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS resolved_at        TIMESTAMPTZ;
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS resolved_by        BIGINT;
+              ALTER TABLE data_rights_requests ADD COLUMN IF NOT EXISTS resolution_notes   TEXT;
+
+              -- Relax NOT NULL constraints on legacy/alternative columns so both entity writers succeed
+              ALTER TABLE data_rights_requests ALTER COLUMN user_id    DROP NOT NULL;
+              ALTER TABLE data_rights_requests ALTER COLUMN user_email DROP NOT NULL;
+              ALTER TABLE data_rights_requests ALTER COLUMN right_type DROP NOT NULL;
+              ALTER TABLE data_rights_requests ALTER COLUMN updated_at DROP NOT NULL;
+
+              -- Backfill cross-compatible columns
+              UPDATE data_rights_requests SET resident_id = user_id WHERE resident_id IS NULL AND user_id IS NOT NULL;
+              UPDATE data_rights_requests SET user_id = resident_id WHERE user_id IS NULL AND resident_id IS NOT NULL;
+              UPDATE data_rights_requests SET request_type = right_type WHERE request_type IS NULL AND right_type IS NOT NULL;
+              UPDATE data_rights_requests SET right_type = request_type WHERE right_type IS NULL AND request_type IS NOT NULL;
+              UPDATE data_rights_requests SET requested_at = created_at WHERE requested_at IS NULL AND created_at IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_drr_resident  ON data_rights_requests(resident_id, status);
+              CREATE INDEX IF NOT EXISTS idx_drr_community ON data_rights_requests(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_drr_user      ON data_rights_requests(user_id);
+              CREATE INDEX IF NOT EXISTS idx_drr_status    ON data_rights_requests(status);
+
+              COMMENT ON COLUMN data_rights_requests.request_type IS 'ERASURE (DPDP s.12) | CORRECTION | PORTABILITY | RESTRICTION';
+              COMMENT ON COLUMN data_rights_requests.status IS 'PENDING | IN_REVIEW | COMPLETED | REJECTED';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS data_rights_requests CASCADE;
+
+  - changeSet:
+      id: "202612230512-010-v497__privacy_notice_acceptance"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V497__privacy_notice_acceptance.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: privacy_notice_acceptances
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS privacy_notice_acceptances (
+                  id BIGSERIAL PRIMARY KEY,
+                  resident_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  notice_version VARCHAR(20) NOT NULL DEFAULT '1.0',
+                  accepted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  ip_address VARCHAR(45),
+                  user_agent TEXT,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  -- resident_id holds an app_user id (PrivacyNoticeController stores principal.getId()).
+                  -- There is no `resident` table in this schema; the original reference to it made
+                  -- this migration fail on a fresh database with: relation "resident" does not exist.
+                  CONSTRAINT fk_pna_resident FOREIGN KEY (resident_id) REFERENCES app_user(id) ON DELETE CASCADE,
+                  CONSTRAINT fk_pna_community FOREIGN KEY (community_id) REFERENCES community(id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_pna_resident ON privacy_notice_acceptances(resident_id);
+              CREATE INDEX IF NOT EXISTS idx_pna_community ON privacy_notice_acceptances(community_id);
+              CREATE UNIQUE INDEX IF NOT EXISTS idx_pna_resident_version ON privacy_notice_acceptances(resident_id, notice_version);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS privacy_notice_acceptances CASCADE;
+
+  - changeSet:
+      id: "202612230512-011-v505__kyc_hashed_id_number"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V505__kyc_hashed_id_number.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ───────────────────────────────────────────────────────────────────────────────
+              -- KYC: stop storing government ID numbers, store a peppered digest instead.
+              --
+              -- The mobile client no longer transmits raw Aadhaar / PAN numbers. It sends
+              --   idNumberHash  = lowercase hex SHA-256 of the ID number, whitespace and hyphens
+              --                   stripped and the remainder upper-cased
+              --   idNumberLast4 = last 1-4 characters, for masked display only
+              --
+              -- 1. kyc_document gains id_number_hash + id_number_last4. The column holds
+              --    HMAC-SHA256(server pepper, client digest), NOT the client digest: a bare
+              --    SHA-256 of a 12-digit Aadhaar has only 10^12 candidates and is enumerable
+              --    offline in milliseconds, so a dump of plain digests is a dump of the numbers.
+              --    The pepper comes from mana.kyc.id-pepper (env MANA_KYC_ID_PEPPER); with no
+              --    pepper configured the API refuses to store and returns 503 rather than
+              --    writing a bare digest. See KycIdNumberProtector.
+              --
+              --    NOTE: rows written before this change carry an unpeppered value (or a raw
+              --    number in the legacy id_number column). There is no migration path from a
+              --    bare digest to a peppered one without the original number, so those
+              --    identities have to be re-collected from the resident. Nothing is rewritten
+              --    or deleted here.
+              --
+              -- 2. kyc_verification_requests gains id_number_last4. Its id_number_hash already
+              --    exists from V440 and now holds the peppered value too.
+              --
+              -- 3. kyc_document, created in V136, had drifted badly from the KycDocument entity:
+              --    the entity maps community_id, document_type, front_image_url, back_image_url,
+              --    rejection_reason and the BaseAuditEntity columns, none of which existed, so
+              --    every JPA insert into this table would have failed. The missing columns are
+              --    added, and the legacy NOT NULL columns (id_type, id_number, front_url) are
+              --    relaxed because the JPA path never writes them. The legacy native-SQL writer
+              --    in OnboardingControllers always supplies them, so it is unaffected.
+              --
+              -- Both tables are created by earlier migrations (V136, V440) and every statement
+              -- below is idempotent.
+              -- ───────────────────────────────────────────────────────────────────────────────
+
+              -- 1 + 3. Columns the KycDocument entity needs.
+              ALTER TABLE kyc_document
+                  ADD COLUMN IF NOT EXISTS id_number_hash   VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS id_number_last4  VARCHAR(4),
+                  ADD COLUMN IF NOT EXISTS community_id     BIGINT,
+                  ADD COLUMN IF NOT EXISTS document_type    VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS front_image_url  TEXT,
+                  ADD COLUMN IF NOT EXISTS back_image_url   TEXT,
+                  ADD COLUMN IF NOT EXISTS created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS updated_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS created_by       BIGINT,
+                  ADD COLUMN IF NOT EXISTS updated_by       BIGINT;
+
+              -- Legacy columns the JPA path never populates. NOT NULL is dropped rather than the
+              -- columns themselves, because the native-SQL writer still reads and writes them.
+              ALTER TABLE kyc_document ALTER COLUMN id_type   DROP NOT NULL;
+              ALTER TABLE kyc_document ALTER COLUMN id_number DROP NOT NULL;
+              ALTER TABLE kyc_document ALTER COLUMN front_url DROP NOT NULL;
+
+              -- Carry the legacy representation over so existing rows still render in the new API.
+              UPDATE kyc_document SET document_type   = id_type   WHERE document_type   IS NULL;
+              UPDATE kyc_document SET front_image_url = front_url WHERE front_image_url IS NULL;
+              UPDATE kyc_document SET back_image_url  = back_url
+               WHERE back_image_url IS NULL AND back_url IS NOT NULL;
+
+              -- 2. Display fragment on the verification-request table.
+              ALTER TABLE kyc_verification_requests
+                  ADD COLUMN IF NOT EXISTS id_number_last4 VARCHAR(4);
+
+              -- Equality lookups on the peppered digest are the reason a server-wide pepper was
+              -- chosen over a per-row salt, so they get an index.
+              CREATE INDEX IF NOT EXISTS idx_kyc_document_id_number_hash
+                  ON kyc_document (id_number_hash);
+
+              CREATE INDEX IF NOT EXISTS idx_kyc_verification_id_number_hash
+                  ON kyc_verification_requests (id_number_hash);
+
+              COMMENT ON COLUMN kyc_document.id_number_hash IS
+                  'HMAC-SHA256(mana.kyc.id-pepper, client SHA-256 of the normalised ID number). Never the raw number, never the bare client digest.';
+              COMMENT ON COLUMN kyc_document.id_number_last4 IS
+                  'Last 1-4 characters of the government ID number. Display only (masked UI).';
+              COMMENT ON COLUMN kyc_document.id_number IS
+                  'DEPRECATED legacy column: raw/encrypted ID number written by the pre-hash onboarding path. Do not write from new code.';
+              COMMENT ON COLUMN kyc_verification_requests.id_number_hash IS
+                  'HMAC-SHA256(mana.kyc.id-pepper, client SHA-256 of the normalised ID number). Rows created before V505 hold an unpeppered digest and cannot be matched.';
+              COMMENT ON COLUMN kyc_verification_requests.id_number_last4 IS
+                  'Last 1-4 characters of the government ID number. Display only (masked UI).';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_kyc_document_id_number_hash;
+              DROP INDEX IF EXISTS idx_kyc_verification_id_number_hash;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS id_number_hash;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS id_number_last4;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS document_type;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS rejection_reason;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS front_image_url;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS back_image_url;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS created_at;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS updated_at;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS created_by;
+              ALTER TABLE kyc_document DROP COLUMN IF EXISTS updated_by;
+              ALTER TABLE kyc_verification_requests DROP COLUMN IF EXISTS id_number_last4;
+
+  - changeSet:
+      id: "202612230512-012-v507__marketplace_seller_kyc_protect_pan_and_bank_account"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V507__marketplace_seller_kyc_protect_pan_and_bank_account.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ───────────────────────────────────────────────────────────────────────────────
+              -- V507: marketplace seller KYC — stop storing a plaintext PAN, encrypt the
+              --       settlement account number, leave the GSTIN alone.
+              --
+              -- market_seller_profiles (V168) held gstin, pan_number and bank_account_number as
+              -- plain VARCHAR(50). That is the same class of problem V505 removed from resident
+              -- KYC, in a module nobody had looked at. The three fields are not equivalent and
+              -- are treated differently on purpose:
+              --
+              --   PAN                 identifies a person and is never needed in the clear by
+              --                       this service, so it follows resident KYC exactly: the
+              --                       client sends SHA-256(normalised PAN) and the server stores
+              --                       HMAC-SHA256(mana.kyc.id-pepper, that digest) plus the last
+              --                       4 characters for masked display. See KycIdNumberProtector.
+              --                       With no pepper configured the API returns 503 rather than
+              --                       storing a bare digest.
+              --
+              --   bank account number has to reach the bank as real digits to pay a seller, so a
+              --                       digest would destroy the field's purpose. It becomes
+              --                       AES-256-GCM encrypted at rest through
+              --                       security/EncryptedStringConverter (the converter already in
+              --                       use on the health tables), with the last 4 split into their
+              --                       own plaintext column so no read path decrypts just to mask.
+              --
+              --   GSTIN               stays in the clear. It is a published identifier: the GST
+              --                       department exposes every GSTIN with trade name and address
+              --                       through public taxpayer search, so an admin checking a
+              --                       seller against that registry needs the real value, and
+              --                       protecting it would add friction and no confidentiality.
+              --                       (Characters 3-12 of a GSTIN are the holder's PAN, so for a
+              --                       GST-registered seller the PAN is derivable from public data
+              --                       regardless of what this table does. The PAN protection
+              --                       above therefore buys real confidentiality mainly for
+              --                       sellers who are not GST-registered.)
+              --
+              -- EXISTING ROWS
+              --   * pan_number holds plaintext PANs. A peppered HMAC cannot be derived from them
+              --     in SQL (the pepper lives only in the environment, never in the database), so
+              --     this migration takes the one safe, useful step: it back-fills
+              --     pan_number_last4 from the plaintext and then NULLs pan_number, erasing the
+              --     plaintext while keeping masked display working. Those sellers have no
+              --     verifiable PAN digest until they re-submit KYC from an updated client.
+              --   * bank_account_number holds plaintext account numbers. Nothing can encrypt them
+              --     here either — the AES key is application-side. FieldEncryptionService.decrypt()
+              --     passes non-ciphertext through unchanged (the same deliberate behaviour the
+              --     health columns rely on), so those rows keep reading correctly and become
+              --     ciphertext on their next write. bank_account_last4 is back-filled from them
+              --     now so masked display works immediately. Encrypting them in place needs a
+              --     read-modify-write job like backfill/HealthEncryptionBackfillJob; none is added
+              --     here.
+              --
+              -- Every statement is idempotent.
+              -- ───────────────────────────────────────────────────────────────────────────────
+
+              ALTER TABLE market_seller_profiles
+                  ADD COLUMN IF NOT EXISTS pan_number_hash    VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS pan_number_last4   VARCHAR(4),
+                  ADD COLUMN IF NOT EXISTS bank_account_last4 VARCHAR(4);
+
+              -- Base64(12-byte IV + plaintext + 16-byte GCM tag) is ~4/3 * (len + 28) characters,
+              -- so a 16-digit account encrypts to ~60 characters and would not fit VARCHAR(50) —
+              -- the identical mismatch V506 had to repair on the health columns, where it showed
+              -- up as "value too long for type character varying(20)" on every write. TEXT removes
+              -- the ceiling, and varchar(n) -> text needs no table rewrite in PostgreSQL.
+              ALTER TABLE market_seller_profiles
+                  ALTER COLUMN bank_account_number TYPE TEXT;
+
+              -- Masked fragment for existing plaintext account numbers. The length guard keeps this
+              -- from slicing the tail off a value that is already ciphertext, which cannot happen on
+              -- a first run (Flyway runs before the new code serves traffic) but makes a re-run safe.
+              UPDATE market_seller_profiles
+                 SET bank_account_last4 = right(bank_account_number, 4)
+               WHERE bank_account_last4 IS NULL
+                 AND bank_account_number IS NOT NULL
+                 AND length(bank_account_number) BETWEEN 4 AND 25;
+
+              -- PAN: keep the display fragment, then erase the plaintext.
+              UPDATE market_seller_profiles
+                 SET pan_number_last4 = right(pan_number, 4)
+               WHERE pan_number_last4 IS NULL
+                 AND pan_number IS NOT NULL
+                 AND length(pan_number) >= 4;
+
+              UPDATE market_seller_profiles
+                 SET pan_number = NULL
+               WHERE pan_number IS NOT NULL;
+
+              -- The column is kept rather than dropped, matching how V505 retired
+              -- kyc_document.id_number: a drop is irreversible and the comment is what stops new
+              -- code writing to it. It is no longer mapped by MarketSellerProfile.
+              COMMENT ON COLUMN market_seller_profiles.pan_number IS
+                  'DEPRECATED and emptied in V507: held a plaintext PAN. Never write from new code — use pan_number_hash + pan_number_last4.';
+              COMMENT ON COLUMN market_seller_profiles.pan_number_hash IS
+                  'HMAC-SHA256(mana.kyc.id-pepper, client SHA-256 of the normalised PAN). Never the PAN, never the bare client digest.';
+              COMMENT ON COLUMN market_seller_profiles.pan_number_last4 IS
+                  'Last 1-4 characters of the PAN. Display only (masked UI).';
+              COMMENT ON COLUMN market_seller_profiles.bank_account_number IS
+                  'Settlement account number, AES-256-GCM encrypted at the application layer (security/EncryptedStringConverter). Rows written before V507 hold plaintext and are re-encrypted on their next write.';
+              COMMENT ON COLUMN market_seller_profiles.bank_account_last4 IS
+                  'Last 4 digits of the settlement account, in the clear, so masked display and the admin review list never decrypt the full number.';
+              COMMENT ON COLUMN market_seller_profiles.gstin IS
+                  'GSTIN, deliberately stored in the clear: a published identifier that an admin must be able to check against public GST taxpayer search. Not a secret.';
+
+              -- How many sellers lost a PAN they will have to re-submit, and how many still hold a
+              -- plaintext account number. Emitted as a NOTICE so it lands in the Flyway log of
+              -- whichever environment runs this; the counts cannot be known from the schema alone.
+              DO $$
+              DECLARE
+                  pan_only_last4 BIGINT;
+                  plaintext_bank BIGINT;
+              BEGIN
+                  SELECT count(*) INTO pan_only_last4
+                    FROM market_seller_profiles
+                   WHERE pan_number_last4 IS NOT NULL AND pan_number_hash IS NULL;
+                  SELECT count(*) INTO plaintext_bank
+                    FROM market_seller_profiles
+                   WHERE bank_account_number IS NOT NULL AND length(bank_account_number) <= 25;
+                  RAISE NOTICE 'V507: sellers with a masked PAN but no peppered digest (must re-submit KYC)=%; sellers whose bank_account_number is still plaintext (re-encrypted on next write)=%',
+                               pan_only_last4, plaintext_bank;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS pan_number_hash;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS pan_number_last4;
+              ALTER TABLE market_seller_profiles DROP COLUMN IF EXISTS bank_account_last4;
+
+  - changeSet:
+      id: "202612230512-013-v512__align_dpdp_column_types"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V512__align_dpdp_column_types.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V512__align_dpdp_column_types.sql
+              -- Align PostgreSQL column data types with JPA entity mappings:
+              -- 1. health_data_access_log: change ip_address from INET to VARCHAR(50)
+              -- 2. user_consent_record: change ip_address from INET to VARCHAR(50)
+              -- 3. user_consent_record: change purpose from ENUM consent_purpose_code to VARCHAR(50)
+              -- =============================================================================
+
+              ALTER TABLE IF EXISTS health_data_access_log
+                  ALTER COLUMN ip_address TYPE VARCHAR(50);
+
+              ALTER TABLE IF EXISTS user_consent_record
+                  ALTER COLUMN ip_address TYPE VARCHAR(50),
+                  ALTER COLUMN purpose TYPE VARCHAR(50);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230512-014-v513__platform_public_showcase"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V513__platform_public_showcase.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V513__platform_public_showcase.sql
+              -- Dynamic public landing / onboarding configuration and showcase cards
+              -- Read by GET /api/communities/public/overview and editable by SUPER_ADMIN.
+              -- =============================================================================
+
+              CREATE TABLE IF NOT EXISTS platform_public_config (
+                  id                 BIGSERIAL PRIMARY KEY,
+                  config_key         VARCHAR(40)  NOT NULL UNIQUE,
+                  top_badge_text     VARCHAR(80)  NOT NULL,
+                  hero_capsule_text  VARCHAR(80)  NOT NULL,
+                  hero_title         VARCHAR(80)  NOT NULL,
+                  hero_subtitle      VARCHAR(255) NOT NULL,
+                  security_label     VARCHAR(80)  NOT NULL,
+                  certification_note VARCHAR(160) NOT NULL,
+                  updated_at         TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS platform_showcase_item (
+                  id           BIGSERIAL PRIMARY KEY,
+                  item_key     VARCHAR(50)  NOT NULL UNIQUE,
+                  emoji        VARCHAR(16)  NOT NULL,
+                  accent_color VARCHAR(20)  NOT NULL,
+                  title        VARCHAR(100) NOT NULL,
+                  tagline      VARCHAR(120) NOT NULL,
+                  description  VARCHAR(320) NOT NULL,
+                  tags_csv     VARCHAR(255) NOT NULL,
+                  sort_order   INT          NOT NULL DEFAULT 0,
+                  active       BOOLEAN      NOT NULL DEFAULT TRUE,
+                  updated_at   TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              INSERT INTO platform_public_config (
+                  config_key, top_badge_text, hero_capsule_text, hero_title,
+                  hero_subtitle, security_label, certification_note
+              ) VALUES (
+                  'default',
+                  'Verified Gated Communities',
+                  'ELEVATING GATED LIVING',
+                  'Mana Community',
+                  'Your home, neighbors, and society operations — seamlessly connected in your pocket.',
+                  'Bank-Grade Secure',
+                  'Encrypted · RWA & Apartment Association Certified'
+              ) ON CONFLICT (config_key) DO NOTHING;
+
+              INSERT INTO platform_showcase_item (
+                  item_key, emoji, accent_color, title, tagline, description, tags_csv, sort_order, active
+              ) VALUES
+                  ('security', '🛡️', '#10B981', 'Smart Gate & 24/7 Security', 'Instant QR Entry Passes & SOS Alert',
+                   'Digital gate passes for visitors, delivery PINs, automated staff clock-in, and one-tap emergency guard hotline.',
+                   'Guest QR Pass,Delivery PIN,Maid Log,Emergency SOS', 1, TRUE),
+                  ('sports', '🏟️', '#F59E0B', 'Sports Arena & Tournaments', 'Live Scores · Court Booking · Leagues',
+                   'Book clubhouse courts in seconds, register for community tournaments, and track real-time scoreboards.',
+                   'Court Booking,Live Scoreboard,Society Cups,Player Ratings', 2, TRUE),
+                  ('marketplace', '🛒', '#A855F7', 'Local Market & Live Auctions', 'Buy, Sell & Save with Verified Neighbors',
+                   'Trade pre-loved goods, bid in resident auctions, and unlock bulk discounts with community group buying.',
+                   'Classifieds,Live Auctions,Group Deals,Free Giveaways', 3, TRUE),
+                  ('living', '⚡', '#06B6D4', 'Maintenance Dues & Amenities', 'Seamless Clubhouse Living',
+                   'Pay monthly maintenance in one tap, reserve party halls, and track helpdesk tickets with automated resolution SLAs.',
+                   'Maintenance Pay,Clubhouse Booking,Quick Helpdesk,Polls & Notices', 4, TRUE)
+              ON CONFLICT (item_key) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS platform_showcase_item CASCADE;
+              DROP TABLE IF EXISTS platform_public_config CASCADE;
+
+  - changeSet:
+      id: "202612230512-015-v514__align_jewellery_schema_columns"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V514__align_jewellery_schema_columns.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V514__align_jewellery_schema_columns.sql
+              -- Align jewellery module PostgreSQL column lengths and constraints with JPA entities
+              -- (preserving V310 checksum for environments where V310 is already applied):
+              -- 1. jewellery_vendor_profile: widen phone_number (20), pan_number (20), verification_status (30)
+              -- 2. jewellery_product: widen jewellery_type (60), huid (16), status (30)
+              -- 3. jewellery_product_asset: widen asset_type (40), body_part (30)
+              -- 4. jewellery_tryon_session: widen status (30)
+              -- 5. jewellery_photo_job: allow source_object_key to be NULL after DPDP 24h erasure
+              -- 6. jewellery_appointment: widen appointment_time (20)
+              -- =============================================================================
+
+              ALTER TABLE IF EXISTS jewellery_vendor_profile
+                  ALTER COLUMN phone_number TYPE VARCHAR(20),
+                  ALTER COLUMN pan_number TYPE VARCHAR(20),
+                  ALTER COLUMN verification_status TYPE VARCHAR(30);
+
+              ALTER TABLE IF EXISTS jewellery_product
+                  ALTER COLUMN jewellery_type TYPE VARCHAR(60),
+                  ALTER COLUMN huid TYPE VARCHAR(16),
+                  ALTER COLUMN status TYPE VARCHAR(30);
+
+              ALTER TABLE IF EXISTS jewellery_product_asset
+                  ALTER COLUMN asset_type TYPE VARCHAR(40),
+                  ALTER COLUMN body_part TYPE VARCHAR(30);
+
+              ALTER TABLE IF EXISTS jewellery_tryon_session
+                  ALTER COLUMN status TYPE VARCHAR(30);
+
+              ALTER TABLE IF EXISTS jewellery_photo_job
+                  ALTER COLUMN source_object_key DROP NOT NULL;
+
+              ALTER TABLE IF EXISTS jewellery_appointment
+                  ALTER COLUMN appointment_time TYPE VARCHAR(20);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230512-016-v518__create_community_pins_table"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V518__create_community_pins_table.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_pins
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V518: Create community_pins table for ephemeral hyperlocal micro-broadcasts
+              -- ============================================================================
+
+              CREATE TABLE IF NOT EXISTS manacommunity.community_pins (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  author_name VARCHAR(120) NOT NULL,
+                  flat_number VARCHAR(30),
+                  category VARCHAR(40) NOT NULL,
+                  content VARCHAR(280) NOT NULL,
+                  image_url VARCHAR(500),
+                  external_link VARCHAR(500),
+                  expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                  is_closed BOOLEAN NOT NULL DEFAULT FALSE,
+                  closed_at TIMESTAMP WITH TIME ZONE,
+                  likes_count INT NOT NULL DEFAULT 0,
+                  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_community_pin_community FOREIGN KEY (community_id)
+                      REFERENCES manacommunity.community (id) ON DELETE CASCADE,
+                  CONSTRAINT fk_community_pin_user FOREIGN KEY (user_id)
+                      REFERENCES manacommunity.app_user (id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pins_community_active
+                  ON manacommunity.community_pins (community_id, expires_at, is_closed);
+
+              CREATE INDEX IF NOT EXISTS idx_pins_community_created
+                  ON manacommunity.community_pins (community_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.community_pins CASCADE;
+
+  - changeSet:
+      id: "202612230512-017-v519__database_index_and_constraint_hardening"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V519__database_index_and_constraint_hardening.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V519: Database Index & Constraint Hardening
+              --
+              -- Applies the verified findings from the schema architecture audit:
+              --   1. Adds missing payment webhook idempotency & lookup indexes (cashfree_order,
+              --      payment_order, transaction_core_record).
+              --   2. Adds missing JPA @Index definitions not previously materialized in Flyway.
+              --   3. Adds missing tenant (community_id) & Foreign Key B-Tree indexes.
+              --   4. Safely drops verified redundant single-column/duplicate indexes only when
+              --      their covering index exists and is not backing a pg_constraint.
+              --   5. Resolves V68 vs V334 NOT NULL / UNIQUE conflicts on sms_message and
+              --      user_sms_preference.
+              --   6. Adds upcoming monthly partitions for sensor_telemetry (V480).
+              -- ============================================================================
+
+              -- ── 1. Add Missing Critical, Tenant, JPA, and Foreign Key Indexes ─────────
+              DO $$
+              DECLARE
+                  rec RECORD;
+                  col_arr TEXT[];
+                  c TEXT;
+                  col_only TEXT;
+                  all_cols_exist BOOLEAN;
+                  already_covered BOOLEAN;
+                  stmt TEXT;
+              BEGIN
+                  FOR rec IN SELECT * FROM (VALUES
+                      ('idx_cf_order_webhook_event', 'cashfree_order', 'webhook_event_id', TRUE, 'webhook_event_id IS NOT NULL'),
+                      ('idx_cf_order_cf_payment_id', 'cashfree_order', 'cf_payment_id', FALSE, 'cf_payment_id IS NOT NULL'),
+                      ('idx_cf_order_cf_order_id', 'cashfree_order', 'cf_order_id', FALSE, 'cf_order_id IS NOT NULL'),
+                      ('idx_payment_order_gw_payment_id', 'payment_order', 'gateway_payment_id', FALSE, 'gateway_payment_id IS NOT NULL'),
+                      ('idx_payment_order_gw_order_id', 'payment_order', 'gateway_order_id', FALSE, 'gateway_order_id IS NOT NULL'),
+                      ('idx_payment_order_ledger_entry', 'payment_order', 'ledger_entry_id', FALSE, 'ledger_entry_id IS NOT NULL'),
+                      ('idx_txn_core_comm_status_created', 'transaction_core_record', 'community_id, status, created_at desc', FALSE, NULL),
+                      ('idx_txn_core_idempotency_uq', 'transaction_core_record', 'idempotency_key', TRUE, 'idempotency_key IS NOT NULL'),
+                      ('idx_txn_core_payment_id', 'transaction_core_record', 'payment_id', FALSE, 'payment_id IS NOT NULL'),
+                      ('idx_txn_core_invoice_id', 'transaction_core_record', 'invoice_id', FALSE, 'invoice_id IS NOT NULL'),
+                      ('idx_txn_core_receipt_id', 'transaction_core_record', 'receipt_id', FALSE, 'receipt_id IS NOT NULL'),
+                      ('idx_txn_core_journal_entry_id', 'transaction_core_record', 'journal_entry_id', FALSE, 'journal_entry_id IS NOT NULL'),
+                      ('idx_txn_core_settlement_id', 'transaction_core_record', 'settlement_id', FALSE, 'settlement_id IS NOT NULL'),
+                      ('idx_txn_core_refund_id', 'transaction_core_record', 'refund_id', FALSE, 'refund_id IS NOT NULL'),
+                      ('idx_audit_log_user_id_created_at', 'audit_log', 'user_id, created_at', FALSE, NULL),
+                      ('idx_commute_ride_community_id_departure_time', 'commute_ride', 'community_id, departure_time desc', FALSE, NULL),
+                      ('idx_jewellery_tryon_session_user_id_started_at', 'jewellery_tryon_session', 'user_id, started_at', FALSE, NULL),
+                      ('idx_marketplace_listings_community_id', 'marketplace_listings', 'community_id', FALSE, NULL),
+                      ('idx_marketplace_orders_order_number', 'marketplace_orders', 'order_number', FALSE, NULL),
+                      ('idx_mobility_driver_offer_driver_id_offered_at', 'mobility_driver_offer', 'driver_id, offered_at desc', FALSE, NULL),
+                      ('idx_mobility_trip_passenger_id_requested_at', 'mobility_trip', 'passenger_id, requested_at desc', FALSE, NULL),
+                      ('idx_notification_user_id_is_read', 'notification', 'user_id, is_read', FALSE, NULL),
+                      ('idx_post_community_id_created_at', 'post', 'community_id, created_at desc', FALSE, NULL),
+                      ('idx_resource_community_id', 'resource', 'community_id', FALSE, NULL),
+                      ('idx_resource_booking_resource_id', 'resource_booking', 'resource_id', FALSE, NULL),
+                      ('idx_service_provider_user_id', 'service_provider', 'user_id', FALSE, NULL),
+                      ('idx_service_request_requester_id', 'service_request', 'requester_id', FALSE, NULL),
+                      ('idx_sports_event_uuid', 'sports_event', 'uuid', FALSE, NULL),
+                      ('idx_work_order_service_request_id', 'work_order', 'service_request_id', FALSE, NULL),
+                      ('idx_coach_package_enrollment_community_id', 'coach_package_enrollment', 'community_id', FALSE, NULL),
+                      ('idx_commerce_products_community_id', 'commerce_products', 'community_id', FALSE, NULL),
+                      ('idx_community_insights_community_id', 'community_insights', 'community_id', FALSE, NULL),
+                      ('idx_community_resident_wallets_community_id', 'community_resident_wallets', 'community_id', FALSE, NULL),
+                      ('idx_community_seller_reviews_community_id', 'community_seller_reviews', 'community_id', FALSE, NULL),
+                      ('idx_community_trip_community_id', 'community_trip', 'community_id', FALSE, NULL),
+                      ('idx_data_deletion_request_community_id', 'data_deletion_request', 'community_id', FALSE, NULL),
+                      ('idx_delivery_assignments_community_id', 'delivery_assignments', 'community_id', FALSE, NULL),
+                      ('idx_delivery_batch_community_id', 'delivery_batch', 'community_id', FALSE, NULL),
+                      ('idx_delivery_slot_community_id', 'delivery_slot', 'community_id', FALSE, NULL),
+                      ('idx_delivery_slot_template_community_id', 'delivery_slot_template', 'community_id', FALSE, NULL),
+                      ('idx_device_control_log_community_id', 'device_control_log', 'community_id', FALSE, NULL),
+                      ('idx_device_visitor_otps_community_id', 'device_visitor_otps', 'community_id', FALSE, NULL),
+                      ('idx_email_theme_community_id', 'email_theme', 'community_id', FALSE, NULL),
+                      ('idx_event_activity_registrations_community_id', 'event_activity_registrations', 'community_id', FALSE, NULL),
+                      ('idx_event_department_community_id', 'event_department', 'community_id', FALSE, NULL),
+                      ('idx_event_meal_registrations_community_id', 'event_meal_registrations', 'community_id', FALSE, NULL),
+                      ('idx_event_pooja_schedule_community_id', 'event_pooja_schedule', 'community_id', FALSE, NULL),
+                      ('idx_event_pooja_slot_reservation_community_id', 'event_pooja_slot_reservation', 'community_id', FALSE, NULL),
+                      ('idx_event_registration_community_id', 'event_registration', 'community_id', FALSE, NULL),
+                      ('idx_hashtag_community_id', 'hashtag', 'community_id', FALSE, NULL),
+                      ('idx_hr_timeguard_anomaly_community_id', 'hr_timeguard_anomaly', 'community_id', FALSE, NULL),
+                      ('idx_hs_recurring_plan_community_id', 'hs_recurring_plan', 'community_id', FALSE, NULL),
+                      ('idx_hs_rework_request_community_id', 'hs_rework_request', 'community_id', FALSE, NULL),
+                      ('idx_hs_service_package_community_id', 'hs_service_package', 'community_id', FALSE, NULL),
+                      ('idx_hs_warranty_community_id', 'hs_warranty', 'community_id', FALSE, NULL),
+                      ('idx_hs_worker_community_id', 'hs_worker', 'community_id', FALSE, NULL),
+                      ('idx_hs_worker_availability_community_id', 'hs_worker_availability', 'community_id', FALSE, NULL),
+                      ('idx_hs_worker_payout_community_id', 'hs_worker_payout', 'community_id', FALSE, NULL),
+                      ('idx_idempotency_key_community_id', 'idempotency_key', 'community_id', FALSE, NULL),
+                      ('idx_insurance_claims_assistance_case_community_id', 'insurance_claims_assistance_case', 'community_id', FALSE, NULL),
+                      ('idx_insurance_group_enquiry_community_id', 'insurance_group_enquiry', 'community_id', FALSE, NULL),
+                      ('idx_insurance_policy_community_id', 'insurance_policy', 'community_id', FALSE, NULL),
+                      ('idx_insurance_quote_request_community_id', 'insurance_quote_request', 'community_id', FALSE, NULL),
+                      ('idx_invoice_category_community_id', 'invoice_category', 'community_id', FALSE, NULL),
+                      ('idx_khata_parties_community_id', 'khata_parties', 'community_id', FALSE, NULL),
+                      ('idx_kyc_document_community_id', 'kyc_document', 'community_id', FALSE, NULL),
+                      ('idx_media_upload_sessions_community_id', 'media_upload_sessions', 'community_id', FALSE, NULL),
+                      ('idx_merchandise_order_community_id', 'merchandise_order', 'community_id', FALSE, NULL),
+                      ('idx_move_checklist_item_community_id', 'move_checklist_item', 'community_id', FALSE, NULL),
+                      ('idx_outbox_event_community_id', 'outbox_event', 'community_id', FALSE, NULL),
+                      ('idx_platform_alerts_community_id', 'platform_alerts', 'community_id', FALSE, NULL),
+                      ('idx_privacy_audit_log_community_id', 'privacy_audit_log', 'community_id', FALSE, NULL),
+                      ('idx_product_stock_status_community_id', 'product_stock_status', 'community_id', FALSE, NULL),
+                      ('idx_product_substitute_community_id', 'product_substitute', 'community_id', FALSE, NULL),
+                      ('idx_recurring_basket_community_id', 'recurring_basket', 'community_id', FALSE, NULL),
+                      ('idx_sensor_anomaly_events_community_id', 'sensor_anomaly_events', 'community_id', FALSE, NULL),
+                      ('idx_sensor_telemetry_community_id', 'sensor_telemetry', 'community_id', FALSE, NULL),
+                      ('idx_sports_coach_community_id', 'sports_coach', 'community_id', FALSE, NULL),
+                      ('idx_staff_access_rule_community_id', 'staff_access_rule', 'community_id', FALSE, NULL),
+                      ('idx_staff_leave_community_id', 'staff_leave', 'community_id', FALSE, NULL),
+                      ('idx_tournament_merchandise_community_id', 'tournament_merchandise', 'community_id', FALSE, NULL),
+                      ('idx_tournament_sponsor_community_id', 'tournament_sponsor', 'community_id', FALSE, NULL),
+                      ('idx_trainer_slot_community_id', 'trainer_slot', 'community_id', FALSE, NULL),
+                      ('idx_trainer_slot_booking_community_id', 'trainer_slot_booking', 'community_id', FALSE, NULL),
+                      ('idx_transaction_intent_community_id', 'transaction_intent', 'community_id', FALSE, NULL),
+                      ('idx_transaction_reconciliation_log_community_id', 'transaction_reconciliation_log', 'community_id', FALSE, NULL),
+                      ('idx_user_engagement_score_community_id', 'user_engagement_score', 'community_id', FALSE, NULL),
+                      ('idx_user_location_consent_community_id', 'user_location_consent', 'community_id', FALSE, NULL),
+                      ('idx_vehicle_service_slot_community_id', 'vehicle_service_slot', 'community_id', FALSE, NULL),
+                      ('idx_vendor_prep_analytics_community_id', 'vendor_prep_analytics', 'community_id', FALSE, NULL),
+                      ('idx_vms_reviews_community_id', 'vms_reviews', 'community_id', FALSE, NULL),
+                      ('idx_wellness_challenge_community_id', 'wellness_challenge', 'community_id', FALSE, NULL),
+                      ('idx_wellness_provider_community_id', 'wellness_provider', 'community_id', FALSE, NULL),
+                      ('idx_announcement_author_id', 'announcement', 'author_id', FALSE, NULL),
+                      ('idx_asset_maintenance_log_schedule_id', 'asset_maintenance_log', 'schedule_id', FALSE, NULL),
+                      ('idx_ballot_vote_option_id', 'ballot_vote', 'option_id', FALSE, NULL),
+                      ('idx_batting_entry_scorecard_id', 'batting_entry', 'scorecard_id', FALSE, NULL),
+                      ('idx_biometric_access_logs_turnstile_id', 'biometric_access_logs', 'turnstile_id', FALSE, NULL),
+                      ('idx_bowling_entry_scorecard_id', 'bowling_entry', 'scorecard_id', FALSE, NULL),
+                      ('idx_buying_group_leader_id', 'buying_group', 'leader_id', FALSE, NULL),
+                      ('idx_cfbos_expense_mana_vendor_id', 'cfbos_expense', 'mana_vendor_id', FALSE, NULL),
+                      ('idx_commerce_bulk_order_vendor_user_id', 'commerce_bulk_order', 'vendor_user_id', FALSE, NULL),
+                      ('idx_commerce_bulk_order_approved_by_id', 'commerce_bulk_order', 'approved_by_id', FALSE, NULL),
+                      ('idx_commerce_bulk_order_fulfilled_order_id', 'commerce_bulk_order', 'fulfilled_order_id', FALSE, NULL),
+                      ('idx_commerce_cart_items_cart_id', 'commerce_cart_items', 'cart_id', FALSE, NULL),
+                      ('idx_commerce_coupon_vendor_user_id', 'commerce_coupon', 'vendor_user_id', FALSE, NULL),
+                      ('idx_commerce_coupon_created_by_id', 'commerce_coupon', 'created_by_id', FALSE, NULL),
+                      ('idx_commerce_coupon_usage_user_id', 'commerce_coupon_usage', 'user_id', FALSE, NULL),
+                      ('idx_commerce_coupon_usage_order_id', 'commerce_coupon_usage', 'order_id', FALSE, NULL),
+                      ('idx_commerce_dispute_order_id', 'commerce_dispute', 'order_id', FALSE, NULL),
+                      ('idx_commerce_dispute_user_id', 'commerce_dispute', 'user_id', FALSE, NULL),
+                      ('idx_commerce_dispute_resolved_by_id', 'commerce_dispute', 'resolved_by_id', FALSE, NULL),
+                      ('idx_commerce_flash_sale_created_by', 'commerce_flash_sale', 'created_by', FALSE, NULL),
+                      ('idx_commerce_handover_pass_order_id', 'commerce_handover_pass', 'order_id', FALSE, NULL),
+                      ('idx_commerce_handover_pass_verified_by_user_id', 'commerce_handover_pass', 'verified_by_user_id', FALSE, NULL),
+                      ('idx_commerce_inventory_product_id', 'commerce_inventory', 'product_id', FALSE, NULL),
+                      ('idx_commerce_order_seller_id', 'commerce_order', 'seller_id', FALSE, NULL),
+                      ('idx_commerce_order_customer_profile_id', 'commerce_order', 'customer_profile_id', FALSE, NULL),
+                      ('idx_commerce_order_invoice_document_id', 'commerce_order', 'invoice_document_id', FALSE, NULL),
+                      ('idx_commerce_payment_order_id', 'commerce_payment', 'order_id', FALSE, NULL),
+                      ('idx_commerce_product_category_parent_id', 'commerce_product_category', 'parent_id', FALSE, NULL),
+                      ('idx_commerce_return_resolved_by_id', 'commerce_return', 'resolved_by_id', FALSE, NULL),
+                      ('idx_commerce_return_exchange_order_id', 'commerce_return', 'exchange_order_id', FALSE, NULL),
+                      ('idx_commerce_review_order_id', 'commerce_review', 'order_id', FALSE, NULL),
+                      ('idx_commerce_review_user_id', 'commerce_review', 'user_id', FALSE, NULL),
+                      ('idx_commerce_settlement_seller_id', 'commerce_settlement', 'seller_id', FALSE, NULL),
+                      ('idx_commerce_subscription_product_id', 'commerce_subscription', 'product_id', FALSE, NULL),
+                      ('idx_commerce_subscription_seller_id', 'commerce_subscription', 'seller_id', FALSE, NULL),
+                      ('idx_commerce_wallet_community_id', 'commerce_wallet', 'community_id', FALSE, NULL),
+                      ('idx_committee_elections_position_id', 'committee_elections', 'position_id', FALSE, NULL),
+                      ('idx_community_pins_user_id', 'community_pins', 'user_id', FALSE, NULL),
+                      ('idx_community_saas_subscription_community_id', 'community_saas_subscription', 'community_id', FALSE, NULL),
+                      ('idx_community_security_record_actor_id', 'community_security_record', 'actor_id', FALSE, NULL),
+                      ('idx_community_wallet_credit_lines_wallet_id', 'community_wallet_credit_lines', 'wallet_id', FALSE, NULL),
+                      ('idx_commute_rating_rater_id', 'commute_rating', 'rater_id', FALSE, NULL),
+                      ('idx_commute_ride_vehicle_id', 'commute_ride', 'vehicle_id', FALSE, NULL),
+                      ('idx_content_report_resolved_by_id', 'content_report', 'resolved_by_id', FALSE, NULL),
+                      ('idx_cpos_crm_document_community_id', 'cpos_crm_document', 'community_id', FALSE, NULL),
+                      ('idx_cpos_crm_drip_sequence_community_id', 'cpos_crm_drip_sequence', 'community_id', FALSE, NULL),
+                      ('idx_cpos_crm_drip_step_sequence_id', 'cpos_crm_drip_step', 'sequence_id', FALSE, NULL),
+                      ('idx_cpos_crm_email_campaign_community_id', 'cpos_crm_email_campaign', 'community_id', FALSE, NULL),
+                      ('idx_cpos_crm_lead_tag_tag_id', 'cpos_crm_lead_tag', 'tag_id', FALSE, NULL),
+                      ('idx_delivery_slot_template_id', 'delivery_slot', 'template_id', FALSE, NULL),
+                      ('idx_document_download_log_version_id', 'document_download_log', 'version_id', FALSE, NULL),
+                      ('idx_election_votes_nomination_id', 'election_votes', 'nomination_id', FALSE, NULL),
+                      ('idx_event_auction_bid_event_id', 'event_auction_bid', 'event_id', FALSE, NULL),
+                      ('idx_event_pooja_seva_time_slots_pooja_seva_id', 'event_pooja_seva_time_slots', 'pooja_seva_id', FALSE, NULL),
+                      ('idx_food_grocery_products_vendor_variant_id', 'food_grocery_products', 'vendor_variant_id', FALSE, NULL),
+                      ('idx_fresh_batch_release_released_by_user_id', 'fresh_batch_release', 'released_by_user_id', FALSE, NULL),
+                      ('idx_fresh_batch_temperature_log_logged_by_user_id', 'fresh_batch_temperature_log', 'logged_by_user_id', FALSE, NULL),
+                      ('idx_fresh_delivery_batch_assigned_runner_id', 'fresh_delivery_batch', 'assigned_runner_id', FALSE, NULL),
+                      ('idx_fresh_delivery_item_commerce_order_id', 'fresh_delivery_item', 'commerce_order_id', FALSE, NULL),
+                      ('idx_fresh_fulfilment_item_batch_id', 'fresh_fulfilment_item', 'batch_id', FALSE, NULL),
+                      ('idx_fresh_fulfilment_location_zone_id', 'fresh_fulfilment_location', 'zone_id', FALSE, NULL),
+                      ('idx_fresh_processing_batch_recipe_id', 'fresh_processing_batch', 'recipe_id', FALSE, NULL),
+                      ('idx_fresh_processing_batch_vendor_product_id', 'fresh_processing_batch', 'vendor_product_id', FALSE, NULL),
+                      ('idx_fresh_processing_recipe_output_product_id', 'fresh_processing_recipe', 'output_product_id', FALSE, NULL),
+                      ('idx_fresh_product_pricing_created_by_vendor_id', 'fresh_product_pricing', 'created_by_vendor_id', FALSE, NULL),
+                      ('idx_fresh_product_pricing_admin_approved_by', 'fresh_product_pricing', 'admin_approved_by', FALSE, NULL),
+                      ('idx_fresh_product_recall_initiated_by_user_id', 'fresh_product_recall', 'initiated_by_user_id', FALSE, NULL),
+                      ('idx_fresh_product_recall_order_fulfilment_item_id', 'fresh_product_recall_order', 'fulfilment_item_id', FALSE, NULL),
+                      ('idx_fresh_product_wastage_recorded_by_user_id', 'fresh_product_wastage', 'recorded_by_user_id', FALSE, NULL),
+                      ('idx_fresh_purchase_order_item_vendor_product_id', 'fresh_purchase_order_item', 'vendor_product_id', FALSE, NULL),
+                      ('idx_fresh_stock_movement_created_by_user_id', 'fresh_stock_movement', 'created_by_user_id', FALSE, NULL),
+                      ('idx_fresh_vendor_capability_approved_by_user_id', 'fresh_vendor_capability', 'approved_by_user_id', FALSE, NULL),
+                      ('idx_fresh_vendor_document_verified_by_user_id', 'fresh_vendor_document', 'verified_by_user_id', FALSE, NULL),
+                      ('idx_fresh_vendor_staff_invited_by', 'fresh_vendor_staff', 'invited_by', FALSE, NULL),
+                      ('idx_fresh_weight_adjustment_log_weighed_by_user_id', 'fresh_weight_adjustment_log', 'weighed_by_user_id', FALSE, NULL),
+                      ('idx_governance_proposal_meeting_id', 'governance_proposal', 'meeting_id', FALSE, NULL),
+                      ('idx_governance_resolution_meeting_id', 'governance_resolution', 'meeting_id', FALSE, NULL),
+                      ('idx_group_buy_demand_created_by_user_id', 'group_buy_demand', 'created_by_user_id', FALSE, NULL),
+                      ('idx_group_deal_created_by_id', 'group_deal', 'created_by_id', FALSE, NULL),
+                      ('idx_group_deal_vendor_id', 'group_deal', 'vendor_id', FALSE, NULL),
+                      ('idx_group_deal_tier_deal_id', 'group_deal_tier', 'deal_id', FALSE, NULL),
+                      ('idx_group_demand_item_requested_by_id', 'group_demand_item', 'requested_by_id', FALSE, NULL),
+                      ('idx_group_demand_upvote_user_id', 'group_demand_upvote', 'user_id', FALSE, NULL),
+                      ('idx_group_expense_splits_expense_id', 'group_expense_splits', 'expense_id', FALSE, NULL),
+                      ('idx_group_expenses_group_id', 'group_expenses', 'group_id', FALSE, NULL),
+                      ('idx_group_order_community_id', 'group_order', 'community_id', FALSE, NULL),
+                      ('idx_group_order_updates_group_order_id', 'group_order_updates', 'group_order_id', FALSE, NULL),
+                      ('idx_health_data_access_log_community_id', 'health_data_access_log', 'community_id', FALSE, NULL),
+                      ('idx_home_service_booking_provider_id', 'home_service_booking', 'provider_id', FALSE, NULL),
+                      ('idx_hr_appraisal_forms_appraisal_cycle_id', 'hr_appraisal_forms', 'appraisal_cycle_id', FALSE, NULL),
+                      ('idx_hr_appraisal_forms_reviewer_id', 'hr_appraisal_forms', 'reviewer_id', FALSE, NULL),
+                      ('idx_hr_asset_assignments_asset_id', 'hr_asset_assignments', 'asset_id', FALSE, NULL),
+                      ('idx_hr_career_paths_mentor_employee_id', 'hr_career_paths', 'mentor_employee_id', FALSE, NULL),
+                      ('idx_hr_compliance_alerts_employee_id', 'hr_compliance_alerts', 'employee_id', FALSE, NULL),
+                      ('idx_hr_employee_shifts_shift_id', 'hr_employee_shifts', 'shift_id', FALSE, NULL),
+                      ('idx_hr_employees_branch_id', 'hr_employees', 'branch_id', FALSE, NULL),
+                      ('idx_hr_employees_department_id', 'hr_employees', 'department_id', FALSE, NULL),
+                      ('idx_hr_employees_designation_id', 'hr_employees', 'designation_id', FALSE, NULL),
+                      ('idx_hr_employees_reporting_manager_id', 'hr_employees', 'reporting_manager_id', FALSE, NULL),
+                      ('idx_hr_expense_items_expense_claim_id', 'hr_expense_items', 'expense_claim_id', FALSE, NULL),
+                      ('idx_hr_feedback_requests_appraisal_cycle_id', 'hr_feedback_requests', 'appraisal_cycle_id', FALSE, NULL),
+                      ('idx_hr_feedback_responses_reviewer_id', 'hr_feedback_responses', 'reviewer_id', FALSE, NULL),
+                      ('idx_hr_goals_appraisal_cycle_id', 'hr_goals', 'appraisal_cycle_id', FALSE, NULL),
+                      ('idx_hr_helpdesk_tickets_assigned_to_employee_id', 'hr_helpdesk_tickets', 'assigned_to_employee_id', FALSE, NULL),
+                      ('idx_hr_interviews_interviewer_employee_id', 'hr_interviews', 'interviewer_employee_id', FALSE, NULL),
+                      ('idx_hr_leave_balances_leave_type_id', 'hr_leave_balances', 'leave_type_id', FALSE, NULL),
+                      ('idx_hr_leave_requests_leave_type_id', 'hr_leave_requests', 'leave_type_id', FALSE, NULL),
+                      ('idx_hr_payslips_payroll_run_id', 'hr_payslips', 'payroll_run_id', FALSE, NULL),
+                      ('idx_hr_recognitions_giver_employee_id', 'hr_recognitions', 'giver_employee_id', FALSE, NULL),
+                      ('idx_hr_tasks_assigned_by_employee_id', 'hr_tasks', 'assigned_by_employee_id', FALSE, NULL),
+                      ('idx_hr_training_enrollments_training_program_id', 'hr_training_enrollments', 'training_program_id', FALSE, NULL),
+                      ('idx_hr_travel_requests_employee_id', 'hr_travel_requests', 'employee_id', FALSE, NULL),
+                      ('idx_hs_booking_package_id', 'hs_booking', 'package_id', FALSE, NULL),
+                      ('idx_hs_recurring_plan_package_id', 'hs_recurring_plan', 'package_id', FALSE, NULL),
+                      ('idx_hs_rework_request_booking_id', 'hs_rework_request', 'booking_id', FALSE, NULL),
+                      ('idx_hs_worker_payout_booking_id', 'hs_worker_payout', 'booking_id', FALSE, NULL),
+                      ('idx_insurance_application_quote_id', 'insurance_application', 'quote_id', FALSE, NULL),
+                      ('idx_insurance_application_user_id', 'insurance_application', 'user_id', FALSE, NULL),
+                      ('idx_insurance_application_partner_id', 'insurance_application', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_claims_assistance_case_policy_id', 'insurance_claims_assistance_case', 'policy_id', FALSE, NULL),
+                      ('idx_insurance_consent_record_partner_id', 'insurance_consent_record', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_group_enquiry_consent_id', 'insurance_group_enquiry', 'consent_id', FALSE, NULL),
+                      ('idx_insurance_partner_webhook_event_partner_id', 'insurance_partner_webhook_event', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_policy_partner_id', 'insurance_policy', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_policy_document_policy_id', 'insurance_policy_document', 'policy_id', FALSE, NULL),
+                      ('idx_insurance_policy_document_owner_user_id', 'insurance_policy_document', 'owner_user_id', FALSE, NULL),
+                      ('idx_insurance_quote_partner_id', 'insurance_quote', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_quote_product_version_id', 'insurance_quote', 'product_version_id', FALSE, NULL),
+                      ('idx_insurance_quote_request_partner_id', 'insurance_quote_request', 'partner_id', FALSE, NULL),
+                      ('idx_insurance_quote_request_consent_id', 'insurance_quote_request', 'consent_id', FALSE, NULL),
+                      ('idx_insurance_renewal_event_policy_id', 'insurance_renewal_event', 'policy_id', FALSE, NULL),
+                      ('idx_insured_member_policy_id', 'insured_member', 'policy_id', FALSE, NULL),
+                      ('idx_interior_change_request_proposed_by', 'interior_change_request', 'proposed_by', FALSE, NULL),
+                      ('idx_interior_change_request_decided_by', 'interior_change_request', 'decided_by', FALSE, NULL),
+                      ('idx_interior_payment_event_milestone_id', 'interior_payment_event', 'milestone_id', FALSE, NULL),
+                      ('idx_interior_payment_event_actor_user_id', 'interior_payment_event', 'actor_user_id', FALSE, NULL),
+                      ('idx_interior_payment_milestone_provider_id', 'interior_payment_milestone', 'provider_id', FALSE, NULL),
+                      ('idx_interior_saved_designer_provider_id', 'interior_saved_designer', 'provider_id', FALSE, NULL),
+                      ('idx_interior_saved_inspiration_service_request_id', 'interior_saved_inspiration', 'service_request_id', FALSE, NULL),
+                      ('idx_inventory_stock_ledger_entry_location_id', 'inventory_stock_ledger_entry', 'location_id', FALSE, NULL),
+                      ('idx_inventory_stock_ledger_entry_lot_id', 'inventory_stock_ledger_entry', 'lot_id', FALSE, NULL),
+                      ('idx_inventory_stock_ledger_entry_created_by', 'inventory_stock_ledger_entry', 'created_by', FALSE, NULL),
+                      ('idx_jewellery_photo_job_product_id', 'jewellery_photo_job', 'product_id', FALSE, NULL),
+                      ('idx_jewellery_tryon_session_product_id', 'jewellery_tryon_session', 'product_id', FALSE, NULL),
+                      ('idx_jewellery_wishlist_product_id', 'jewellery_wishlist', 'product_id', FALSE, NULL),
+                      ('idx_karate_enrollment_current_belt_id', 'karate_enrollment', 'current_belt_id', FALSE, NULL),
+                      ('idx_karate_exam_target_belt_id', 'karate_exam', 'target_belt_id', FALSE, NULL),
+                      ('idx_karate_exam_result_awarded_belt_id', 'karate_exam_result', 'awarded_belt_id', FALSE, NULL),
+                      ('idx_karate_program_starting_belt_id', 'karate_program', 'starting_belt_id', FALSE, NULL),
+                      ('idx_karate_program_target_belt_id', 'karate_program', 'target_belt_id', FALSE, NULL),
+                      ('idx_kitty_circle_created_by', 'kitty_circle', 'created_by', FALSE, NULL),
+                      ('idx_kitty_circle_invitation_circle_id', 'kitty_circle_invitation', 'circle_id', FALSE, NULL),
+                      ('idx_kitty_circle_invitation_invited_user_id', 'kitty_circle_invitation', 'invited_user_id', FALSE, NULL),
+                      ('idx_kitty_circle_invitation_created_by', 'kitty_circle_invitation', 'created_by', FALSE, NULL),
+                      ('idx_kitty_circle_join_request_user_id', 'kitty_circle_join_request', 'user_id', FALSE, NULL),
+                      ('idx_kitty_circle_join_request_reviewed_by', 'kitty_circle_join_request', 'reviewed_by', FALSE, NULL),
+                      ('idx_kitty_circle_member_community_id', 'kitty_circle_member', 'community_id', FALSE, NULL),
+                      ('idx_kitty_circle_member_approved_by', 'kitty_circle_member', 'approved_by', FALSE, NULL),
+                      ('idx_kitty_contribution_member_user_id', 'kitty_contribution', 'member_user_id', FALSE, NULL),
+                      ('idx_kitty_contribution_verified_by', 'kitty_contribution', 'verified_by', FALSE, NULL),
+                      ('idx_kitty_cycle_circle_id', 'kitty_cycle', 'circle_id', FALSE, NULL),
+                      ('idx_kitty_cycle_created_by', 'kitty_cycle', 'created_by', FALSE, NULL),
+                      ('idx_kitty_dispute_raised_by', 'kitty_dispute', 'raised_by', FALSE, NULL),
+                      ('idx_kitty_dispute_resolved_by', 'kitty_dispute', 'resolved_by', FALSE, NULL),
+                      ('idx_kitty_event_created_by', 'kitty_event', 'created_by', FALSE, NULL),
+                      ('idx_kitty_event_attendance_user_id', 'kitty_event_attendance', 'user_id', FALSE, NULL),
+                      ('idx_kitty_event_attendance_marked_by', 'kitty_event_attendance', 'marked_by', FALSE, NULL),
+                      ('idx_kitty_expense_share_user_id', 'kitty_expense_share', 'user_id', FALSE, NULL),
+                      ('idx_kitty_financial_audit_actor_id', 'kitty_financial_audit', 'actor_id', FALSE, NULL),
+                      ('idx_kitty_game_player_user_id', 'kitty_game_player', 'user_id', FALSE, NULL),
+                      ('idx_kitty_game_room_circle_id', 'kitty_game_room', 'circle_id', FALSE, NULL),
+                      ('idx_kitty_game_room_created_by', 'kitty_game_room', 'created_by', FALSE, NULL),
+                      ('idx_kitty_game_ticket_player_id', 'kitty_game_ticket', 'player_id', FALSE, NULL),
+                      ('idx_kitty_game_winner_ticket_id', 'kitty_game_winner', 'ticket_id', FALSE, NULL),
+                      ('idx_kitty_game_winner_user_id', 'kitty_game_winner', 'user_id', FALSE, NULL),
+                      ('idx_kitty_rotation_beneficiary_user_id', 'kitty_rotation', 'beneficiary_user_id', FALSE, NULL),
+                      ('idx_kyc_document_reviewed_by', 'kyc_document', 'reviewed_by', FALSE, NULL),
+                      ('idx_market_application_stall_id', 'market_application', 'stall_id', FALSE, NULL),
+                      ('idx_market_booking_applicant_id', 'market_booking', 'applicant_id', FALSE, NULL),
+                      ('idx_match_photo_uploaded_by_id', 'match_photo', 'uploaded_by_id', FALSE, NULL),
+                      ('idx_match_photo_like_user_id', 'match_photo_like', 'user_id', FALSE, NULL),
+                      ('idx_match_player_rating_rater_id', 'match_player_rating', 'rater_id', FALSE, NULL),
+                      ('idx_match_player_rating_rated_player_id', 'match_player_rating', 'rated_player_id', FALSE, NULL),
+                      ('idx_meal_item_meal_log_id', 'meal_item', 'meal_log_id', FALSE, NULL),
+                      ('idx_meter_billing_cycle_summaries_community_id', 'meter_billing_cycle_summaries', 'community_id', FALSE, NULL),
+                      ('idx_mobility_carpool_offer_driver_user_id', 'mobility_carpool_offer', 'driver_user_id', FALSE, NULL),
+                      ('idx_mobility_driver_document_driver_id', 'mobility_driver_document', 'driver_id', FALSE, NULL),
+                      ('idx_mobility_driver_document_reviewed_by', 'mobility_driver_document', 'reviewed_by', FALSE, NULL),
+                      ('idx_mobility_driver_offer_trip_id', 'mobility_driver_offer', 'trip_id', FALSE, NULL),
+                      ('idx_mobility_journey_match_offer_id', 'mobility_journey_match', 'offer_id', FALSE, NULL),
+                      ('idx_mobility_journey_slot_created_by', 'mobility_journey_slot', 'created_by', FALSE, NULL),
+                      ('idx_mobility_service_zone_community_id', 'mobility_service_zone', 'community_id', FALSE, NULL),
+                      ('idx_mobility_trip_vehicle_id', 'mobility_trip', 'vehicle_id', FALSE, NULL),
+                      ('idx_mobility_vehicle_driver_id', 'mobility_vehicle', 'driver_id', FALSE, NULL),
+                      ('idx_mw_passport_certifications_passport_id', 'mw_passport_certifications', 'passport_id', FALSE, NULL),
+                      ('idx_mw_passport_skills_passport_id', 'mw_passport_skills', 'passport_id', FALSE, NULL),
+                      ('idx_mw_passport_work_history_passport_id', 'mw_passport_work_history', 'passport_id', FALSE, NULL),
+                      ('idx_parking_slot_booking_slot_id', 'parking_slot_booking', 'slot_id', FALSE, NULL),
+                      ('idx_parking_visitor_pass_spot_id', 'parking_visitor_pass', 'spot_id', FALSE, NULL),
+                      ('idx_payment_dispute_receipt_id', 'payment_dispute', 'receipt_id', FALSE, NULL),
+                      ('idx_post_comment_parent_id', 'post_comment', 'parent_id', FALSE, NULL),
+                      ('idx_post_hashtag_hashtag_id', 'post_hashtag', 'hashtag_id', FALSE, NULL),
+                      ('idx_recurring_basket_slot_template_id', 'recurring_basket', 'slot_template_id', FALSE, NULL),
+                      ('idx_recurring_basket_item_basket_id', 'recurring_basket_item', 'basket_id', FALSE, NULL),
+                      ('idx_school_bus_community_id', 'school_bus', 'community_id', FALSE, NULL),
+                      ('idx_school_bus_registered_child_bus_id', 'school_bus_registered_child', 'bus_id', FALSE, NULL),
+                      ('idx_sensor_alert_configs_sensor_id', 'sensor_alert_configs', 'sensor_id', FALSE, NULL),
+                      ('idx_sensor_anomaly_events_sensor_id', 'sensor_anomaly_events', 'sensor_id', FALSE, NULL),
+                      ('idx_sensor_anomaly_events_alert_config_id', 'sensor_anomaly_events', 'alert_config_id', FALSE, NULL),
+                      ('idx_service_provider_credential_evidence_media_id', 'service_provider_credential', 'evidence_media_id', FALSE, NULL),
+                      ('idx_service_provider_credential_submitted_by', 'service_provider_credential', 'submitted_by', FALSE, NULL),
+                      ('idx_service_provider_credential_reviewed_by', 'service_provider_credential', 'reviewed_by', FALSE, NULL),
+                      ('idx_service_provider_credential_audit_credential_id', 'service_provider_credential_audit', 'credential_id', FALSE, NULL),
+                      ('idx_service_provider_credential_audit_actor_user_id', 'service_provider_credential_audit', 'actor_user_id', FALSE, NULL),
+                      ('idx_sms_message_template_id', 'sms_message', 'template_id', FALSE, NULL),
+                      ('idx_sports_auction_config_updated_by_user_id', 'sports_auction_config', 'updated_by_user_id', FALSE, NULL),
+                      ('idx_sports_batch_coach_id', 'sports_batch', 'coach_id', FALSE, NULL),
+                      ('idx_sports_event_registration_reviewed_by_user_id', 'sports_event_registration', 'reviewed_by_user_id', FALSE, NULL),
+                      ('idx_sports_event_registration_category_id', 'sports_event_registration', 'category_id', FALSE, NULL),
+                      ('idx_sports_external_form_created_by_user_id', 'sports_external_form', 'created_by_user_id', FALSE, NULL),
+                      ('idx_sports_external_response_linked_registration_id', 'sports_external_response', 'linked_registration_id', FALSE, NULL),
+                      ('idx_sports_external_response_resolved_user_id', 'sports_external_response', 'resolved_user_id', FALSE, NULL),
+                      ('idx_sports_external_response_reviewed_by_user_id', 'sports_external_response', 'reviewed_by_user_id', FALSE, NULL),
+                      ('idx_sports_match_official_user_id', 'sports_match_official', 'user_id', FALSE, NULL),
+                      ('idx_sports_player_match_stats_team_id', 'sports_player_match_stats', 'team_id', FALSE, NULL),
+                      ('idx_sports_race_result_team_id', 'sports_race_result', 'team_id', FALSE, NULL),
+                      ('idx_sports_stage_publication_version_id', 'sports_stage_publication', 'version_id', FALSE, NULL),
+                      ('idx_sports_tournament_created_by_user_id', 'sports_tournament', 'created_by_user_id', FALSE, NULL),
+                      ('idx_sports_tournament_config_updated_by_user_id', 'sports_tournament_config', 'updated_by_user_id', FALSE, NULL),
+                      ('idx_sports_tournament_match_schedule_version_id', 'sports_tournament_match', 'schedule_version_id', FALSE, NULL),
+                      ('idx_sports_tournament_match_postponed_from_match_id', 'sports_tournament_match', 'postponed_from_match_id', FALSE, NULL),
+                      ('idx_sports_tournament_player_payment_user_id', 'sports_tournament_player_payment', 'user_id', FALSE, NULL),
+                      ('idx_sports_tournament_player_payment_family_member_id', 'sports_tournament_player_payment', 'family_member_id', FALSE, NULL),
+                      ('idx_sports_tournament_player_payment_marked_by_user_id', 'sports_tournament_player_payment', 'marked_by_user_id', FALSE, NULL),
+                      ('idx_sports_tournament_player_payment_payment_order_id', 'sports_tournament_player_payment', 'payment_order_id', FALSE, NULL),
+                      ('idx_sports_tournament_reserve_day_stage_id', 'sports_tournament_reserve_day', 'stage_id', FALSE, NULL),
+                      ('idx_sports_tournament_reserve_day_venue_id', 'sports_tournament_reserve_day', 'venue_id', FALSE, NULL),
+                      ('idx_sports_tournament_reserve_day_court_id', 'sports_tournament_reserve_day', 'court_id', FALSE, NULL),
+                      ('idx_sports_vendor_booking_court_id', 'sports_vendor_booking', 'court_id', FALSE, NULL),
+                      ('idx_sports_vendor_booking_slot_id', 'sports_vendor_booking', 'slot_id', FALSE, NULL),
+                      ('idx_sports_workout_link_workout_log_id', 'sports_workout_link', 'workout_log_id', FALSE, NULL),
+                      ('idx_step_log_device_id', 'step_log', 'device_id', FALSE, NULL),
+                      ('idx_user_program_enrollment_program_id', 'user_program_enrollment', 'program_id', FALSE, NULL),
+                      ('idx_vehicle_booking_addon_addon_id', 'vehicle_booking_addon', 'addon_id', FALSE, NULL),
+                      ('idx_vehicle_care_booking_vehicle_id', 'vehicle_care_booking', 'vehicle_id', FALSE, NULL),
+                      ('idx_vehicle_care_booking_service_id', 'vehicle_care_booking', 'service_id', FALSE, NULL),
+                      ('idx_vehicle_care_booking_technician_id', 'vehicle_care_booking', 'technician_id', FALSE, NULL),
+                      ('idx_vehicle_care_plan_plan_catalog_id', 'vehicle_care_plan', 'plan_catalog_id', FALSE, NULL),
+                      ('idx_vehicle_care_plan_vehicle_id', 'vehicle_care_plan', 'vehicle_id', FALSE, NULL),
+                      ('idx_vehicle_profile_flat_id', 'vehicle_profile', 'flat_id', FALSE, NULL),
+                      ('idx_vehicle_service_slot_service_id', 'vehicle_service_slot', 'service_id', FALSE, NULL),
+                      ('idx_vendor_dpa_community_id', 'vendor_dpa', 'community_id', FALSE, NULL),
+                      ('idx_vendor_product_vms_vendor_id', 'vendor_product', 'vms_vendor_id', FALSE, NULL),
+                      ('idx_vendor_product_commerce_category_id', 'vendor_product', 'commerce_category_id', FALSE, NULL),
+                      ('idx_vms_vendor_registrations_applicant_user_id', 'vms_vendor_registrations', 'applicant_user_id', FALSE, NULL),
+                      ('idx_vms_vendor_registrations_reviewed_by', 'vms_vendor_registrations', 'reviewed_by', FALSE, NULL),
+                      ('idx_water_tanker_deliveries_target_tank_id', 'water_tanker_deliveries', 'target_tank_id', FALSE, NULL),
+                      ('idx_wellness_menu_swap_original_product_id', 'wellness_menu_swap', 'original_product_id', FALSE, NULL),
+                      ('idx_wellness_menu_swap_requested_product_id', 'wellness_menu_swap', 'requested_product_id', FALSE, NULL),
+                      ('idx_workout_log_exercise_catalog_id', 'workout_log', 'exercise_catalog_id', FALSE, NULL)
+                  ) AS t(idx_name, tbl_name, col_list, is_unique, where_clause)
+                  LOOP
+                      -- Skip if table does not exist in manacommunity schema
+                      IF to_regclass('manacommunity.' || rec.tbl_name) IS NULL THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- Verify every column referenced by the index exists
+                      col_arr := string_to_array(rec.col_list, ',');
+                      all_cols_exist := TRUE;
+                      FOREACH c IN ARRAY col_arr LOOP
+                          col_only := split_part(trim(c), ' ', 1);
+                          IF NOT EXISTS (
+                              SELECT 1 FROM information_schema.columns
+                              WHERE table_schema = 'manacommunity'
+                                AND table_name = rec.tbl_name
+                                AND column_name = col_only
+                          ) THEN
+                              all_cols_exist := FALSE;
+                              EXIT;
+                          END IF;
+                      END LOOP;
+                      IF NOT all_cols_exist THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- Skip if exact index name already exists
+                      IF to_regclass('manacommunity.' || rec.idx_name) IS NOT NULL THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- For standard non-unique unconditional single-column indexes, skip if an existing
+                      -- non-partial index already covers that exact column as its leading key.
+                      already_covered := FALSE;
+                      IF NOT rec.is_unique AND rec.where_clause IS NULL AND array_length(col_arr, 1) = 1 THEN
+                          col_only := split_part(trim(col_arr[1]), ' ', 1);
+                          SELECT EXISTS (
+                              SELECT 1
+                              FROM pg_index ix
+                              JOIN pg_class tc ON tc.oid = ix.indrelid
+                              JOIN pg_namespace ns ON ns.oid = tc.relnamespace
+                              JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = (ix.indkey::int2[])[1]
+                              WHERE ns.nspname = 'manacommunity'
+                                AND tc.relname = rec.tbl_name
+                                AND ix.indisvalid
+                                AND ix.indpred IS NULL
+                                AND a.attname = col_only
+                          ) INTO already_covered;
+                      END IF;
+                      IF already_covered THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- Guard UNIQUE index creation if legacy data happens to contain duplicates; downgrade to non-unique lookup index rather than failing migration
+                      IF rec.is_unique THEN
+                          DECLARE
+                              has_dupes BOOLEAN := FALSE;
+                              first_col TEXT := split_part(trim(col_arr[1]), ' ', 1);
+                          BEGIN
+                              EXECUTE format(
+                                  'SELECT EXISTS (SELECT 1 FROM manacommunity.%I WHERE ' || COALESCE(rec.where_clause, first_col || ' IS NOT NULL') || ' GROUP BY ' || rec.col_list || ' HAVING COUNT(*) > 1)',
+                                  rec.tbl_name
+                              ) INTO has_dupes;
+                              IF has_dupes THEN
+                                  stmt := 'CREATE INDEX IF NOT EXISTS ' || quote_ident(rec.idx_name)
+                                       || ' ON manacommunity.' || quote_ident(rec.tbl_name)
+                                       || ' (' || rec.col_list || ')'
+                                       || CASE WHEN rec.where_clause IS NOT NULL THEN ' WHERE ' || rec.where_clause ELSE '' END;
+                                  EXECUTE stmt;
+                                  CONTINUE;
+                              END IF;
+                          END;
+                      END IF;
+
+                      stmt := 'CREATE ' || CASE WHEN rec.is_unique THEN 'UNIQUE ' ELSE '' END
+                           || 'INDEX IF NOT EXISTS ' || quote_ident(rec.idx_name)
+                           || ' ON manacommunity.' || quote_ident(rec.tbl_name)
+                           || ' (' || rec.col_list || ')'
+                           || CASE WHEN rec.where_clause IS NOT NULL THEN ' WHERE ' || rec.where_clause ELSE '' END;
+                      EXECUTE stmt;
+                  END LOOP;
+              END $$;
+
+              -- ── 2. Drop Verified Redundant Indexes ────────────────────────────────────
+              DO $$
+              DECLARE
+                  rec RECORD;
+                  has_cover BOOLEAN;
+                  is_constraint_owned BOOLEAN;
+              BEGIN
+                  FOR rec IN SELECT * FROM (VALUES
+                      ('idx_ambulance_booking_user_id', 'ambulance_booking', 'idx_ambulance_booking_user_status', NULL),
+                      ('idx_body_metric_user_date', 'body_metric_log', 'idx_body_metric_user_date_unique', NULL),
+                      ('idx_cp_community', 'coach_package', 'idx_cp_comm', NULL),
+                      ('idx_comm_order_buyer', 'commerce_order', 'idx_co_buyer_status', NULL),
+                      ('idx_comm_order_comm', 'commerce_order', 'idx_co_community_status', NULL),
+                      ('idx_court_sub_court', 'court_slot_subscription', 'idx_css_court', NULL),
+                      ('idx_waitlist_community', 'court_slot_waitlist', 'idx_csw_community', NULL),
+                      ('idx_finance_invoice_community', 'finance_invoice', 'idx_finance_invoice_community_status', NULL),
+                      ('idx_flat_membership_flat', 'flat_membership', 'idx_flat_membership_primary', NULL),
+                      ('idx_forum_post_community', 'forum_posts', 'idx_forum_post_category', NULL),
+                      ('idx_fresh_allergen_product', 'fresh_product_allergen', 'uq_fresh_allergen', NULL),
+                      ('idx_fresh_vendor_doc_vendor', 'fresh_vendor_document', 'idx_fresh_vendor_doc_type', NULL),
+                      ('idx_fresh_weight_adj_customer', 'fresh_weight_adjustment_log', 'idx_fresh_weight_adj_pending', NULL),
+                      ('idx_group_buy_deal_status', 'group_buy_deal', 'idx_group_buy_deal_lifecycle', NULL),
+                      ('idx_group_buy_order_status', 'group_buy_order', 'idx_group_buy_order_reserved', NULL),
+                      ('idx_guard_profile_community', 'guard_profile', 'idx_guard_profile_status', NULL),
+                      ('idx_guard_shift_community', 'guard_shift', 'idx_guard_shift_date', NULL),
+                      ('idx_home_svc_booking_community', 'home_service_booking', 'idx_home_svc_booking_resident', NULL),
+                      ('idx_staff_link_flat', 'household_staff_link', 'idx_staff_link_active', NULL),
+                      ('idx_hr_goals_employee', 'hr_goals', 'idx_hr_goals_cycle', NULL),
+                      ('idx_hr_job_postings_org', 'hr_job_postings', 'idx_hr_job_postings_status', NULL),
+                      ('idx_mana_vendor_community', 'mana_vendor', 'idx_mana_vendor_name', NULL),
+                      ('idx_mkt_seller_comm', 'market_seller_profiles', 'idx_msp_category', NULL),
+                      ('idx_notif_pref_user', 'notification_preferences', 'idx_notif_pref_lookup', NULL),
+                      ('idx_opp_session', 'open_play_participant', 'idx_opp_sess', NULL),
+                      ('idx_ops_community', 'open_play_session', 'idx_ops_comm', NULL),
+                      ('idx_payment_order_community', 'payment_order', 'idx_payment_order_community_status', NULL),
+                      ('idx_pr_rated_user', 'player_rating', 'idx_pr_rated', NULL),
+                      ('idx_post_community', 'post', 'idx_post_type', NULL),
+                      ('idx_pna_resident', 'privacy_notice_acceptances', 'idx_pna_resident_version', NULL),
+                      ('idx_sports_event_community_id', 'sports_event', 'idx_event_community_status', NULL),
+                      ('idx_reg_community_status', 'sports_event_registration', 'idx_sports_event_reg_comm', NULL),
+                      ('idx_ball_event_match_id', 'sports_match_ball_event', 'idx_ball_event_match_over', NULL),
+                      ('idx_deposit_user', 'sports_no_show_deposit', 'idx_snsd_user', NULL),
+                      ('idx_player_stats_match_id', 'sports_player_match_stats', 'idx_player_match_stats_match', NULL),
+                      ('idx_player_stats_player_id', 'sports_player_match_stats', 'idx_player_match_stats_player', NULL),
+                      ('idx_race_result_match', 'sports_race_result', 'idx_race_result_heat', NULL),
+                      ('idx_race_result_player', 'sports_race_result', 'idx_race_result_player_id', NULL),
+                      ('idx_race_result_match_id', 'sports_race_result', 'idx_race_result_heat', NULL),
+                      ('idx_tournament_match_config_id', 'sports_tournament_match', 'idx_tournament_match_config_round', NULL),
+                      ('idx_tournament_match_community', 'sports_tournament_match', 'idx_sports_match_comm_sched', NULL),
+                      ('idx_loc_consent_user', 'user_location_consent', 'idx_loc_consent_purpose', NULL),
+                      ('idx_workout_log_user_id', 'workout_log', 'idx_workout_log_user_date', NULL),
+                      ('idx_cf_order_mana_order_id', 'cashfree_order', NULL, 'mana_order_id'),
+                      ('idx_sms_msg_reference', 'sms_message', NULL, 'message_reference'),
+                      ('idx_bulk_campaign_reference', 'bulk_sms_campaign', NULL, 'campaign_reference')
+                  ) AS d(drop_idx, tbl_name, cov_idx, uq_col)
+                  LOOP
+                      IF to_regclass('manacommunity.' || rec.drop_idx) IS NULL THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- Never drop an index that backs a pg_constraint directly
+                      SELECT EXISTS (
+                          SELECT 1
+                          FROM pg_constraint c
+                          JOIN pg_class ic ON ic.oid = c.conindid
+                          JOIN pg_namespace ns ON ns.oid = ic.relnamespace
+                          WHERE ns.nspname = 'manacommunity' AND ic.relname = rec.drop_idx
+                      ) INTO is_constraint_owned;
+                      IF is_constraint_owned THEN
+                          CONTINUE;
+                      END IF;
+
+                      -- Verify covering index (or matching-column UNIQUE constraint when cov_idx is NULL) exists
+                      IF rec.cov_idx IS NOT NULL THEN
+                          has_cover := (to_regclass('manacommunity.' || rec.cov_idx) IS NOT NULL)
+                                    OR EXISTS (
+                                          SELECT 1 FROM pg_constraint c
+                                          JOIN pg_namespace ns ON ns.oid = c.connamespace
+                                          WHERE ns.nspname = 'manacommunity' AND c.conname = rec.cov_idx
+                                       );
+                      ELSE
+                          SELECT EXISTS (
+                              SELECT 1 FROM pg_constraint c
+                              JOIN pg_class tc ON tc.oid = c.conrelid
+                              JOIN pg_namespace ns ON ns.oid = tc.relnamespace
+                              JOIN pg_attribute a ON a.attrelid = tc.oid AND a.attnum = c.conkey[1]
+                              WHERE ns.nspname = 'manacommunity' AND tc.relname = rec.tbl_name
+                                AND c.contype = 'u' AND array_length(c.conkey, 1) = 1 AND a.attname = rec.uq_col
+                          ) INTO has_cover;
+                      END IF;
+
+                      IF has_cover THEN
+                          EXECUTE 'DROP INDEX IF EXISTS manacommunity.' || quote_ident(rec.drop_idx);
+                      END IF;
+                  END LOOP;
+              END $$;
+
+              -- ── 3. Fix V68 vs V334 NOT NULL & UNIQUE Conflicts on SMS Tables ───────────
+              DO $$
+              DECLARE
+                  col TEXT;
+                  uq_rec RECORD;
+              BEGIN
+                  -- SmsMessage entity writes rendered_body / provider_name and omits legacy V68 NOT NULL columns
+                  IF to_regclass('manacommunity.sms_message') IS NOT NULL THEN
+                      FOREACH col IN ARRAY ARRAY['message_reference', 'masked_phone_number', 'message_body'] LOOP
+                          IF EXISTS (
+                              SELECT 1 FROM information_schema.columns
+                              WHERE table_schema = 'manacommunity' AND table_name = 'sms_message'
+                                AND column_name = col AND is_nullable = 'NO'
+                          ) THEN
+                              EXECUTE 'ALTER TABLE manacommunity.sms_message ALTER COLUMN ' || quote_ident(col) || ' DROP NOT NULL';
+                          END IF;
+                      END LOOP;
+                  END IF;
+
+                  -- UserSmsPreference entity uses composite UNIQUE (user_id, notification_type); drop legacy 1-col UNIQUE (user_id)
+                  IF to_regclass('manacommunity.user_sms_preference') IS NOT NULL THEN
+                      FOR uq_rec IN
+                          SELECT c.conname
+                          FROM pg_constraint c
+                          JOIN pg_class tc ON tc.oid = c.conrelid
+                          JOIN pg_namespace ns ON ns.oid = tc.relnamespace
+                          WHERE ns.nspname = 'manacommunity'
+                            AND tc.relname = 'user_sms_preference'
+                            AND c.contype = 'u'
+                            AND array_length(c.conkey, 1) = 1
+                            AND EXISTS (
+                                SELECT 1 FROM pg_attribute a
+                                WHERE a.attrelid = tc.oid AND a.attnum = c.conkey[1] AND a.attname = 'user_id'
+                            )
+                      LOOP
+                          EXECUTE 'ALTER TABLE manacommunity.user_sms_preference DROP CONSTRAINT IF EXISTS ' || quote_ident(uq_rec.conname);
+                      END LOOP;
+
+                      -- Ensure partial unique index on (user_id, notification_type) when notification_type is populated
+                      IF EXISTS (
+                          SELECT 1 FROM information_schema.columns
+                          WHERE table_schema = 'manacommunity' AND table_name = 'user_sms_preference' AND column_name = 'notification_type'
+                      ) AND to_regclass('manacommunity.uk_user_sms_pref_user_type') IS NULL THEN
+                          DECLARE
+                              has_pref_dupes BOOLEAN := FALSE;
+                          BEGIN
+                              EXECUTE 'SELECT EXISTS (SELECT 1 FROM manacommunity.user_sms_preference WHERE notification_type IS NOT NULL GROUP BY user_id, notification_type HAVING COUNT(*) > 1)' INTO has_pref_dupes;
+                              IF NOT has_pref_dupes THEN
+                                  EXECUTE 'CREATE UNIQUE INDEX IF NOT EXISTS uk_user_sms_pref_user_type ON manacommunity.user_sms_preference (user_id, notification_type) WHERE notification_type IS NOT NULL';
+                              END IF;
+                          END;
+                      END IF;
+                  END IF;
+
+                  -- Relax NOT NULL on dual-entity shared tables where newer entities omit legacy fields
+                  IF to_regclass('manacommunity.school_bus_trip_log') IS NOT NULL THEN
+                      FOREACH col IN ARRAY ARRAY['direction', 'bus_id'] LOOP
+                          IF EXISTS (
+                              SELECT 1 FROM information_schema.columns
+                              WHERE table_schema = 'manacommunity' AND table_name = 'school_bus_trip_log'
+                                AND column_name = col AND is_nullable = 'NO'
+                          ) THEN
+                              EXECUTE 'ALTER TABLE manacommunity.school_bus_trip_log ALTER COLUMN ' || quote_ident(col) || ' DROP NOT NULL';
+                          END IF;
+                      END LOOP;
+                  END IF;
+
+                  IF to_regclass('manacommunity.smart_meters') IS NOT NULL THEN
+                      IF EXISTS (
+                          SELECT 1 FROM information_schema.columns
+                          WHERE table_schema = 'manacommunity' AND table_name = 'smart_meters'
+                            AND column_name = 'meter_serial_number' AND is_nullable = 'NO'
+                      ) THEN
+                          EXECUTE 'ALTER TABLE manacommunity.smart_meters ALTER COLUMN meter_serial_number DROP NOT NULL';
+                      END IF;
+                  END IF;
+              END $$;
+
+              -- ── 4. Create Upcoming Monthly Partitions for sensor_telemetry (V480) ──────
+              DO $$
+              DECLARE
+                  p RECORD;
+                  default_has_rows BOOLEAN;
+              BEGIN
+                  IF to_regclass('manacommunity.sensor_telemetry') IS NOT NULL THEN
+                      FOR p IN SELECT * FROM (VALUES
+                          ('sensor_telemetry_2026_12', '2026-12-01', '2027-01-01'),
+                          ('sensor_telemetry_2027_01', '2027-01-01', '2027-02-01'),
+                          ('sensor_telemetry_2027_02', '2027-02-01', '2027-03-01'),
+                          ('sensor_telemetry_2027_03', '2027-03-01', '2027-04-01'),
+                          ('sensor_telemetry_2027_04', '2027-04-01', '2027-05-01'),
+                          ('sensor_telemetry_2027_05', '2027-05-01', '2027-06-01'),
+                          ('sensor_telemetry_2027_06', '2027-06-01', '2027-07-01')
+                      ) AS m(part_name, start_dt, end_dt)
+                      LOOP
+                          IF to_regclass('manacommunity.' || p.part_name) IS NULL THEN
+                              default_has_rows := FALSE;
+                              IF to_regclass('manacommunity.sensor_telemetry_default') IS NOT NULL THEN
+                                  EXECUTE format(
+                                      'SELECT EXISTS (SELECT 1 FROM manacommunity.sensor_telemetry_default WHERE reading_at >= %L::timestamptz AND reading_at < %L::timestamptz)',
+                                      p.start_dt, p.end_dt
+                                  ) INTO default_has_rows;
+                              END IF;
+                              IF NOT default_has_rows THEN
+                                  EXECUTE format(
+                                      'CREATE TABLE IF NOT EXISTS manacommunity.%I PARTITION OF manacommunity.sensor_telemetry FOR VALUES FROM (%L) TO (%L)',
+                                      p.part_name, p.start_dt, p.end_dt
+                                  );
+                              END IF;
+                          END IF;
+                      END LOOP;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity. CASCADE;
+              DROP INDEX IF EXISTS uk_user_sms_pref_user_type;
+
+  - changeSet:
+      id: "202612230512-018-v524__express_delivery_partner_apis"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V524__express_delivery_partner_apis.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ==============================================================================
+              -- Flyway Migration: V524__express_delivery_partner_apis.sql
+              -- Description: Tables for Specialized Domain APIs: Express Entry (Zomato, Swiggy, Blinkit, etc.)
+              -- ==============================================================================
+
+              CREATE TABLE IF NOT EXISTS express_delivery_passes (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_id VARCHAR(64) NOT NULL,
+                  partner VARCHAR(32) NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  flat_number VARCHAR(64) NOT NULL,
+                  resident_name VARCHAR(128),
+                  resident_phone VARCHAR(32),
+                  rider_name VARCHAR(128) NOT NULL,
+                  rider_phone VARCHAR(32),
+                  vehicle_number VARCHAR(32),
+                  rider_photo_url VARCHAR(512),
+                  entry_pass_code VARCHAR(32) NOT NULL UNIQUE,
+                  barcode_payload VARCHAR(128) NOT NULL,
+                  status VARCHAR(32) NOT NULL DEFAULT 'PRE_APPROVED',
+                  leave_at_gate BOOLEAN NOT NULL DEFAULT FALSE,
+                  gate_instructions VARCHAR(512),
+                  items_summary VARCHAR(256),
+                  valid_from TIMESTAMP NOT NULL,
+                  valid_until TIMESTAMP NOT NULL,
+                  checked_in_at TIMESTAMP,
+                  checked_out_at TIMESTAMP,
+                  entry_gate VARCHAR(64),
+                  exit_gate VARCHAR(64),
+                  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_express_passes_code ON express_delivery_passes (entry_pass_code);
+              CREATE INDEX IF NOT EXISTS idx_express_passes_barcode ON express_delivery_passes (barcode_payload);
+              CREATE INDEX IF NOT EXISTS idx_express_passes_partner_order ON express_delivery_passes (partner, order_id);
+              CREATE INDEX IF NOT EXISTS idx_express_passes_community_status ON express_delivery_passes (community_id, status);
+
+              CREATE TABLE IF NOT EXISTS resident_delivery_preferences (
+                  id BIGSERIAL PRIMARY KEY,
+                  user_id BIGINT,
+                  community_id BIGINT NOT NULL,
+                  flat_number VARCHAR(64) NOT NULL,
+                  auto_approve_swiggy BOOLEAN NOT NULL DEFAULT TRUE,
+                  auto_approve_zomato BOOLEAN NOT NULL DEFAULT TRUE,
+                  auto_approve_blinkit BOOLEAN NOT NULL DEFAULT TRUE,
+                  auto_approve_zepto BOOLEAN NOT NULL DEFAULT TRUE,
+                  auto_approve_amazon BOOLEAN NOT NULL DEFAULT TRUE,
+                  auto_approve_other BOOLEAN NOT NULL DEFAULT TRUE,
+                  default_leave_at_gate BOOLEAN NOT NULL DEFAULT FALSE,
+                  delivery_instructions VARCHAR(512),
+                  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_resident_pref_community_flat UNIQUE (community_id, flat_number)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_resident_pref_community_flat ON resident_delivery_preferences (community_id, flat_number);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS resident_delivery_preferences CASCADE;
+              DROP TABLE IF EXISTS express_delivery_passes CASCADE;
+
+  - changeSet:
+      id: "202612230512-019-v529__express_delivery_batch_manifest_and_overstay"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V529__express_delivery_batch_manifest_and_overstay.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Hyperlocal Delivery Batch Manifests & Stateful Overstay Reconciliation
+
+              CREATE TABLE IF NOT EXISTS express_delivery_manifests (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  partner VARCHAR(32) NOT NULL,
+                  manifest_code VARCHAR(32) NOT NULL UNIQUE,
+                  rider_name VARCHAR(120) NOT NULL,
+                  rider_phone VARCHAR(32) NOT NULL,
+                  vehicle_number VARCHAR(32),
+                  status VARCHAR(32) NOT NULL DEFAULT 'PRE_APPROVED',
+                  total_packages INT NOT NULL DEFAULT 0,
+                  distinct_flats INT NOT NULL DEFAULT 0,
+                  delivered_packages INT NOT NULL DEFAULT 0,
+                  pending_packages INT NOT NULL DEFAULT 0,
+                  entry_gate VARCHAR(64),
+                  exit_gate VARCHAR(64),
+                  checked_in_at TIMESTAMP,
+                  checked_out_at TIMESTAMP,
+                  valid_from TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  valid_until TIMESTAMP NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_express_manifest_comm_status
+                  ON express_delivery_manifests (community_id, status);
+
+              CREATE INDEX IF NOT EXISTS idx_express_manifest_code
+                  ON express_delivery_manifests (manifest_code);
+
+              ALTER TABLE express_delivery_passes
+                  ADD COLUMN IF NOT EXISTS manifest_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS delivery_outcome VARCHAR(32);
+
+              CREATE INDEX IF NOT EXISTS idx_express_pass_manifest
+                  ON express_delivery_passes (manifest_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS express_delivery_manifests CASCADE;
+              DROP INDEX IF EXISTS idx_express_pass_manifest;
+              ALTER TABLE express_delivery_passes DROP COLUMN IF EXISTS manifest_id;
+              ALTER TABLE express_delivery_passes DROP COLUMN IF EXISTS delivery_outcome;
+
+  - changeSet:
+      id: "202612230512-020-v534__tenant_canary_rollout_and_chaos_gameday"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V534__tenant_canary_rollout_and_chaos_gameday.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Progressive Tenant Canary Feature Flags, Shadow Billing Diffs & Gate Chaos GameDay Ledger
+
+              CREATE TABLE IF NOT EXISTS tenant_feature_flags (
+                  id BIGSERIAL PRIMARY KEY,
+                  flag_key VARCHAR(100) NOT NULL UNIQUE,
+                  description VARCHAR(300),
+                  ring_stage VARCHAR(32) NOT NULL DEFAULT 'INTERNAL_PILOT',
+                  rollout_bps INT NOT NULL DEFAULT 0,
+                  kill_switch BOOLEAN NOT NULL DEFAULT FALSE,
+                  shadow_mode BOOLEAN NOT NULL DEFAULT FALSE,
+                  max_p99_latency_ms INT NOT NULL DEFAULT 300,
+                  max_error_rate_bps INT NOT NULL DEFAULT 50,
+                  block_rush_hours BOOLEAN NOT NULL DEFAULT TRUE,
+                  rollback_reason VARCHAR(255),
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS canary_shadow_billing_diffs (
+                  id BIGSERIAL PRIMARY KEY,
+                  flag_key VARCHAR(100) NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  invoice_ref VARCHAR(64) NOT NULL,
+                  legacy_total NUMERIC(12, 2) NOT NULL,
+                  canary_total NUMERIC(12, 2) NOT NULL,
+                  delta_amount NUMERIC(12, 2) NOT NULL,
+                  matched BOOLEAN NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_shadow_diff_flag_comm
+                  ON canary_shadow_billing_diffs (flag_key, community_id);
+
+              CREATE TABLE IF NOT EXISTS chaos_gameday_experiments (
+                  id BIGSERIAL PRIMARY KEY,
+                  experiment_code VARCHAR(64) NOT NULL UNIQUE,
+                  community_id BIGINT NOT NULL,
+                  fault_type VARCHAR(32) NOT NULL,
+                  status VARCHAR(24) NOT NULL DEFAULT 'RUNNING',
+                  max_duration_sec INT NOT NULL DEFAULT 600,
+                  sos_probe_failed BOOLEAN NOT NULL DEFAULT FALSE,
+                  gate_degraded_ok BOOLEAN NOT NULL DEFAULT TRUE,
+                  abort_reason VARCHAR(255),
+                  started_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  ended_at TIMESTAMP
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS chaos_gameday_experiments CASCADE;
+              DROP TABLE IF EXISTS canary_shadow_billing_diffs CASCADE;
+              DROP TABLE IF EXISTS tenant_feature_flags CASCADE;
+
+  - changeSet:
+      id: "202612230512-021-v535__partner_hmac_rotation_and_hardware_sync_versioning"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V535__partner_hmac_rotation_and_hardware_sync_versioning.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Partner HMAC Dual-Key Rotation, Nonce Replay Journal & Deprecated API Telemetry
+
+              CREATE TABLE IF NOT EXISTS partner_webhook_keys (
+                  id BIGSERIAL PRIMARY KEY,
+                  partner_id VARCHAR(64) NOT NULL,
+                  key_id VARCHAR(64) NOT NULL UNIQUE,
+                  secret_hex VARCHAR(128) NOT NULL,
+                  status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE',
+                  grace_until TIMESTAMP,
+                  revoked_reason VARCHAR(255),
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_partner_keys_partner_status
+                  ON partner_webhook_keys (partner_id, status);
+
+              CREATE TABLE IF NOT EXISTS webhook_nonce_journal (
+                  id BIGSERIAL PRIMARY KEY,
+                  partner_id VARCHAR(64) NOT NULL,
+                  nonce VARCHAR(128) NOT NULL,
+                  expires_at TIMESTAMP NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_webhook_nonce_partner UNIQUE (partner_id, nonce)
+              );
+
+              CREATE TABLE IF NOT EXISTS deprecated_api_telemetry (
+                  id BIGSERIAL PRIMARY KEY,
+                  endpoint VARCHAR(128) NOT NULL,
+                  api_version VARCHAR(16) NOT NULL,
+                  controller_serial VARCHAR(64) NOT NULL,
+                  community_id BIGINT,
+                  firmware_version VARCHAR(64),
+                  call_count BIGINT NOT NULL DEFAULT 1,
+                  last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_deprecated_endpoint_serial UNIQUE (endpoint, controller_serial)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS deprecated_api_telemetry CASCADE;
+              DROP TABLE IF EXISTS webhook_nonce_journal CASCADE;
+              DROP TABLE IF EXISTS partner_webhook_keys CASCADE;
+
+  - changeSet:
+      id: "202612230512-022-v544__federation_hierarchy_and_city_risk_network"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V544__federation_hierarchy_and_city_risk_network.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Multi-Phase Township Federation Routing & Privacy-Preserving City-Wide Risk Network
+
+              CREATE TABLE IF NOT EXISTS township_federations (
+                  id BIGSERIAL PRIMARY KEY,
+                  federation_code VARCHAR(64) NOT NULL UNIQUE,
+                  name VARCHAR(160) NOT NULL,
+                  city_code VARCHAR(32) NOT NULL,
+                  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS federation_sub_societies (
+                  id BIGSERIAL PRIMARY KEY,
+                  federation_id BIGINT NOT NULL,
+                  society_id BIGINT NOT NULL UNIQUE,
+                  phase_label VARCHAR(64) NOT NULL,
+                  outer_gate_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS federation_transit_tokens (
+                  id BIGSERIAL PRIMARY KEY,
+                  transit_id VARCHAR(64) NOT NULL UNIQUE,
+                  federation_id BIGINT NOT NULL,
+                  target_society_id BIGINT NOT NULL,
+                  opaque_flat_label VARCHAR(128) NOT NULL, -- e.g. "Phase 2 - Tower B-404" (no ledger/owner PII)
+                  identifier_hash VARCHAR(64) NOT NULL,
+                  valid_until TIMESTAMP WITH TIME ZONE NOT NULL,
+                  consumed_at TIMESTAMP WITH TIME ZONE,
+                  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_federation_transit_target
+                  ON federation_transit_tokens (target_society_id, valid_until)
+                  WHERE consumed_at IS NULL;
+
+              CREATE TABLE IF NOT EXISTS city_risk_signals (
+                  id BIGSERIAL PRIMARY KEY,
+                  city_code VARCHAR(32) NOT NULL,
+                  subject_token_hash VARCHAR(64) NOT NULL,
+                  society_blind_hash VARCHAR(64) NOT NULL,
+                  category VARCHAR(40) NOT NULL, -- DELIVERY_IMPERSONATION, THEFT_FIR, ASSAULT_THREAT, LOCAL_DISPUTE
+                  visibility VARCHAR(24) NOT NULL, -- CITY_ELIGIBLE, LOCAL_ONLY
+                  verified_by_mc BOOLEAN NOT NULL DEFAULT FALSE,
+                  revoked_on_appeal BOOLEAN NOT NULL DEFAULT FALSE,
+                  expires_at TIMESTAMP WITH TIME ZONE NOT NULL,
+                  created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_city_risk_blind_corroboration UNIQUE (city_code, subject_token_hash, society_blind_hash)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_city_risk_lookup
+                  ON city_risk_signals (city_code, subject_token_hash, visibility, revoked_on_appeal, expires_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS city_risk_signals CASCADE;
+              DROP TABLE IF EXISTS federation_transit_tokens CASCADE;
+              DROP TABLE IF EXISTS federation_sub_societies CASCADE;
+              DROP TABLE IF EXISTS township_federations CASCADE;
+
+  - changeSet:
+      id: "202612230512-023-v573__partner_api_ecosystem_hardening"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V573__partner_api_ecosystem_hardening.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V573: Partner API key scopes, persistent daily quotas, sandbox isolation, and Exotel call session store.
+
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS scopes VARCHAR(500) NOT NULL DEFAULT 'delivery:write,hardware:sync';
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS daily_quota INT NOT NULL DEFAULT 10000;
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS rate_limit_per_sec INT NOT NULL DEFAULT 60;
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS environment VARCHAR(16) NOT NULL DEFAULT 'LIVE';
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS allowed_community_ids VARCHAR(500);
+              ALTER TABLE partner_webhook_keys ADD COLUMN IF NOT EXISTS expires_at TIMESTAMP;
+
+              CREATE TABLE IF NOT EXISTS partner_api_usage_daily (
+                  id BIGSERIAL PRIMARY KEY,
+                  partner_id VARCHAR(64) NOT NULL,
+                  usage_date DATE NOT NULL,
+                  request_count BIGINT NOT NULL DEFAULT 0,
+                  rejected_count BIGINT NOT NULL DEFAULT 0,
+                  last_request_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_partner_usage_daily UNIQUE (partner_id, usage_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_partner_usage_daily_partner_date
+                  ON partner_api_usage_daily (partner_id, usage_date);
+
+              CREATE TABLE IF NOT EXISTS exotel_call_session (
+                  id BIGSERIAL PRIMARY KEY,
+                  call_sid VARCHAR(128) NOT NULL UNIQUE,
+                  community_id BIGINT,
+                  flat_id BIGINT,
+                  from_number VARCHAR(32) NOT NULL,
+                  to_number VARCHAR(32) NOT NULL,
+                  virtual_number VARCHAR(32),
+                  direction VARCHAR(24) NOT NULL DEFAULT 'OUTBOUND_BRIDGE',
+                  status VARCHAR(32) NOT NULL DEFAULT 'INITIATED',
+                  duration_seconds INT NOT NULL DEFAULT 0,
+                  recording_url VARCHAR(512),
+                  provider VARCHAR(32) NOT NULL DEFAULT 'EXOTEL',
+                  routing_mode VARCHAR(32) NOT NULL DEFAULT 'IVR_PRIMARY',
+                  raw_payload TEXT,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_exotel_call_community ON exotel_call_session (community_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS exotel_call_session CASCADE;
+              DROP TABLE IF EXISTS partner_api_usage_daily CASCADE;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS scopes;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS daily_quota;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS rate_limit_per_sec;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS environment;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS allowed_community_ids;
+              ALTER TABLE partner_webhook_keys DROP COLUMN IF EXISTS expires_at;
+
+  - changeSet:
+      id: "202612230512-024-v651__community_migration_control_center"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V651__community_migration_control_center.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS community_migration_project (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES community(id) ON DELETE CASCADE,
+                  source_system VARCHAR(120) NOT NULL,
+                  target_unit_count INTEGER NOT NULL CHECK (target_unit_count > 0),
+                  target_cutover_at TIMESTAMPTZ,
+                  status VARCHAR(30) NOT NULL DEFAULT 'PLANNING',
+                  notes VARCHAR(2000),
+                  created_by BIGINT NOT NULL REFERENCES app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_migration_project_community_created
+                  ON community_migration_project (community_id, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS community_migration_project_module (
+                  project_id BIGINT NOT NULL REFERENCES community_migration_project(id) ON DELETE CASCADE,
+                  module_key VARCHAR(50) NOT NULL,
+                  PRIMARY KEY (project_id, module_key)
+              );
+
+              CREATE TABLE IF NOT EXISTS community_migration_milestone (
+                  id BIGSERIAL PRIMARY KEY,
+                  project_id BIGINT NOT NULL REFERENCES community_migration_project(id) ON DELETE CASCADE,
+                  code VARCHAR(40) NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  sequence_no INTEGER NOT NULL,
+                  status VARCHAR(20) NOT NULL DEFAULT 'PLANNED',
+                  owner_name VARCHAR(120),
+                  due_at TIMESTAMPTZ,
+                  completed_at TIMESTAMPTZ,
+                  updated_by BIGINT NOT NULL REFERENCES app_user(id),
+                  notes VARCHAR(2000),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uq_migration_project_milestone UNIQUE (project_id, code)
+              );
+
+              CREATE TABLE IF NOT EXISTS community_migration_reconciliation (
+                  id BIGSERIAL PRIMARY KEY,
+                  project_id BIGINT NOT NULL REFERENCES community_migration_project(id) ON DELETE CASCADE,
+                  module_key VARCHAR(50) NOT NULL,
+                  source_rows BIGINT NOT NULL CHECK (source_rows >= 0),
+                  target_rows BIGINT NOT NULL CHECK (target_rows >= 0),
+                  error_rows BIGINT NOT NULL DEFAULT 0 CHECK (error_rows >= 0),
+                  duplicate_rows BIGINT NOT NULL DEFAULT 0 CHECK (duplicate_rows >= 0),
+                  source_control_total NUMERIC(19,2),
+                  target_control_total NUMERIC(19,2),
+                  evidence_reference VARCHAR(500) NOT NULL,
+                  status VARCHAR(20) NOT NULL,
+                  created_by BIGINT NOT NULL REFERENCES app_user(id),
+                  approved_by BIGINT REFERENCES app_user(id),
+                  approved_at TIMESTAMPTZ,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_migration_recon_project_module
+                  ON community_migration_reconciliation (project_id, module_key, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS community_migration_import_batch (
+                  id BIGSERIAL PRIMARY KEY,
+                  project_id BIGINT NOT NULL REFERENCES community_migration_project(id) ON DELETE CASCADE,
+                  module_key VARCHAR(50) NOT NULL,
+                  file_name VARCHAR(180) NOT NULL,
+                  sha256 VARCHAR(64) NOT NULL,
+                  encrypted_csv TEXT NOT NULL,
+                  row_count BIGINT NOT NULL CHECK (row_count >= 0),
+                  valid_rows BIGINT NOT NULL CHECK (valid_rows >= 0),
+                  error_rows BIGINT NOT NULL CHECK (error_rows >= 0),
+                  duplicate_rows BIGINT NOT NULL CHECK (duplicate_rows >= 0),
+                  debit_total NUMERIC(19,2),
+                  credit_total NUMERIC(19,2),
+                  validation_errors TEXT NOT NULL,
+                  status VARCHAR(20) NOT NULL,
+                  created_by BIGINT NOT NULL REFERENCES app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_migration_import_project_module
+                  ON community_migration_import_batch (project_id, module_key, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_migration_import_batch CASCADE;
+              DROP TABLE IF EXISTS community_migration_reconciliation CASCADE;
+              DROP TABLE IF EXISTS community_migration_milestone CASCADE;
+              DROP TABLE IF EXISTS community_migration_project_module CASCADE;
+              DROP TABLE IF EXISTS community_migration_project CASCADE;
+
+  - changeSet:
+      id: "202612230512-025-v652__community_jewellery_module"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V652__community_jewellery_module.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Register Jewellery as a standalone community module.
+              -- Preserve the previous visibility rule: Jewellery was available when either
+              -- Community Commerce or Marketplace was enabled for that community.
+              INSERT INTO community_module (community_id, module_key, module_label, is_enabled, sort_order, created_at, updated_at)
+              SELECT c.id,
+                     'JEWELLERY',
+                     'Jewellery & Try-On',
+                     COALESCE((
+                         SELECT BOOL_OR(existing.is_enabled)
+                         FROM community_module existing
+                         WHERE existing.community_id = c.id
+                           AND existing.module_key IN ('COMMERCE', 'MARKETPLACE')
+                     ), FALSE),
+                     26,
+                     NOW(),
+                     NOW()
+              FROM community c
+              ON CONFLICT (community_id, module_key) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230512-026-v655__defaulter_service_restrictions"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V655__defaulter_service_restrictions.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Days of overdue maintenance after which a service is paused for a flat. Empty or 0 means never.
+              ALTER TABLE community_bylaw_config ADD COLUMN IF NOT EXISTS amenity_block_overdue_days INTEGER;
+              ALTER TABLE community_bylaw_config ADD COLUMN IF NOT EXISTS helpdesk_block_overdue_days INTEGER;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community_bylaw_config DROP COLUMN IF EXISTS amenity_block_overdue_days;
+              ALTER TABLE community_bylaw_config DROP COLUMN IF EXISTS helpdesk_block_overdue_days;
+
+  - changeSet:
+      id: "202612230512-027-v662__roles_and_modules"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V662__roles_and_modules.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Pets: gender, vaccination history and the date the owner was last reminded.
+              ALTER TABLE manacommunity.pet ADD COLUMN IF NOT EXISTS gender VARCHAR(10);
+              ALTER TABLE manacommunity.pet ADD COLUMN IF NOT EXISTS last_vaccine_reminder_on DATE;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.pet_vaccination (
+                  id BIGSERIAL PRIMARY KEY,
+                  pet_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  vaccine_name VARCHAR(100) NOT NULL,
+                  given_on DATE NOT NULL,
+                  next_due_on DATE,
+                  vet_name VARCHAR(120),
+                  certificate_url VARCHAR(500),
+                  recorded_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_pet_vaccination_pet ON manacommunity.pet_vaccination (pet_id, given_on);
+              CREATE INDEX IF NOT EXISTS idx_pet_vaccination_community ON manacommunity.pet_vaccination (community_id);
+
+              -- Surveys with several questions of different kinds.
+              CREATE TABLE IF NOT EXISTS survey (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  title VARCHAR(200) NOT NULL,
+                  description VARCHAR(1000),
+                  anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+                  tower VARCHAR(50),
+                  closes_on DATE,
+                  status VARCHAR(10) NOT NULL,
+                  created_by VARCHAR(150),
+                  created_at TIMESTAMP NOT NULL,
+                  version BIGINT NOT NULL DEFAULT 0
+              );
+              CREATE INDEX IF NOT EXISTS idx_survey_community ON survey (community_id, status);
+
+              CREATE TABLE IF NOT EXISTS survey_question (
+                  id BIGSERIAL PRIMARY KEY,
+                  survey_id BIGINT NOT NULL REFERENCES survey (id) ON DELETE CASCADE,
+                  position INTEGER NOT NULL,
+                  prompt VARCHAR(300) NOT NULL,
+                  type VARCHAR(10) NOT NULL,
+                  options VARCHAR(2000),
+                  required BOOLEAN NOT NULL DEFAULT FALSE
+              );
+              CREATE INDEX IF NOT EXISTS idx_survey_question_survey ON survey_question (survey_id, position);
+
+              CREATE TABLE IF NOT EXISTS survey_answer (
+                  id BIGSERIAL PRIMARY KEY,
+                  survey_id BIGINT NOT NULL REFERENCES survey (id) ON DELETE CASCADE,
+                  question_id BIGINT NOT NULL REFERENCES survey_question (id) ON DELETE CASCADE,
+                  respondent_id BIGINT,
+                  answer_text VARCHAR(2000),
+                  answer_number INTEGER
+              );
+              CREATE INDEX IF NOT EXISTS idx_survey_answer_survey ON survey_answer (survey_id, question_id);
+
+              CREATE TABLE IF NOT EXISTS survey_participation (
+                  id BIGSERIAL PRIMARY KEY,
+                  survey_id BIGINT NOT NULL REFERENCES survey (id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL,
+                  answered_on DATE NOT NULL
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_survey_participation ON survey_participation (survey_id, user_id);
+
+              -- Flats, rooms and PG places residents offer to neighbours.
+              CREATE TABLE IF NOT EXISTS property_listing (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  owner_id BIGINT NOT NULL,
+                  owner_name VARCHAR(150),
+                  flat_label VARCHAR(60),
+                  kind VARCHAR(10) NOT NULL,
+                  title VARCHAR(200) NOT NULL,
+                  description VARCHAR(2000),
+                  price NUMERIC(14,2) NOT NULL,
+                  deposit NUMERIC(14,2),
+                  bedrooms INTEGER,
+                  bathrooms INTEGER,
+                  area_sqft INTEGER,
+                  furnishing VARCHAR(12),
+                  available_from DATE,
+                  image_urls VARCHAR(2000),
+                  status VARCHAR(10) NOT NULL,
+                  created_at TIMESTAMP NOT NULL,
+                  version BIGINT NOT NULL DEFAULT 0
+              );
+              CREATE INDEX IF NOT EXISTS idx_property_listing_scope ON property_listing (community_id, status, kind);
+              CREATE INDEX IF NOT EXISTS idx_property_listing_owner ON property_listing (owner_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS property_listing CASCADE;
+              DROP TABLE IF EXISTS survey_participation CASCADE;
+              DROP TABLE IF EXISTS survey_answer CASCADE;
+              DROP TABLE IF EXISTS survey_question CASCADE;
+              DROP TABLE IF EXISTS survey CASCADE;
+              DROP TABLE IF EXISTS manacommunity.pet_vaccination CASCADE;
+              ALTER TABLE manacommunity.pet DROP COLUMN IF EXISTS gender;
+              ALTER TABLE manacommunity.pet DROP COLUMN IF EXISTS last_vaccine_reminder_on;
+
+  - changeSet:
+      id: "202612230512-028-v666__canonical_v2_module_catalog"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V666__canonical_v2_module_catalog.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Canonical v2 Module Catalog: formalize standalone & separated community modules
+              -- while preserving prior enablement behavior from legacy parent modules.
+
+              INSERT INTO community_module (community_id, module_key, module_label, is_enabled, sort_order, created_at, updated_at)
+              SELECT c.id,
+                     v.module_key,
+                     v.module_label,
+                     COALESCE((
+                         SELECT BOOL_OR(existing.is_enabled)
+                         FROM community_module existing
+                         WHERE existing.community_id = c.id
+                           AND existing.module_key = ANY(v.inherit_from)
+                     ), FALSE),
+                     v.sort_order,
+                     NOW(),
+                     NOW()
+              FROM community c
+              CROSS JOIN (
+                  VALUES
+                      ('COMMUNITY_PINS',    'Community Pins',                    2,  ARRAY['COMMUNITY_PINS', 'COMMUNITY_FEED']),
+                      ('GOVERNANCE',        'Governance & AGM',                  5,  ARRAY['GOVERNANCE', 'COMMUNITY_MGMT']),
+                      ('GUARDS',            'Guards & Patrol Ops',               7,  ARRAY['GUARDS', 'VISITORS']),
+                      ('PARKING',           'Parking, ANPR & EV',                8,  ARRAY['PARKING', 'PARKING_MGMT', 'VISITORS']),
+                      ('SAFETY',            'Safety & Command Center',           9,  ARRAY['SAFETY', 'VISITORS']),
+                      ('CLUBHOUSE_POS',     'Clubhouse POS',                    12,  ARRAY['CLUBHOUSE_POS', 'BOOKINGS', 'ADMIN_HUB']),
+                      ('IOT_MGMT',          'IoT & Smart Metering',             15,  ARRAY['IOT_MGMT', 'COMMUNITY_MGMT']),
+                      ('BUILDER_HANDOVER',  'Builder Handover',                 17,  ARRAY['BUILDER_HANDOVER', 'COMMUNITY_MGMT', 'ADMIN_HUB']),
+                      ('PAYMENTS',          'Mana Pay & BBPS',                  19,  ARRAY['PAYMENTS', 'MANA_PAY', 'FINANCE_MGMT']),
+                      ('PERSONAL_FINANCE',  'Personal Finance & Wealth',        20,  ARRAY['PERSONAL_FINANCE', 'FINANCE_MGMT']),
+                      ('SOCIAL_CIRCLES',    'Social Circles & Kitty Party',     24,  ARRAY['SOCIAL_CIRCLES', 'KITTY_PARTY', 'SOCIAL', 'EVENTS', 'COMMUNITY_FEED']),
+                      ('MANAKIT_TOOLS',     'ManaKit Tools',                    29,  ARRAY['MANAKIT_TOOLS', 'MANAKIT', 'MKIT', 'ADMIN_HUB']),
+                      ('COMMUNITY_OFFERS',  'Mana Deals & AdTech',              34,  ARRAY['COMMUNITY_OFFERS', 'DEALS', 'ADTECH', 'COMMERCE', 'MARKETPLACE']),
+                      ('HOME_SERVICES',     'Home Services, Pets & Vehicle Care', 38, ARRAY['HOME_SERVICES', 'DAILY_HELP', 'PETS', 'VEHICLE_CARE', 'SERVICE_PLATFORM']),
+                      ('EDUCATION',         'Education Institution ERP',        40,  ARRAY['EDUCATION']),
+                      ('HEALTH',            'Health, Wellness & HealthGuard',   41,  ARRAY['HEALTH', 'HEALTHCARE', 'WELLNESS', 'HEALTHGUARD', 'WELLNESS_BASKET']),
+                      ('CPOS',              'Property OS & CRM',                42,  ARRAY['CPOS']),
+                      ('HRM',               'Workforce HRM & Payroll',          43,  ARRAY['HRM', 'ADMIN_HUB'])
+              ) AS v(module_key, module_label, sort_order, inherit_from)
+              ON CONFLICT (community_id, module_key) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230512-029-v667__attendance_zone"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V667__attendance_zone.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- How far from the society a mobile attendance punch is accepted.
+              ALTER TABLE community ADD COLUMN IF NOT EXISTS attendance_radius_m INT;
+
+              -- How many parking slots one flat may hold.
+              ALTER TABLE community ADD COLUMN IF NOT EXISTS parking_limit_per_flat INT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE community DROP COLUMN IF EXISTS attendance_radius_m;
+              ALTER TABLE community DROP COLUMN IF EXISTS parking_limit_per_flat;
+
+  - changeSet:
+      id: "202612230512-030-v681__inter_community_network_and_alumni"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V681__inter_community_network_and_alumni.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V681: Complete inter-community network tables & federation audit hardening
+
+              ALTER TABLE community_federation_links
+                  ADD COLUMN IF NOT EXISTS initiated_by_community_id BIGINT;
+
+              -- Cross-community sports tournament federation invitations & approvals
+              CREATE TABLE IF NOT EXISTS sports_tournament_federation_links (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  tournament_id         BIGINT NOT NULL,
+                  host_community_id     BIGINT NOT NULL,
+                  partner_community_id  BIGINT NOT NULL,
+                  federation_link_id    BIGINT,
+                  status                VARCHAR(30) NOT NULL DEFAULT 'INVITED', -- INVITED, ACCEPTED, DECLINED
+                  invited_by_user_id    BIGINT NOT NULL,
+                  responded_by_user_id  BIGINT,
+                  responded_at          TIMESTAMPTZ,
+                  created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE(tournament_id, partner_community_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_tourney_fed_partner
+                  ON sports_tournament_federation_links(partner_community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_tourney_fed_tourney
+                  ON sports_tournament_federation_links(tournament_id, status);
+
+              -- Community Professional & Resident-Alumni Network
+              CREATE TABLE IF NOT EXISTS cpn_member_profiles (
+                  id                      BIGSERIAL PRIMARY KEY,
+                  user_id                 BIGINT NOT NULL UNIQUE,
+                  community_id            BIGINT NOT NULL,
+                  alumni_of_community_id  BIGINT,
+                  is_alumni               BOOLEAN NOT NULL DEFAULT FALSE,
+                  full_name               VARCHAR(150) NOT NULL,
+                  flat_label              VARCHAR(60),
+                  headline                VARCHAR(200),
+                  company                 VARCHAR(150),
+                  role_title              VARCHAR(150),
+                  domain                  VARCHAR(100),
+                  skills                  TEXT,
+                  years_experience        INT NOT NULL DEFAULT 0,
+                  mentorship_available    BOOLEAN NOT NULL DEFAULT FALSE,
+                  open_to_referrals       BOOLEAN NOT NULL DEFAULT FALSE,
+                  verified_tenure_months  INT NOT NULL DEFAULT 0,
+                  reputation_score        NUMERIC(5,2) NOT NULL DEFAULT 50.00,
+                  active                  BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cpn_profile_comm ON cpn_member_profiles(community_id, active);
+              CREATE INDEX IF NOT EXISTS idx_cpn_profile_alumni ON cpn_member_profiles(alumni_of_community_id, is_alumni);
+
+              CREATE TABLE IF NOT EXISTS cpn_job_referrals (
+                  id                BIGSERIAL PRIMARY KEY,
+                  community_id      BIGINT NOT NULL,
+                  posted_by_user_id BIGINT NOT NULL,
+                  posted_by_name    VARCHAR(150),
+                  title             VARCHAR(200) NOT NULL,
+                  company           VARCHAR(150) NOT NULL,
+                  location          VARCHAR(150),
+                  job_type          VARCHAR(50) NOT NULL DEFAULT 'FULL_TIME',
+                  domain            VARCHAR(100),
+                  description       TEXT,
+                  apply_url         VARCHAR(500),
+                  referral_count    INT NOT NULL DEFAULT 0,
+                  active            BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cpn_jobs_comm ON cpn_job_referrals(community_id, active, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS cpn_mentorship_bookings (
+                  id                BIGSERIAL PRIMARY KEY,
+                  mentor_profile_id BIGINT NOT NULL,
+                  mentor_user_id    BIGINT NOT NULL,
+                  mentee_user_id    BIGINT NOT NULL,
+                  community_id      BIGINT NOT NULL,
+                  topic             VARCHAR(250) NOT NULL,
+                  preferred_slot    VARCHAR(120),
+                  notes             TEXT,
+                  status            VARCHAR(30) NOT NULL DEFAULT 'REQUESTED', -- REQUESTED, ACCEPTED, COMPLETED, DECLINED
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cpn_mentor_book ON cpn_mentorship_bookings(mentor_user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_cpn_mentee_book ON cpn_mentorship_bookings(mentee_user_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cpn_mentorship_bookings CASCADE;
+              DROP TABLE IF EXISTS cpn_job_referrals CASCADE;
+              DROP TABLE IF EXISTS cpn_member_profiles CASCADE;
+              DROP TABLE IF EXISTS sports_tournament_federation_links CASCADE;
+              ALTER TABLE community_federation_links DROP COLUMN IF EXISTS initiated_by_community_id;
+
+  - changeSet:
+      id: "202612230512-031-v734__community_device"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V734__community_device.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_device
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Society tablets other than gate tablets: the clubhouse counter and lobby displays.
+              -- Each one waits for an admin's approval (PENDING), and can be blocked if lost.
+              -- A lobby display runs signed out, so it proves itself with a secret it received at
+              -- registration; only the secret's SHA-256 hash is kept here.
+              CREATE TABLE IF NOT EXISTS manacommunity.community_device (
+                  id                 BIGSERIAL    PRIMARY KEY,
+                  community_id       BIGINT       NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  device_id          VARCHAR(100) NOT NULL,
+                  kind               VARCHAR(30)  NOT NULL,
+                  label              VARCHAR(100) NOT NULL,
+                  status             VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+                  secret_hash        VARCHAR(64)  NOT NULL,
+                  registered_by      BIGINT,
+                  created_at         TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  status_changed_at  TIMESTAMP,
+                  status_changed_by  BIGINT,
+                  last_seen_at       TIMESTAMP,
+                  CONSTRAINT uq_community_device UNIQUE (community_id, device_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_device_device_id
+                  ON manacommunity.community_device(device_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.community_device CASCADE;
+
+  - changeSet:
+      id: "202612230512-032-v746__tenant_lease_rent"
+      author: "mana-community-dev"
+      labels: "platform,iot,federation,v2.1"
+      context: "default"
+      comment: "Sync from service V746__tenant_lease_rent.sql"
+      logicalFilePath: "db/changelog/domains/platform_ops/tables/202612230512-platform-iot-federation-ops.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Lease manager (Property OS): rent and deposit on the tenant record, next to its lease dates.
+              ALTER TABLE tenant_records ADD COLUMN IF NOT EXISTS monthly_rent NUMERIC(12, 2);
+              ALTER TABLE tenant_records ADD COLUMN IF NOT EXISTS deposit_amount NUMERIC(12, 2);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE tenant_records DROP COLUMN IF EXISTS monthly_rent;
+              ALTER TABLE tenant_records DROP COLUMN IF EXISTS deposit_amount;

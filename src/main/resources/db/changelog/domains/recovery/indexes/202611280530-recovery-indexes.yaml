@@ -1,0 +1,43 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280530-recovery-indexes"
+      author: "mana-community-dev"
+      labels: "recovery,index,v1.0"
+      context: "default"
+      comment: "Create keyset pagination and surgical PITR recovery indexes"
+      logicalFilePath: "db/changelog/domains/recovery/indexes/202611280530-recovery-indexes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - indexExists:
+                indexName: idx_recovery_gst_items_job_keyset
+      changes:
+        - createIndex:
+            indexName: idx_recovery_gst_items_job_keyset
+            schemaName: recovery
+            tableName: gst_backfill_items
+            columns:
+              - column: { name: job_id }
+              - column: { name: status }
+              - column: { name: society_id }
+              - column: { name: flat_id }
+        - createIndex:
+            indexName: idx_recovery_rfid_society_status
+            schemaName: recovery
+            tableName: rfid_tag_snapshots
+            columns:
+              - column: { name: society_id }
+              - column: { name: tag_status }
+              - column: { name: updated_at }
+        - createIndex:
+            indexName: idx_recovery_guardrails_society
+            schemaName: recovery
+            tableName: bulk_mutation_guardrails
+            columns:
+              - column: { name: society_id }
+              - column: { name: created_at }
+      rollback:
+        - dropIndex: { indexName: idx_recovery_guardrails_society, schemaName: recovery, tableName: bulk_mutation_guardrails }
+        - dropIndex: { indexName: idx_recovery_rfid_society_status, schemaName: recovery, tableName: rfid_tag_snapshots }
+        - dropIndex: { indexName: idx_recovery_gst_items_job_keyset, schemaName: recovery, tableName: gst_backfill_items }
