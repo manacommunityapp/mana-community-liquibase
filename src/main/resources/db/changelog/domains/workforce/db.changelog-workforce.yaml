@@ -1,0 +1,4 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/workforce/tables/202612250010-workforce-tables.yaml
+      relativeToChangelogFile: false

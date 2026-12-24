@@ -32,6 +32,10 @@ databaseChangeLog:
       file: db/changelog/domains/events/db.changelog-events.yaml
       relativeToChangelogFile: false
 
+  - include:
+      file: db/changelog/domains/workforce/db.changelog-workforce.yaml
+      relativeToChangelogFile: false
+
   # ── Layer 3: Releases ────────────────────────────────────────────────────
   - include:
       file: db/changelog/releases/db.changelog-releases.yaml
