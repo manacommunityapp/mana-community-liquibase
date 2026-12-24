@@ -1,0 +1,10 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/localization/schema/202611280201-localization-schema.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/localization/tables/202611280210-localization-tables.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/localization/indexes/202611280230-localization-indexes.yaml
+      relativeToChangelogFile: false

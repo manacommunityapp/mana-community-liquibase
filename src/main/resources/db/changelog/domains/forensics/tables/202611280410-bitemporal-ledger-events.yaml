@@ -1,0 +1,65 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280410-bitemporal-ledger-events"
+      author: "mana-community-dev"
+      labels: "forensics,tables,ledger,v1.0"
+      context: "default"
+      comment: "Create bitemporal event-sourced ledger and checkpoint snapshot tables"
+      logicalFilePath: "db/changelog/domains/forensics/tables/202611280410-bitemporal-ledger-events.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: forensics
+                tableName: bitemporal_ledger_events
+      changes:
+        - createTable:
+            schemaName: forensics
+            tableName: bitemporal_ledger_events
+            columns:
+              - column: { name: event_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_forensics_ledger_events } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: stream_version, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: global_seq, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: event_type, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: effective_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: recorded_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: signed_amount_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: causes_event_id, type: UUID }
+              - column: { name: reason_code, type: VARCHAR(160) }
+              - column: { name: actor_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: idempotency_key, type: VARCHAR(128), constraints: { nullable: false } }
+              - column: { name: lines_json, type: TEXT, constraints: { nullable: false } }
+              - column: { name: prev_event_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: event_hash, type: VARCHAR(64), constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: forensics
+            tableName: ledger_checkpoints
+            columns:
+              - column: { name: checkpoint_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_forensics_ledger_checkpoints } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: checkpoint_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: recorded_cutoff, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: stream_version, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: balance_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: state_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE forensics.bitemporal_ledger_events
+              ADD CONSTRAINT uq_forensics_stream_version UNIQUE (society_id, flat_id, stream_version),
+              ADD CONSTRAINT uq_forensics_global_seq UNIQUE (society_id, global_seq),
+              ADD CONSTRAINT uq_forensics_idempotency UNIQUE (society_id, idempotency_key);
+              ALTER TABLE forensics.ledger_checkpoints
+              ADD CONSTRAINT uq_forensics_checkpoint UNIQUE (society_id, flat_id, checkpoint_date, stream_version);
+      rollback:
+        - dropTable: { schemaName: forensics, tableName: ledger_checkpoints }
+        - dropTable: { schemaName: forensics, tableName: bitemporal_ledger_events }

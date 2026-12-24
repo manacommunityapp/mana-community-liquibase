@@ -1,0 +1,692 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Sports — Tournament Stage Scheduling & Publication Engine
+  #  Source: Flyway V313
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ── Table 1: sports_tournament_stage ─────────────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-tournament-stage"
+      author: "mana-community-dev"
+      labels: "sports,tournament,stages,v2.0"
+      context: "default,dev"
+      comment: "Create sports_tournament_stage table for multi-stage tournament scheduling"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_stage
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_stage
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_tournament_stage
+              - column:
+                  name: config_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_stage_tournament_config
+                    references: manacommunity.sports_tournament_config(id)
+                    deleteCascade: true
+              - column:
+                  name: stage_name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: stage_type
+                  type: VARCHAR(30)
+                  defaultValue: "GROUP_STAGE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: stage_order
+                  type: INTEGER
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: stage_status
+                  type: VARCHAR(30)
+                  defaultValue: "NOT_GENERATED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: scheduling_mode
+                  type: VARCHAR(30)
+                  defaultValue: "HYBRID"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: publication_status
+                  type: VARCHAR(30)
+                  defaultValue: "UNPUBLISHED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: published_version_id
+                  type: BIGINT
+              - column:
+                  name: qualification_rule_id
+                  type: BIGINT
+              - column:
+                  name: start_date
+                  type: DATE
+              - column:
+                  name: end_date
+                  type: DATE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_tournament_stage
+            columnNames: config_id, stage_order
+            constraintName: uq_stage_config_order
+        - createIndex:
+            indexName: idx_stage_config_id
+            schemaName: manacommunity
+            tableName: sports_tournament_stage
+            columns:
+              - column:
+                  name: config_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_stage
+            cascadeConstraints: true
+
+  # ── Table 2: sports_schedule_version ─────────────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-schedule-version"
+      author: "mana-community-dev"
+      labels: "sports,tournament,schedule-version,v2.0"
+      context: "default,dev"
+      comment: "Create sports_schedule_version table for versioned tournament schedules"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_schedule_version
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_schedule_version
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_schedule_version
+              - column:
+                  name: config_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_sched_version_config
+                    references: manacommunity.sports_tournament_config(id)
+                    deleteCascade: true
+              - column:
+                  name: stage_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_sched_version_stage
+                    references: manacommunity.sports_tournament_stage(id)
+              - column:
+                  name: version_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: change_reason
+                  type: TEXT
+              - column:
+                  name: changed_match_ids_json
+                  type: TEXT
+              - column:
+                  name: changed_fields_json
+                  type: TEXT
+              - column:
+                  name: generated_by
+                  type: VARCHAR(200)
+              - column:
+                  name: approved_by
+                  type: VARCHAR(200)
+              - column:
+                  name: published_by
+                  type: VARCHAR(200)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: approved_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: published_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_schedule_version
+            columnNames: config_id, stage_id, version_number
+            constraintName: uq_version_config_stage_num
+        - createIndex:
+            indexName: idx_schedule_version_config
+            schemaName: manacommunity
+            tableName: sports_schedule_version
+            columns:
+              - column:
+                  name: config_id
+        - createIndex:
+            indexName: idx_schedule_version_stage
+            schemaName: manacommunity
+            tableName: sports_schedule_version
+            columns:
+              - column:
+                  name: stage_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_schedule_version
+            cascadeConstraints: true
+
+  # ── Table 3: sports_match_postponement ───────────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-match-postponement"
+      author: "mana-community-dev"
+      labels: "sports,tournament,postponement,v2.0"
+      context: "default,dev"
+      comment: "Create sports_match_postponement table for weather delays and match reschedulings"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_match_postponement
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_match_postponement
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_match_postponement
+              - column:
+                  name: match_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_postponement_match
+                    references: manacommunity.sports_tournament_match(id)
+                    deleteCascade: true
+              - column:
+                  name: original_start_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: proposed_start_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: new_start_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: reason_code
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason_description
+                  type: TEXT
+              - column:
+                  name: scope
+                  type: VARCHAR(30)
+                  defaultValue: "SINGLE_MATCH"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: requested_by
+                  type: VARCHAR(200)
+              - column:
+                  name: approved_by
+                  type: VARCHAR(200)
+              - column:
+                  name: approval_status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reserve_day_id
+                  type: BIGINT
+              - column:
+                  name: affected_match_ids_json
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_postponement_match
+            schemaName: manacommunity
+            tableName: sports_match_postponement
+            columns:
+              - column:
+                  name: match_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_match_postponement
+            cascadeConstraints: true
+
+  # ── Table 4: sports_tournament_reserve_day ───────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-tournament-reserve-day"
+      author: "mana-community-dev"
+      labels: "sports,tournament,reserve-day,v2.0"
+      context: "default,dev"
+      comment: "Create sports_tournament_reserve_day table for rain dates and contingency booking"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_reserve_day
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_reserve_day
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_reserve_day
+              - column:
+                  name: config_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_reserve_day_config
+                    references: manacommunity.sports_tournament_config(id)
+                    deleteCascade: true
+              - column:
+                  name: stage_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_reserve_day_stage
+                    references: manacommunity.sports_tournament_stage(id)
+              - column:
+                  name: reserve_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: venue_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_reserve_day_venue
+                    references: manacommunity.sports_venue(id)
+              - column:
+                  name: court_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_reserve_day_court
+                    references: manacommunity.sports_court(id)
+              - column:
+                  name: start_time
+                  type: TIME
+                  defaultValue: "09:00:00"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: TIME
+                  defaultValue: "18:00:00"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reserve_type
+                  type: VARCHAR(30)
+                  defaultValue: "TOURNAMENT_WIDE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "AVAILABLE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: activated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: activated_by
+                  type: VARCHAR(200)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_reserve_day_config
+            schemaName: manacommunity
+            tableName: sports_tournament_reserve_day
+            columns:
+              - column:
+                  name: config_id
+        - createIndex:
+            indexName: idx_reserve_day_date
+            schemaName: manacommunity
+            tableName: sports_tournament_reserve_day
+            columns:
+              - column:
+                  name: reserve_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_reserve_day
+            cascadeConstraints: true
+
+  # ── Table 5: sports_stage_publication ────────────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-stage-publication"
+      author: "mana-community-dev"
+      labels: "sports,tournament,publication,v2.0"
+      context: "default,dev"
+      comment: "Create sports_stage_publication table for stage publishing and notification logs"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_stage_publication
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_stage_publication
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_stage_pub
+              - column:
+                  name: stage_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_stage_pub_stage
+                    references: manacommunity.sports_tournament_stage(id)
+                    deleteCascade: true
+              - column:
+                  name: version_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_stage_pub_version
+                    references: manacommunity.sports_schedule_version(id)
+                    deleteCascade: true
+              - column:
+                  name: published_by
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: published_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notification_status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: recipient_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_stage_publication_stage
+            schemaName: manacommunity
+            tableName: sports_stage_publication
+            columns:
+              - column:
+                  name: stage_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_stage_publication
+            cascadeConstraints: true
+
+  # ── Table 6: sports_qualification_rule ───────────────────────────────────
+  - changeSet:
+      id: "202511190061-create-sports-qualification-rule"
+      author: "mana-community-dev"
+      labels: "sports,tournament,qualification,v2.0"
+      context: "default,dev"
+      comment: "Create sports_qualification_rule table for group stage advancement logic"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_qualification_rule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_qualification_rule
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_qual_rule
+              - column:
+                  name: stage_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_qual_rule_stage
+                    references: manacommunity.sports_tournament_stage(id)
+                    deleteCascade: true
+              - column:
+                  name: qualify_count
+                  type: INTEGER
+                  defaultValueNumeric: 2
+                  constraints:
+                    nullable: false
+              - column:
+                  name: tie_breakers_json
+                  type: TEXT
+              - column:
+                  name: auto_advance
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: requires_admin_confirmation
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_qualification_rule
+            columnNames: stage_id
+            constraintName: uq_qualification_stage
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_qualification_rule
+            cascadeConstraints: true
+
+  # ── Changeset 7: ALTER sports_tournament_match for stage links ───────────
+  - changeSet:
+      id: "202511190061-alter-sports-tournament-match-stages"
+      author: "mana-community-dev"
+      labels: "sports,match,stages,v2.0"
+      context: "default,dev"
+      comment: "Add stage_id, reserve_day_id, schedule_version_id, and postponement tracking to sports_tournament_match"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511190061-tournament-stage-engine.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: stage_id
+                  type: BIGINT
+              - column:
+                  name: reserve_day_id
+                  type: BIGINT
+              - column:
+                  name: schedule_version_id
+                  type: BIGINT
+              - column:
+                  name: is_reserve_day_match
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: postponed_from_match_id
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            baseColumnNames: stage_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: sports_tournament_stage
+            referencedColumnNames: id
+            constraintName: fk_match_stage
+            onDelete: SET NULL
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            baseColumnNames: schedule_version_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: sports_schedule_version
+            referencedColumnNames: id
+            constraintName: fk_match_schedule_version
+            onDelete: SET NULL
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            baseColumnNames: postponed_from_match_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: sports_tournament_match
+            referencedColumnNames: id
+            constraintName: fk_match_postponed_from
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_match_stage
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: stage_id
+      rollback:
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            constraintName: fk_match_stage
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            constraintName: fk_match_schedule_version
+        - dropForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: sports_tournament_match
+            constraintName: fk_match_postponed_from
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            indexName: idx_match_stage
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: stage_id
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: reserve_day_id
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: schedule_version_id
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: is_reserve_day_match
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columnName: postponed_from_match_id

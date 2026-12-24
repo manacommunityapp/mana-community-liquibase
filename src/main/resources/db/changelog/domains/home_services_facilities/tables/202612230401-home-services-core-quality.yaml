@@ -1,0 +1,452 @@
+databaseChangeLog:
+  # Home Services Core, Quality, Payout, InstaHelp & Completion Proof (V200-V723)
+
+  - changeSet:
+      id: "202612230401-001-v200__insta_help_booking"
+      author: "mana-community-dev"
+      labels: "home-services,v2.1"
+      context: "default"
+      comment: "Sync from service V200__insta_help_booking.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: insta_help_booking
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Insta Help on-demand home services booking table
+              CREATE TABLE IF NOT EXISTS insta_help_booking (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  booking_ref          VARCHAR(20)    NOT NULL UNIQUE,
+                  community_id         BIGINT         NOT NULL REFERENCES community(id),
+                  resident_id          BIGINT         NOT NULL REFERENCES app_user(id),
+                  service_type         VARCHAR(20)    NOT NULL,
+                  subtask              VARCHAR(100),
+                  duration             VARCHAR(15)    NOT NULL,
+                  price_amount         NUMERIC(10, 2),
+                  notes                VARCHAR(500),
+                  status               VARCHAR(20)    NOT NULL DEFAULT 'PENDING',
+                  closure_otp          VARCHAR(6),
+                  helper_name          VARCHAR(100),
+                  helper_rating        DOUBLE PRECISION,
+                  helper_eta_minutes   INTEGER,
+                  helper_distance_label VARCHAR(100),
+                  resident_rating      INTEGER,
+                  resident_feedback    VARCHAR(500),
+                  booked_at            TIMESTAMP      NOT NULL,
+                  matched_at           TIMESTAMP,
+                  started_at           TIMESTAMP,
+                  completed_at         TIMESTAMP,
+                  cancelled_at         TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ihb_community   ON insta_help_booking (community_id);
+              CREATE INDEX IF NOT EXISTS idx_ihb_resident    ON insta_help_booking (resident_id);
+              CREATE INDEX IF NOT EXISTS idx_ihb_status      ON insta_help_booking (status);
+              CREATE INDEX IF NOT EXISTS idx_ihb_booking_ref ON insta_help_booking (booking_ref);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS insta_help_booking CASCADE;
+
+  - changeSet:
+      id: "202612230401-002-v257__home_services_and_amenity_payment"
+      author: "mana-community-dev"
+      labels: "home-services,v2.1"
+      context: "default"
+      comment: "Sync from service V257__home_services_and_amenity_payment.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V257: Home services marketplace tables + amenity booking payment columns
+
+              -- Home service categories
+              CREATE TABLE IF NOT EXISTS home_service_category (
+                  id          BIGSERIAL PRIMARY KEY,
+                  name        VARCHAR(60)  NOT NULL,
+                  icon_url    VARCHAR(300),
+                  is_active   BOOLEAN      NOT NULL DEFAULT TRUE
+              );
+
+              -- Home service providers
+              CREATE TABLE IF NOT EXISTS home_service_provider (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT       NOT NULL,
+                  user_id          BIGINT,
+                  name             VARCHAR(100) NOT NULL,
+                  phone            VARCHAR(20)  NOT NULL,
+                  category_id      BIGINT       NOT NULL REFERENCES home_service_category(id),
+                  experience_years INT          NOT NULL DEFAULT 0,
+                  rating           NUMERIC(3,2) NOT NULL DEFAULT 0,
+                  rating_count     INT          NOT NULL DEFAULT 0,
+                  is_verified      BOOLEAN      NOT NULL DEFAULT FALSE,
+                  is_available     BOOLEAN      NOT NULL DEFAULT TRUE,
+                  created_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_home_svc_provider_community ON home_service_provider(community_id);
+              CREATE INDEX IF NOT EXISTS idx_home_svc_provider_category  ON home_service_provider(category_id);
+
+              -- Home service bookings
+              CREATE TABLE IF NOT EXISTS home_service_booking (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT        NOT NULL,
+                  resident_user_id BIGINT        NOT NULL,
+                  provider_id      BIGINT        NOT NULL REFERENCES home_service_provider(id),
+                  flat_no          VARCHAR(20),
+                  scheduled_date   DATE          NOT NULL,
+                  scheduled_time   TIME          NOT NULL,
+                  description      TEXT,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'REQUESTED',
+                  amount           NUMERIC(12,2),
+                  payment_status   VARCHAR(20)   NOT NULL DEFAULT 'PENDING',
+                  resident_rating  INT,
+                  resident_review  TEXT,
+                  cancelled_reason TEXT,
+                  completed_at     TIMESTAMP,
+                  created_at       TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_home_svc_booking_community ON home_service_booking(community_id);
+              CREATE INDEX IF NOT EXISTS idx_home_svc_booking_resident  ON home_service_booking(community_id, resident_user_id);
+              CREATE INDEX IF NOT EXISTS idx_home_svc_booking_status    ON home_service_booking(community_id, status);
+
+              -- Amenity booking: payment columns
+              ALTER TABLE resource_booking
+                  ADD COLUMN IF NOT EXISTS invoice_id   BIGINT       NULL,
+                  ADD COLUMN IF NOT EXISTS payment_note VARCHAR(500) NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS home_service_booking CASCADE;
+              DROP TABLE IF EXISTS home_service_provider CASCADE;
+              DROP TABLE IF EXISTS home_service_category CASCADE;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS invoice_id;
+              ALTER TABLE resource_booking DROP COLUMN IF EXISTS payment_note;
+
+  - changeSet:
+      id: "202612230401-003-v382__home_services_core"
+      author: "mana-community-dev"
+      labels: "home-services,v2.1"
+      context: "default"
+      comment: "Sync from service V382__home_services_core.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Home Services: workers, availability, booking, packages
+              DO $$ BEGIN
+                CREATE TYPE hs_service_category AS ENUM (
+                  'PLUMBING','ELECTRICAL','CARPENTRY','PAINTING','CLEANING','PEST_CONTROL',
+                  'AC_SERVICE','APPLIANCE_REPAIR','GARDENING','LAUNDRY','SECURITY','OTHER'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              DO $$ BEGIN
+                CREATE TYPE hs_booking_type AS ENUM ('INSTANT','SCHEDULED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE hs_booking_status AS ENUM (
+                  'PENDING','ASSIGNED','WORKER_EN_ROUTE','IN_PROGRESS',
+                  'WORK_DONE','COMPLETED','CANCELLED','NO_SHOW'
+              );
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS hs_worker (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  name            VARCHAR(255) NOT NULL,
+                  phone           VARCHAR(20),
+                  email           VARCHAR(255),
+                  is_external     BOOLEAN NOT NULL DEFAULT FALSE,
+                  rating          NUMERIC(3,2),
+                  total_jobs      INT NOT NULL DEFAULT 0,
+                  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_worker_skill (
+                  id              BIGSERIAL PRIMARY KEY,
+                  worker_id       BIGINT NOT NULL REFERENCES hs_worker(id) ON DELETE CASCADE,
+                  category        hs_service_category NOT NULL,
+                  years_exp       INT,
+                  is_primary      BOOLEAN NOT NULL DEFAULT FALSE,
+                  UNIQUE(worker_id, category)
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_worker_availability (
+                  id              BIGSERIAL PRIMARY KEY,
+                  worker_id       BIGINT NOT NULL REFERENCES hs_worker(id) ON DELETE CASCADE,
+                  community_id    BIGINT NOT NULL,
+                  available_date  DATE NOT NULL,
+                  slot_start      TIME NOT NULL,
+                  slot_end        TIME NOT NULL,
+                  is_booked       BOOLEAN NOT NULL DEFAULT FALSE,
+                  UNIQUE(worker_id, available_date, slot_start)
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_service_package (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  name            VARCHAR(255) NOT NULL,
+                  category        hs_service_category NOT NULL,
+                  description     TEXT,
+                  duration_minutes INT NOT NULL DEFAULT 60,
+                  base_price      NUMERIC(12,2) NOT NULL,
+                  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_booking (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  worker_id       BIGINT REFERENCES hs_worker(id),
+                  package_id      BIGINT REFERENCES hs_service_package(id),
+                  category        hs_service_category NOT NULL,
+                  booking_type    hs_booking_type NOT NULL DEFAULT 'SCHEDULED',
+                  scheduled_at    TIMESTAMP,
+                  status          hs_booking_status NOT NULL DEFAULT 'PENDING',
+                  flat_number     VARCHAR(30),
+                  description     TEXT,
+                  quoted_price    NUMERIC(12,2),
+                  final_price     NUMERIC(12,2),
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hsb_community   ON hs_booking(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_hsb_user        ON hs_booking(user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_hsb_worker      ON hs_booking(worker_id, status);
+              CREATE INDEX IF NOT EXISTS idx_hswa_worker     ON hs_worker_availability(worker_id, available_date, is_booked);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS hs_booking CASCADE;
+              DROP TABLE IF EXISTS hs_service_package CASCADE;
+              DROP TABLE IF EXISTS hs_worker_availability CASCADE;
+              DROP TABLE IF EXISTS hs_worker_skill CASCADE;
+              DROP TABLE IF EXISTS hs_worker CASCADE;
+              DROP TYPE IF EXISTS hs_booking_status;
+              DROP TYPE IF EXISTS hs_booking_type;
+              DROP TYPE IF EXISTS hs_service_category;
+
+  - changeSet:
+      id: "202612230401-004-v383__home_services_quality_payout"
+      author: "mana-community-dev"
+      labels: "home-services,v2.1"
+      context: "default"
+      comment: "Sync from service V383__home_services_quality_payout.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Home Services: photos, quality checks, warranty, ratings, payouts, recurring plans
+              DO $$ BEGIN
+                CREATE TYPE hs_photo_stage AS ENUM ('PRE_WORK','POST_WORK','ISSUE');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE hs_warranty_status AS ENUM ('ACTIVE','CLAIMED','EXPIRED','VOID');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE hs_rework_status AS ENUM ('REQUESTED','APPROVED','SCHEDULED','COMPLETED','REJECTED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE hs_plan_frequency AS ENUM ('WEEKLY','FORTNIGHTLY','MONTHLY','QUARTERLY');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE hs_plan_status AS ENUM ('ACTIVE','PAUSED','CANCELLED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS hs_booking_photo (
+                  id              BIGSERIAL PRIMARY KEY,
+                  booking_id      BIGINT NOT NULL REFERENCES hs_booking(id) ON DELETE CASCADE,
+                  stage           hs_photo_stage NOT NULL,
+                  photo_url       VARCHAR(1024) NOT NULL,
+                  uploaded_by     BIGINT NOT NULL,
+                  caption         VARCHAR(500),
+                  uploaded_at     TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_quality_check (
+                  id              BIGSERIAL PRIMARY KEY,
+                  booking_id      BIGINT NOT NULL REFERENCES hs_booking(id),
+                  checked_by      BIGINT NOT NULL,
+                  overall_score   INT NOT NULL CHECK (overall_score BETWEEN 1 AND 5),
+                  cleanliness     INT CHECK (cleanliness BETWEEN 1 AND 5),
+                  timeliness      INT CHECK (timeliness BETWEEN 1 AND 5),
+                  workmanship     INT CHECK (workmanship BETWEEN 1 AND 5),
+                  notes           TEXT,
+                  checked_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE(booking_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_warranty (
+                  id              BIGSERIAL PRIMARY KEY,
+                  booking_id      BIGINT NOT NULL REFERENCES hs_booking(id),
+                  community_id    BIGINT NOT NULL,
+                  warranty_days   INT NOT NULL DEFAULT 30,
+                  expires_at      DATE NOT NULL,
+                  status          hs_warranty_status NOT NULL DEFAULT 'ACTIVE',
+                  claim_reason    TEXT,
+                  claimed_at      TIMESTAMP,
+                  UNIQUE(booking_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_rework_request (
+                  id              BIGSERIAL PRIMARY KEY,
+                  booking_id      BIGINT NOT NULL REFERENCES hs_booking(id),
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  reason          TEXT NOT NULL,
+                  status          hs_rework_status NOT NULL DEFAULT 'REQUESTED',
+                  rescheduled_at  TIMESTAMP,
+                  resolved_at     TIMESTAMP,
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_booking_rating (
+                  id              BIGSERIAL PRIMARY KEY,
+                  booking_id      BIGINT NOT NULL REFERENCES hs_booking(id),
+                  user_id         BIGINT NOT NULL,
+                  worker_id       BIGINT NOT NULL,
+                  overall         INT NOT NULL CHECK (overall BETWEEN 1 AND 5),
+                  punctuality     INT CHECK (punctuality BETWEEN 1 AND 5),
+                  quality         INT CHECK (quality BETWEEN 1 AND 5),
+                  comment         TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE(booking_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_worker_payout (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  worker_id       BIGINT NOT NULL REFERENCES hs_worker(id),
+                  booking_id      BIGINT REFERENCES hs_booking(id),
+                  amount          NUMERIC(12,2) NOT NULL,
+                  deductions      NUMERIC(12,2) NOT NULL DEFAULT 0,
+                  net_amount      NUMERIC(12,2) NOT NULL,
+                  period_start    DATE,
+                  period_end      DATE,
+                  paid            BOOLEAN NOT NULL DEFAULT FALSE,
+                  paid_at         TIMESTAMP,
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS hs_recurring_plan (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  package_id      BIGINT REFERENCES hs_service_package(id),
+                  category        hs_service_category NOT NULL,
+                  frequency       hs_plan_frequency NOT NULL,
+                  next_service_date DATE NOT NULL,
+                  preferred_time  TIME,
+                  status          hs_plan_status NOT NULL DEFAULT 'ACTIVE',
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hsbp_booking  ON hs_booking_photo(booking_id, stage);
+              CREATE INDEX IF NOT EXISTS idx_hswp_worker   ON hs_worker_payout(worker_id, paid);
+              CREATE INDEX IF NOT EXISTS idx_hsrp_user     ON hs_recurring_plan(user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_hsrp_next     ON hs_recurring_plan(next_service_date, status) WHERE status = 'ACTIVE';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS hs_recurring_plan CASCADE;
+              DROP TABLE IF EXISTS hs_worker_payout CASCADE;
+              DROP TABLE IF EXISTS hs_booking_rating CASCADE;
+              DROP TABLE IF EXISTS hs_rework_request CASCADE;
+              DROP TABLE IF EXISTS hs_warranty CASCADE;
+              DROP TABLE IF EXISTS hs_quality_check CASCADE;
+              DROP TABLE IF EXISTS hs_booking_photo CASCADE;
+              DROP TYPE IF EXISTS hs_plan_status;
+              DROP TYPE IF EXISTS hs_plan_frequency;
+              DROP TYPE IF EXISTS hs_rework_status;
+              DROP TYPE IF EXISTS hs_warranty_status;
+              DROP TYPE IF EXISTS hs_photo_stage;
+
+  - changeSet:
+      id: "202612230401-005-v723__home_service_completion_proof"
+      author: "mana-community-dev"
+      labels: "home-services,v2.1"
+      context: "default"
+      comment: "Sync from service V723__home_service_completion_proof.sql"
+      logicalFilePath: "db/changelog/domains/home_services_facilities/tables/202612230401-home-services-core-quality.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Proof that a home service job was done: photos, when it was completed, and wrong PIN attempts.
+              ALTER TABLE IF EXISTS manacommunity.home_service_bookings
+                  ADD COLUMN IF NOT EXISTS completion_attempts INTEGER NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS before_photo_url TEXT,
+                  ADD COLUMN IF NOT EXISTS after_photo_url TEXT,
+                  ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.home_service_bookings DROP COLUMN IF EXISTS completion_attempts;
+              ALTER TABLE manacommunity.home_service_bookings DROP COLUMN IF EXISTS before_photo_url;
+              ALTER TABLE manacommunity.home_service_bookings DROP COLUMN IF EXISTS after_photo_url;
+              ALTER TABLE manacommunity.home_service_bookings DROP COLUMN IF EXISTS completed_at;

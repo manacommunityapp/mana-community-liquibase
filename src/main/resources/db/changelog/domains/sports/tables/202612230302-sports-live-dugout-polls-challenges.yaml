@@ -1,0 +1,832 @@
+databaseChangeLog:
+  # Sports Live Outbox, Hardening, Dugout Feed, Polls, Matchmaking & Open Challenges (V515-V738)
+
+  - changeSet:
+      id: "202612230302-001-v515__sports_live_scoring_outbox_and_cache"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V515__sports_live_scoring_outbox_and_cache.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V515__sports_live_scoring_outbox_and_cache.sql
+              -- Live scoring transactional outbox and event ordering for Mana Sports Engine
+              -- =============================================================================
+
+              CREATE TABLE IF NOT EXISTS sports_match_event_outbox (
+                  id              BIGSERIAL PRIMARY KEY,
+                  match_id        BIGINT NOT NULL,
+                  sequence_no     BIGINT NOT NULL,
+                  event_type      VARCHAR(50) NOT NULL,
+                  payload         TEXT NOT NULL,
+                  status          VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  retry_count     INT NOT NULL DEFAULT 0,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  published_at    TIMESTAMP,
+                  error_message   VARCHAR(500)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_outbox_status_created ON sports_match_event_outbox(status, created_at);
+              CREATE INDEX IF NOT EXISTS idx_outbox_match_sequence ON sports_match_event_outbox(match_id, sequence_no);
+
+              CREATE TABLE IF NOT EXISTS sports_live_score (
+                  match_id        BIGINT PRIMARY KEY,
+                  current_innings INT NOT NULL DEFAULT 1,
+                  current_sequence BIGINT NOT NULL DEFAULT 0,
+                  team_a_score    VARCHAR(30),
+                  team_b_score    VARCHAR(30),
+                  status          VARCHAR(30) NOT NULL DEFAULT 'SCHEDULED',
+                  snapshot_json   TEXT,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_live_score_updated ON sports_live_score(updated_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS sports_live_score CASCADE;
+              DROP TABLE IF EXISTS sports_match_event_outbox CASCADE;
+
+  - changeSet:
+      id: "202612230302-002-v574__sports_engine_hardening"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V574__sports_engine_hardening.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Sports Engine Hardening:
+              -- 1. Scorer exclusive lease & monotonic fencing token on sports_tournament_match
+              -- 2. Auction team reserved_budget across pending settlements
+              -- 3. Idempotent command_id and delivery uniqueness indexes
+
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ADD COLUMN IF NOT EXISTS scorer_user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS scorer_fencing_token BIGINT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS scorer_lease_expires_at TIMESTAMP;
+
+              ALTER TABLE manacommunity.sports_auction_team
+                  ADD COLUMN IF NOT EXISTS reserved_budget BIGINT NOT NULL DEFAULT 0;
+
+              ALTER TABLE manacommunity.sports_group_team_standing
+                  ADD COLUMN IF NOT EXISTS balls_for INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS balls_against INT DEFAULT 0;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_match_ball_event_command_id
+                  ON manacommunity.sports_match_ball_event (command_id)
+                  WHERE command_id IS NOT NULL;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_match_ball_event_active_delivery
+                  ON manacommunity.sports_match_ball_event (match_id, innings_number, delivery_number)
+                  WHERE is_undone = FALSE;
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_match_event_command_id
+                  ON manacommunity.sports_match_event (command_id)
+                  WHERE command_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_sports_match_ball_event_command_id;
+              DROP INDEX IF EXISTS uq_sports_match_ball_event_active_delivery;
+              DROP INDEX IF EXISTS uq_sports_match_event_command_id;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS scorer_user_id;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS scorer_fencing_token;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS scorer_lease_expires_at;
+              ALTER TABLE manacommunity.sports_auction_team DROP COLUMN IF EXISTS reserved_budget;
+              ALTER TABLE manacommunity.sports_group_team_standing DROP COLUMN IF EXISTS balls_for;
+              ALTER TABLE manacommunity.sports_group_team_standing DROP COLUMN IF EXISTS balls_against;
+
+  - changeSet:
+      id: "202612230302-003-v609__sports_feed_tenant_integrity"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V609__sports_feed_tenant_integrity.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Make sports feed tenant ownership canonical and enforce the relationships used by
+              -- feed queries. Existing data is normalized before the constraints are installed.
+
+              -- V592's generated fallback table definition used a text column named `config`
+              -- instead of the mapped `config_id` relation. Repair that shape for databases
+              -- that were bootstrapped from the fallback DDL.
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ADD COLUMN IF NOT EXISTS config_id BIGINT;
+
+              DO $$
+              BEGIN
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity'
+                        AND table_name = 'sports_tournament_match'
+                        AND column_name = 'config'
+                        AND data_type IN ('character varying', 'text')
+                  ) THEN
+                      EXECUTE $sql$
+                          UPDATE manacommunity.sports_tournament_match
+                          SET config_id = NULLIF(BTRIM(config), '')::BIGINT
+                          WHERE config_id IS NULL AND BTRIM(config) ~ '^[0-9]+$'
+                      $sql$;
+                  END IF;
+
+                  IF EXISTS (SELECT 1 FROM manacommunity.sports_tournament_match WHERE config_id IS NULL) THEN
+                      RAISE EXCEPTION 'Sports matches without a resolvable config_id remain; repair before V609';
+                  END IF;
+              END $$;
+
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ALTER COLUMN config_id SET NOT NULL;
+
+              DO $$
+              BEGIN
+                  IF EXISTS (
+                      SELECT 1
+                      FROM manacommunity.sports_tournament_config c
+                      JOIN manacommunity.sports_event e ON e.id = c.event_id
+                      WHERE c.event_id IS NOT NULL
+                        AND e.community_id IS NULL
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM manacommunity.sports_tournament t
+                            WHERE t.id = e.tournament_id AND t.community_id IS NOT NULL
+                        )
+                      GROUP BY c.event_id
+                      HAVING COUNT(DISTINCT c.community_id) > 1
+                  ) THEN
+                      RAISE EXCEPTION 'A community-less sports event has configs in multiple communities; repair before V609';
+                  END IF;
+              END $$;
+
+              -- Backfill legacy event community IDs from their tournament or their single
+              -- linked config. Config and match ownership then follows the canonical parent.
+              UPDATE manacommunity.sports_event e
+              SET community_id = t.community_id
+              FROM manacommunity.sports_tournament t
+              WHERE e.tournament_id = t.id
+                AND e.community_id IS NULL
+                AND t.community_id IS NOT NULL;
+
+              UPDATE manacommunity.sports_event e
+              SET community_id = linked.community_id
+              FROM (
+                  SELECT event_id, MIN(community_id) AS community_id
+                  FROM manacommunity.sports_tournament_config
+                  WHERE event_id IS NOT NULL AND community_id IS NOT NULL
+                  GROUP BY event_id
+              ) linked
+              WHERE e.id = linked.event_id AND e.community_id IS NULL;
+
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM manacommunity.sports_event WHERE community_id IS NULL) THEN
+                      RAISE EXCEPTION 'Sports events without community ownership remain; repair before V609';
+                  END IF;
+              END $$;
+
+              UPDATE manacommunity.sports_tournament_config c
+              SET community_id = e.community_id
+              FROM manacommunity.sports_event e
+              WHERE c.event_id = e.id
+                AND c.community_id IS DISTINCT FROM e.community_id;
+
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM manacommunity.sports_tournament_config WHERE community_id IS NULL) THEN
+                      RAISE EXCEPTION 'Sports configs without community ownership remain; repair before V609';
+                  END IF;
+              END $$;
+
+              UPDATE manacommunity.sports_tournament_match m
+              SET community_id = c.community_id
+              FROM manacommunity.sports_tournament_config c
+              WHERE m.config_id = c.id
+                AND m.community_id IS DISTINCT FROM c.community_id;
+
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM manacommunity.sports_tournament_match WHERE community_id IS NULL) THEN
+                      RAISE EXCEPTION 'Sports matches without community ownership remain; repair before V609';
+                  END IF;
+              END $$;
+
+              ALTER TABLE manacommunity.sports_event
+                  ALTER COLUMN community_id SET NOT NULL;
+              ALTER TABLE manacommunity.sports_tournament_config
+                  ALTER COLUMN community_id SET NOT NULL;
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ALTER COLUMN community_id SET NOT NULL;
+
+              -- Composite unique indexes let foreign keys enforce that each child belongs to
+              -- the same community as its parent, not merely that both IDs exist.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_event_id_community
+                  ON manacommunity.sports_event(id, community_id);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_sports_config_id_community
+                  ON manacommunity.sports_tournament_config(id, community_id);
+              CREATE INDEX IF NOT EXISTS idx_sports_event_community_v609
+                  ON manacommunity.sports_event(community_id);
+              CREATE INDEX IF NOT EXISTS idx_sports_config_community_event_v609
+                  ON manacommunity.sports_tournament_config(community_id, event_id);
+              CREATE INDEX IF NOT EXISTS idx_sports_match_config_community_v609
+                  ON manacommunity.sports_tournament_match(config_id, community_id);
+
+              ALTER TABLE manacommunity.sports_tournament_config
+                  DROP CONSTRAINT IF EXISTS fk_sports_config_event_community;
+              ALTER TABLE manacommunity.sports_tournament_config
+                  ADD CONSTRAINT fk_sports_config_event_community
+                  FOREIGN KEY (event_id, community_id)
+                  REFERENCES manacommunity.sports_event(id, community_id)
+                  ON UPDATE CASCADE;
+
+              ALTER TABLE manacommunity.sports_tournament_match
+                  DROP CONSTRAINT IF EXISTS fk_sports_match_config_community;
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ADD CONSTRAINT fk_sports_match_config_community
+                  FOREIGN KEY (config_id, community_id)
+                  REFERENCES manacommunity.sports_tournament_config(id, community_id)
+                  ON UPDATE CASCADE ON DELETE CASCADE;
+
+              -- The single-column community FKs are retained from earlier schema versions;
+              -- add them where old installations did not have them.
+              DO $$
+              BEGIN
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint
+                      WHERE conrelid = 'manacommunity.sports_event'::regclass
+                        AND contype = 'f'
+                        AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                            WHERE attrelid = 'manacommunity.sports_event'::regclass
+                                              AND attname = 'community_id')::smallint]
+                        AND confrelid = 'manacommunity.community'::regclass
+                  ) THEN
+                      ALTER TABLE manacommunity.sports_event
+                          ADD CONSTRAINT fk_sports_event_community
+                          FOREIGN KEY (community_id) REFERENCES manacommunity.community(id) ON DELETE CASCADE;
+                  END IF;
+
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint
+                      WHERE conrelid = 'manacommunity.sports_tournament_config'::regclass
+                        AND contype = 'f'
+                        AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                            WHERE attrelid = 'manacommunity.sports_tournament_config'::regclass
+                                              AND attname = 'community_id')::smallint]
+                        AND confrelid = 'manacommunity.community'::regclass
+                  ) THEN
+                      ALTER TABLE manacommunity.sports_tournament_config
+                          ADD CONSTRAINT fk_sports_config_community
+                          FOREIGN KEY (community_id) REFERENCES manacommunity.community(id) ON DELETE CASCADE;
+                  END IF;
+
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint
+                      WHERE conrelid = 'manacommunity.sports_tournament_match'::regclass
+                        AND contype = 'f'
+                        AND conkey = ARRAY[(SELECT attnum FROM pg_attribute
+                                            WHERE attrelid = 'manacommunity.sports_tournament_match'::regclass
+                                              AND attname = 'community_id')::smallint]
+                        AND confrelid = 'manacommunity.community'::regclass
+                  ) THEN
+                      ALTER TABLE manacommunity.sports_tournament_match
+                          ADD CONSTRAINT fk_sports_match_community
+                          FOREIGN KEY (community_id) REFERENCES manacommunity.community(id) ON DELETE CASCADE;
+                  END IF;
+              END $$;
+
+              -- Match the mobile feed's community/status/date filters and result ordering.
+              CREATE INDEX IF NOT EXISTS idx_sports_match_feed_live
+                  ON manacommunity.sports_tournament_match(community_id, scheduled_at DESC)
+                  WHERE status IN ('LIVE', 'IN_PROGRESS');
+
+              CREATE INDEX IF NOT EXISTS idx_sports_match_feed_upcoming
+                  ON manacommunity.sports_tournament_match(community_id, scheduled_at ASC)
+                  WHERE status IN ('SCHEDULED', 'PUBLISHED');
+
+              CREATE INDEX IF NOT EXISTS idx_sports_match_feed_completed
+                  ON manacommunity.sports_tournament_match
+                     (community_id, (COALESCE(completed_at, scheduled_at)) DESC)
+                  WHERE status = 'COMPLETED';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_sports_event_id_community;
+              DROP INDEX IF EXISTS uq_sports_config_id_community;
+              DROP INDEX IF EXISTS idx_sports_event_community_v609;
+              DROP INDEX IF EXISTS idx_sports_config_community_event_v609;
+              DROP INDEX IF EXISTS idx_sports_match_config_community_v609;
+              DROP INDEX IF EXISTS idx_sports_match_feed_live;
+              DROP INDEX IF EXISTS idx_sports_match_feed_upcoming;
+              DROP INDEX IF EXISTS idx_sports_match_feed_completed;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS config_id;
+
+  - changeSet:
+      id: "202612230302-004-v691__sports_auction_team_rtm_cards"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V691__sports_auction_team_rtm_cards.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE sports_auction_team
+                  ADD COLUMN IF NOT EXISTS rtm_cards_remaining INTEGER NOT NULL DEFAULT 2;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE sports_auction_team DROP COLUMN IF EXISTS rtm_cards_remaining;
+
+  - changeSet:
+      id: "202612230302-005-v692__sports_auction_config_squad_limit"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V692__sports_auction_config_squad_limit.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Players every team must have before any team may buy more. NULL (or 0) means no limit.
+              ALTER TABLE sports_auction_config
+                  ADD COLUMN IF NOT EXISTS squad_limit INTEGER;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE sports_auction_config DROP COLUMN IF EXISTS squad_limit;
+
+  - changeSet:
+      id: "202612230302-006-v693__sports_auction_player_status_check"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V693__sports_auction_player_status_check.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- The status check on sports_auction_player was generated by Hibernate from an older enum, so it
+              -- rejects WITHDRAWN (and so breaks withdrawing a player, and keeping captains out of the pool).
+              -- Replace it with one that allows every PlayerStatus. It only widens what is accepted.
+              ALTER TABLE sports_auction_player
+                  DROP CONSTRAINT IF EXISTS sports_auction_player_status_check;
+
+              ALTER TABLE sports_auction_player
+                  ADD CONSTRAINT sports_auction_player_status_check CHECK (
+                      status IN ('QUEUED', 'SELLING', 'SOLD', 'PASSED', 'RETAINED', 'WITHDRAWN')
+                  );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230302-007-v694__enhance_fan_picks_and_dugout"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V694__enhance_fan_picks_and_dugout.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V694: Ensure fan picks/stats/badges tables exist, add prediction/prize columns, and add Dugout feed tables
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_fan_pick (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  match_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  picked_side VARCHAR(16) NOT NULL,
+                  picked_team_id BIGINT,
+                  picked_team_name VARCHAR(200),
+                  is_power_pick BOOLEAN NOT NULL DEFAULT FALSE,
+                  status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+                  points_awarded INT NOT NULL DEFAULT 0,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  resolved_at TIMESTAMP,
+                  CONSTRAINT uq_sports_fan_pick_match_user UNIQUE (match_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_fan_pick_community_user
+                  ON manacommunity.sports_fan_pick (community_id, user_id);
+
+              CREATE INDEX IF NOT EXISTS idx_sports_fan_pick_match
+                  ON manacommunity.sports_fan_pick (match_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_fan_stats (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  total_picks INT NOT NULL DEFAULT 0,
+                  correct_picks INT NOT NULL DEFAULT 0,
+                  power_picks_used INT NOT NULL DEFAULT 0,
+                  power_picks_won INT NOT NULL DEFAULT 0,
+                  total_points INT NOT NULL DEFAULT 0,
+                  current_streak INT NOT NULL DEFAULT 0,
+                  best_streak INT NOT NULL DEFAULT 0,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_sports_fan_stats_comm_user UNIQUE (community_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_fan_stats_leaderboard
+                  ON manacommunity.sports_fan_stats (community_id, total_points DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_fan_badge (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  badge_code VARCHAR(64) NOT NULL,
+                  badge_name VARCHAR(120) NOT NULL,
+                  badge_description VARCHAR(300),
+                  badge_icon VARCHAR(32),
+                  rarity VARCHAR(20) NOT NULL DEFAULT 'common',
+                  earned_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_sports_fan_badge_user_code UNIQUE (community_id, user_id, badge_code)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_fan_badge_user
+                  ON manacommunity.sports_fan_badge (community_id, user_id);
+
+              ALTER TABLE manacommunity.sports_tournament
+                  ADD COLUMN IF NOT EXISTS total_prize_pool NUMERIC(12,2),
+                  ADD COLUMN IF NOT EXISTS prize_breakdown_json TEXT;
+
+              ALTER TABLE manacommunity.sports_fan_pick
+                  ADD COLUMN IF NOT EXISTS player_pick VARCHAR(200),
+                  ADD COLUMN IF NOT EXISTS score_call VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS poll_answer VARCHAR(200);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_dugout_post (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  author_id BIGINT NOT NULL,
+                  author_name VARCHAR(200) NOT NULL,
+                  post_type VARCHAR(32) NOT NULL DEFAULT 'DISCUSSION',
+                  sport VARCHAR(64) NOT NULL DEFAULT 'CRICKET',
+                  title VARCHAR(255) NOT NULL,
+                  content TEXT NOT NULL,
+                  scorecard_json TEXT,
+                  tags_json TEXT,
+                  likes_count INT NOT NULL DEFAULT 0,
+                  comments_count INT NOT NULL DEFAULT 0,
+                  shares_count INT NOT NULL DEFAULT 0,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_dugout_post_comm_created
+                  ON manacommunity.sports_dugout_post (community_id, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_dugout_comment (
+                  id BIGSERIAL PRIMARY KEY,
+                  post_id BIGINT NOT NULL REFERENCES manacommunity.sports_dugout_post(id) ON DELETE CASCADE,
+                  author_id BIGINT NOT NULL,
+                  author_name VARCHAR(200) NOT NULL,
+                  content TEXT NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_dugout_comment_post
+                  ON manacommunity.sports_dugout_comment (post_id, created_at ASC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_dugout_like (
+                  id BIGSERIAL PRIMARY KEY,
+                  post_id BIGINT NOT NULL REFERENCES manacommunity.sports_dugout_post(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_sports_dugout_like_post_user UNIQUE (post_id, user_id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.sports_dugout_like CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_dugout_comment CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_dugout_post CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_fan_badge CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_fan_stats CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_fan_pick CASCADE;
+              ALTER TABLE manacommunity.sports_tournament DROP COLUMN IF EXISTS total_prize_pool;
+              ALTER TABLE manacommunity.sports_tournament DROP COLUMN IF EXISTS prize_breakdown_json;
+
+  - changeSet:
+      id: "202612230302-008-v696__sports_match_poll"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V696__sports_match_poll.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V696: Structured match-attached polls and votes for Fan Picks
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_match_poll (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  match_id BIGINT NOT NULL UNIQUE,
+                  question VARCHAR(255) NOT NULL,
+                  options_json TEXT NOT NULL,
+                  created_by BIGINT,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_match_poll_comm
+                  ON manacommunity.sports_match_poll (community_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_match_poll_vote (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  match_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  selected_option VARCHAR(200) NOT NULL,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_sports_match_poll_vote_match_user UNIQUE (match_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_match_poll_vote_match
+                  ON manacommunity.sports_match_poll_vote (match_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.sports_match_poll_vote CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_match_poll CASCADE;
+
+  - changeSet:
+      id: "202612230302-009-v697__sports_matchmaking_and_messages"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V697__sports_matchmaking_and_messages.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V201: Backend tables for Sports Matchmaking (Find Players) and Direct Messages
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_matchmaking_profile (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  display_name VARCHAR(200) NOT NULL,
+                  flat_no VARCHAR(80),
+                  bio TEXT,
+                  sports_json TEXT NOT NULL DEFAULT '[]',
+                  preferred_days_json TEXT NOT NULL DEFAULT '[]',
+                  preferred_time VARCHAR(32) NOT NULL DEFAULT 'FLEXIBLE',
+                  looking_for_partner BOOLEAN NOT NULL DEFAULT TRUE,
+                  playpal_ids_json TEXT NOT NULL DEFAULT '[]',
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_sports_matchmaking_comm_user UNIQUE (community_id, user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.sports_direct_message (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  sender_id BIGINT NOT NULL,
+                  sender_name VARCHAR(200) NOT NULL,
+                  recipient_id BIGINT NOT NULL,
+                  recipient_name VARCHAR(200) NOT NULL,
+                  content TEXT NOT NULL,
+                  is_read BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_dm_comm_users
+                  ON manacommunity.sports_direct_message (community_id, sender_id, recipient_id, created_at ASC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.sports_direct_message CASCADE;
+              DROP TABLE IF EXISTS manacommunity.sports_matchmaking_profile CASCADE;
+
+  - changeSet:
+      id: "202612230302-010-v705__sports_matchmaking_location"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V705__sports_matchmaking_location.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE manacommunity.sports_matchmaking_profile
+                  ADD COLUMN IF NOT EXISTS location VARCHAR(200);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.sports_matchmaking_profile DROP COLUMN IF EXISTS location;
+
+  - changeSet:
+      id: "202612230302-011-v706__sports_live_scoring_state"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V706__sports_live_scoring_state.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Which innings a live cricket match is in, and whether its scorer has paused it.
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ADD COLUMN IF NOT EXISTS live_innings INTEGER;
+
+              ALTER TABLE manacommunity.sports_tournament_match
+                  ADD COLUMN IF NOT EXISTS scoring_paused BOOLEAN NOT NULL DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS live_innings;
+              ALTER TABLE manacommunity.sports_tournament_match DROP COLUMN IF EXISTS scoring_paused;
+
+  - changeSet:
+      id: "202612230302-012-v707__sports_team_branding_logo"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V707__sports_team_branding_logo.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V707: Add logo_url and logo_emoji to sports_auction_team and team_logo_url / team_logo_emoji to sports_event_registration.
+
+              ALTER TABLE manacommunity.sports_auction_team
+                  ADD COLUMN IF NOT EXISTS logo_url TEXT,
+                  ADD COLUMN IF NOT EXISTS logo_emoji VARCHAR(16);
+
+              ALTER TABLE manacommunity.sports_event_registration
+                  ADD COLUMN IF NOT EXISTS team_logo_url TEXT,
+                  ADD COLUMN IF NOT EXISTS team_logo_emoji VARCHAR(16);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.sports_auction_team DROP COLUMN IF EXISTS logo_url;
+              ALTER TABLE manacommunity.sports_auction_team DROP COLUMN IF EXISTS logo_emoji;
+              ALTER TABLE manacommunity.sports_event_registration DROP COLUMN IF EXISTS team_logo_url;
+              ALTER TABLE manacommunity.sports_event_registration DROP COLUMN IF EXISTS team_logo_emoji;
+
+  - changeSet:
+      id: "202612230302-013-v738__sports_open_challenges"
+      author: "mana-community-dev"
+      labels: "sports,dugout,polls,v2.1"
+      context: "default"
+      comment: "Sync from service V738__sports_open_challenges.sql"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612230302-sports-live-dugout-polls-challenges.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_open_challenge
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community open challenges in Mana Sports: a resident posts a friendly match ("2v2 doubles,
+              -- clubhouse court, 6:30 PM") and another resident accepts it. Previously the app kept these only
+              -- in memory on one phone.
+              CREATE TABLE IF NOT EXISTS sports_open_challenge (
+                  id                 BIGSERIAL PRIMARY KEY,
+                  community_id       BIGINT       NOT NULL,
+                  sport              VARCHAR(30)  NOT NULL,
+                  title              VARCHAR(150) NOT NULL,
+                  format             VARCHAR(60)  NOT NULL,
+                  venue              VARCHAR(150),
+                  scheduled_time     VARCHAR(60),
+                  notes              VARCHAR(500),
+                  creator_user_id    BIGINT       NOT NULL,
+                  creator_name       VARCHAR(150),
+                  creator_flat       VARCHAR(40),
+                  status             VARCHAR(20)  NOT NULL DEFAULT 'OPEN',
+                  challenger_user_id BIGINT,
+                  challenger_name    VARCHAR(150),
+                  challenger_flat    VARCHAR(40),
+                  created_at         TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at         TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_sports_open_challenge_community_status
+                  ON sports_open_challenge(community_id, status, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS sports_open_challenge CASCADE;

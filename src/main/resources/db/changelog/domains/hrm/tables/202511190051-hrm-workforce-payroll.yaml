@@ -1,0 +1,3642 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: HRM — Workforce, Recruitment, Appraisal, L&D, Payroll & Operations
+  #  Source: Flyway V321, V322, V323, V324, V325
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ── Table 1: hr_attendance_corrections ───────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-attendance-corrections"
+      author: "mana-community-dev"
+      labels: "hrm,attendance,corrections,v2.0"
+      context: "default,dev"
+      comment: "Create hr_attendance_corrections table for punch adjustment audit trail"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_attendance_corrections
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_attendance_corrections
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_att_corrections
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: attendance_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_att_corr_att
+                    references: manacommunity.hr_attendance(id)
+                    deleteCascade: true
+              - column:
+                  name: corrected_check_in
+                  type: TIME
+              - column:
+                  name: corrected_check_out
+                  type: TIME
+              - column:
+                  name: corrected_status
+                  type: VARCHAR(30)
+              - column:
+                  name: reason
+                  type: VARCHAR(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: corrected_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: original_check_in
+                  type: TIME
+              - column:
+                  name: original_check_out
+                  type: TIME
+              - column:
+                  name: original_status
+                  type: VARCHAR(30)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_hr_att_correction_attendance
+            schemaName: manacommunity
+            tableName: hr_attendance_corrections
+            columns:
+              - column:
+                  name: attendance_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_attendance_corrections
+            cascadeConstraints: true
+
+  # ── Table 2: hr_timesheets ───────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-timesheets"
+      author: "mana-community-dev"
+      labels: "hrm,timesheets,workforce,v2.0"
+      context: "default,dev"
+      comment: "Create hr_timesheets table for weekly hours approval"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_timesheets
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_timesheets
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_timesheets
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_timesheet_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: week_start_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: week_end_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_overtime_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: submitted_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: approved_by
+                  type: BIGINT
+              - column:
+                  name: approved_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: remarks
+                  type: VARCHAR(500)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_timesheets
+            columnNames: employee_id, week_start_date
+            constraintName: uq_hr_timesheet_emp_week
+        - createIndex:
+            indexName: idx_hr_timesheet_org_status
+            schemaName: manacommunity
+            tableName: hr_timesheets
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_hr_timesheet_employee
+            schemaName: manacommunity
+            tableName: hr_timesheets
+            columns:
+              - column:
+                  name: employee_id
+              - column:
+                  name: week_start_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_timesheets
+            cascadeConstraints: true
+
+  # ── Table 3: hr_shift_swap_requests ──────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-shift-swap-requests"
+      author: "mana-community-dev"
+      labels: "hrm,shifts,shift-swap,v2.0"
+      context: "default,dev"
+      comment: "Create hr_shift_swap_requests table for peer shift exchange workflows"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_shift_swap_requests
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_shift_swap_requests
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_shift_swap_requests
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: requester_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_shift_swap_requester
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: target_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_shift_swap_target
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: requester_shift_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_shift_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: reason
+                  type: VARCHAR(500)
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "PENDING_COLLEAGUE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: colleague_responded_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: manager_responded_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: approved_by
+                  type: BIGINT
+              - column:
+                  name: rejection_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_hr_shift_swap_requester
+            schemaName: manacommunity
+            tableName: hr_shift_swap_requests
+            columns:
+              - column:
+                  name: requester_employee_id
+        - createIndex:
+            indexName: idx_hr_shift_swap_target
+            schemaName: manacommunity
+            tableName: hr_shift_swap_requests
+            columns:
+              - column:
+                  name: target_employee_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_hr_shift_swap_org
+            schemaName: manacommunity
+            tableName: hr_shift_swap_requests
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_shift_swap_requests
+            cascadeConstraints: true
+
+  # ── Table 4: hr_attendance_sessions ──────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-attendance-sessions"
+      author: "mana-community-dev"
+      labels: "hrm,attendance,multi-punch,v2.0"
+      context: "default,dev"
+      comment: "Create hr_attendance_sessions table for multi-punch and break intervals"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_attendance_sessions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_attendance_sessions
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_attendance_sessions
+              - column:
+                  name: attendance_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_att_session_att
+                    references: manacommunity.hr_attendance(id)
+                    deleteCascade: true
+              - column:
+                  name: session_in
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: session_out
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: break_duration_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_att_session_att
+            schemaName: manacommunity
+            tableName: hr_attendance_sessions
+            columns:
+              - column:
+                  name: attendance_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_attendance_sessions
+            cascadeConstraints: true
+
+  # ── Table 5: hr_job_postings ─────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-job-postings"
+      author: "mana-community-dev"
+      labels: "hrm,recruitment,job-postings,v2.0"
+      context: "default,dev"
+      comment: "Create hr_job_postings table for hiring vacancies"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_job_postings
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_job_postings
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_job_postings
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: department
+                  type: VARCHAR(255)
+              - column:
+                  name: location
+                  type: VARCHAR(255)
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: requirements
+                  type: TEXT
+              - column:
+                  name: employment_type
+                  type: VARCHAR(50)
+              - column:
+                  name: min_salary
+                  type: NUMERIC(15,2)
+              - column:
+                  name: max_salary
+                  type: NUMERIC(15,2)
+              - column:
+                  name: currency
+                  type: VARCHAR(10)
+              - column:
+                  name: openings
+                  type: INTEGER
+                  defaultValueNumeric: 1
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: posted_date
+                  type: DATE
+              - column:
+                  name: closing_date
+                  type: DATE
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_job_postings_org
+            schemaName: manacommunity
+            tableName: hr_job_postings
+            columns:
+              - column:
+                  name: organization_id
+        - createIndex:
+            indexName: idx_hr_job_postings_status
+            schemaName: manacommunity
+            tableName: hr_job_postings
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_job_postings
+            cascadeConstraints: true
+
+  # ── Table 6: hr_applicants ───────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-applicants"
+      author: "mana-community-dev"
+      labels: "hrm,recruitment,applicants,v2.0"
+      context: "default,dev"
+      comment: "Create hr_applicants table for job candidates"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_applicants
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_applicants
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_applicants
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: job_posting_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_applicant_job
+                    references: manacommunity.hr_job_postings(id)
+                    deleteCascade: true
+              - column:
+                  name: first_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: last_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: email
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: phone
+                  type: VARCHAR(50)
+              - column:
+                  name: resume_url
+                  type: VARCHAR(500)
+              - column:
+                  name: cover_letter
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "APPLIED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: source
+                  type: VARCHAR(100)
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: applied_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_applicants_org
+            schemaName: manacommunity
+            tableName: hr_applicants
+            columns:
+              - column:
+                  name: organization_id
+        - createIndex:
+            indexName: idx_hr_applicants_posting
+            schemaName: manacommunity
+            tableName: hr_applicants
+            columns:
+              - column:
+                  name: job_posting_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_applicants
+            cascadeConstraints: true
+
+  # ── Table 7: hr_interviews ───────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-interviews"
+      author: "mana-community-dev"
+      labels: "hrm,recruitment,interviews,v2.0"
+      context: "default,dev"
+      comment: "Create hr_interviews table for candidate interview rounds"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_interviews
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_interviews
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_interviews
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: applicant_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_interview_applicant
+                    references: manacommunity.hr_applicants(id)
+                    deleteCascade: true
+              - column:
+                  name: interviewer_employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_interview_interviewer
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: interview_type
+                  type: VARCHAR(100)
+              - column:
+                  name: scheduled_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: duration_minutes
+                  type: INTEGER
+              - column:
+                  name: location_or_link
+                  type: VARCHAR(500)
+              - column:
+                  name: outcome
+                  type: VARCHAR(50)
+              - column:
+                  name: rating
+                  type: INTEGER
+              - column:
+                  name: feedback
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_interviews_applicant
+            schemaName: manacommunity
+            tableName: hr_interviews
+            columns:
+              - column:
+                  name: applicant_id
+        - createIndex:
+            indexName: idx_hr_interviews_interviewer
+            schemaName: manacommunity
+            tableName: hr_interviews
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: interviewer_employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_interviews
+            cascadeConstraints: true
+
+  # ── Table 8: hr_offers ───────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-offers"
+      author: "mana-community-dev"
+      labels: "hrm,recruitment,offers,v2.0"
+      context: "default,dev"
+      comment: "Create hr_offers table for candidate job offers"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_offers
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_offers
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_offers
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: applicant_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_offer_applicant
+                    references: manacommunity.hr_applicants(id)
+                    deleteCascade: true
+              - column:
+                  name: offered_salary
+                  type: NUMERIC(15,2)
+              - column:
+                  name: currency
+                  type: VARCHAR(10)
+              - column:
+                  name: joining_date
+                  type: DATE
+              - column:
+                  name: offer_expiry_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: responded_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_offers_applicant
+            schemaName: manacommunity
+            tableName: hr_offers
+            columns:
+              - column:
+                  name: applicant_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_offers
+            cascadeConstraints: true
+
+  # ── Table 9: hr_appraisal_cycles ─────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-appraisal-cycles"
+      author: "mana-community-dev"
+      labels: "hrm,appraisal,cycles,v2.0"
+      context: "default,dev"
+      comment: "Create hr_appraisal_cycles table for annual/quarterly review periods"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_appraisal_cycles
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_appraisal_cycles
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_appraisal_cycles
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: period_start
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: period_end
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: appraisal_window_start
+                  type: DATE
+              - column:
+                  name: appraisal_window_end
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_appraisal_cycles_org
+            schemaName: manacommunity
+            tableName: hr_appraisal_cycles
+            columns:
+              - column:
+                  name: organization_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_appraisal_cycles
+            cascadeConstraints: true
+
+  # ── Table 10: hr_goals ───────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-goals"
+      author: "mana-community-dev"
+      labels: "hrm,appraisal,goals,kra,v2.0"
+      context: "default,dev"
+      comment: "Create hr_goals table for employee performance KRAs and milestones"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_goals
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_goals
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_goals
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_goal_employee
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: appraisal_cycle_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_goal_cycle
+                    references: manacommunity.hr_appraisal_cycles(id)
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: is_kra
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: weightage
+                  type: NUMERIC(5,2)
+              - column:
+                  name: target_value
+                  type: VARCHAR(255)
+              - column:
+                  name: current_value
+                  type: VARCHAR(255)
+              - column:
+                  name: achievement_percent
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: due_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "IN_PROGRESS"
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_goals_employee
+            schemaName: manacommunity
+            tableName: hr_goals
+            columns:
+              - column:
+                  name: employee_id
+        - createIndex:
+            indexName: idx_hr_goals_cycle
+            schemaName: manacommunity
+            tableName: hr_goals
+            columns:
+              - column:
+                  name: employee_id
+              - column:
+                  name: appraisal_cycle_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_goals
+            cascadeConstraints: true
+
+  # ── Table 11: hr_appraisal_forms ─────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-appraisal-forms"
+      author: "mana-community-dev"
+      labels: "hrm,appraisal,forms,v2.0"
+      context: "default,dev"
+      comment: "Create hr_appraisal_forms table for employee self and manager reviews"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_appraisal_forms
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_appraisal_forms
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_appraisal_forms
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_appraisal_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: appraisal_cycle_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_appraisal_cycle
+                    references: manacommunity.hr_appraisal_cycles(id)
+                    deleteCascade: true
+              - column:
+                  name: reviewer_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_appraisal_reviewer
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: self_rating
+                  type: INTEGER
+              - column:
+                  name: self_comments
+                  type: TEXT
+              - column:
+                  name: manager_rating
+                  type: INTEGER
+              - column:
+                  name: manager_comments
+                  type: TEXT
+              - column:
+                  name: final_rating
+                  type: INTEGER
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "PENDING_SELF"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: submitted_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: reviewed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_appraisal_forms
+            columnNames: employee_id, appraisal_cycle_id
+            constraintName: uq_hr_appraisal_form_emp_cycle
+        - createIndex:
+            indexName: idx_hr_appraisal_forms_employee
+            schemaName: manacommunity
+            tableName: hr_appraisal_forms
+            columns:
+              - column:
+                  name: employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_appraisal_forms
+            cascadeConstraints: true
+
+  # ── Table 12: hr_okrs ────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-okrs"
+      author: "mana-community-dev"
+      labels: "hrm,okrs,goals,v2.0"
+      context: "default,dev"
+      comment: "Create hr_okrs table for organizational and employee objectives"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_okrs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_okrs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_okrs
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_okr_employee
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: objective
+                  type: VARCHAR(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quarter
+                  type: VARCHAR(10)
+              - column:
+                  name: year
+                  type: INTEGER
+              - column:
+                  name: overall_progress
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "ACTIVE"
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_okrs_org
+            schemaName: manacommunity
+            tableName: hr_okrs
+            columns:
+              - column:
+                  name: organization_id
+        - createIndex:
+            indexName: idx_hr_okrs_employee
+            schemaName: manacommunity
+            tableName: hr_okrs
+            columns:
+              - column:
+                  name: employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_okrs
+            cascadeConstraints: true
+
+  # ── Table 13: hr_okr_key_results ─────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-okr-key-results"
+      author: "mana-community-dev"
+      labels: "hrm,okrs,key-results,v2.0"
+      context: "default,dev"
+      comment: "Create hr_okr_key_results table for measurable KR milestones"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_okr_key_results
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_okr_key_results
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_okr_key_results
+              - column:
+                  name: okr_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_kr_okr
+                    references: manacommunity.hr_okrs(id)
+                    deleteCascade: true
+              - column:
+                  name: title
+                  type: VARCHAR(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_value
+                  type: VARCHAR(255)
+              - column:
+                  name: current_value
+                  type: VARCHAR(255)
+              - column:
+                  name: progress_percent
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: unit
+                  type: VARCHAR(50)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_okr_key_results_okr
+            schemaName: manacommunity
+            tableName: hr_okr_key_results
+            columns:
+              - column:
+                  name: okr_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_okr_key_results
+            cascadeConstraints: true
+
+  # ── Table 14: hr_feedback_requests ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-feedback-requests"
+      author: "mana-community-dev"
+      labels: "hrm,feedback,360-review,v2.0"
+      context: "default,dev"
+      comment: "Create hr_feedback_requests table for 360-degree review invitations"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_feedback_requests
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_feedback_requests
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_feedback_requests
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subject_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_feedback_req_subject
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: appraisal_cycle_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_feedback_req_cycle
+                    references: manacommunity.hr_appraisal_cycles(id)
+              - column:
+                  name: deadline
+                  type: DATE
+              - column:
+                  name: is_anonymous
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "OPEN"
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_feedback_requests_subject
+            schemaName: manacommunity
+            tableName: hr_feedback_requests
+            columns:
+              - column:
+                  name: subject_employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_feedback_requests
+            cascadeConstraints: true
+
+  # ── Table 15: hr_feedback_responses ──────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-feedback-responses"
+      author: "mana-community-dev"
+      labels: "hrm,feedback,360-review,v2.0"
+      context: "default,dev"
+      comment: "Create hr_feedback_responses table for 360 review feedback submission"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_feedback_responses
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_feedback_responses
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_feedback_responses
+              - column:
+                  name: feedback_request_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_feedback_resp_request
+                    references: manacommunity.hr_feedback_requests(id)
+                    deleteCascade: true
+              - column:
+                  name: reviewer_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_feedback_resp_reviewer
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: overall_rating
+                  type: INTEGER
+              - column:
+                  name: communication_rating
+                  type: INTEGER
+              - column:
+                  name: teamwork_rating
+                  type: INTEGER
+              - column:
+                  name: technical_rating
+                  type: INTEGER
+              - column:
+                  name: leadership_rating
+                  type: INTEGER
+              - column:
+                  name: strengths
+                  type: TEXT
+              - column:
+                  name: improvements
+                  type: TEXT
+              - column:
+                  name: additional_comments
+                  type: TEXT
+              - column:
+                  name: submitted_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_feedback_responses
+            columnNames: feedback_request_id, reviewer_id
+            constraintName: uq_hr_feedback_resp_req_rev
+        - createIndex:
+            indexName: idx_hr_feedback_responses_request
+            schemaName: manacommunity
+            tableName: hr_feedback_responses
+            columns:
+              - column:
+                  name: feedback_request_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_feedback_responses
+            cascadeConstraints: true
+
+  # ── Table 16: hr_training_programs ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-training-programs"
+      author: "mana-community-dev"
+      labels: "hrm,training,learning,v2.0"
+      context: "default,dev"
+      comment: "Create hr_training_programs table for courses and skill workshops"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_training_programs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_training_programs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_training_programs
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: training_type
+                  type: VARCHAR(100)
+              - column:
+                  name: provider
+                  type: VARCHAR(255)
+              - column:
+                  name: duration_hours
+                  type: INTEGER
+              - column:
+                  name: is_mandatory
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: max_participants
+                  type: INTEGER
+              - column:
+                  name: start_date
+                  type: DATE
+              - column:
+                  name: end_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "UPCOMING"
+              - column:
+                  name: tags
+                  type: VARCHAR(500)
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_training_programs_org
+            schemaName: manacommunity
+            tableName: hr_training_programs
+            columns:
+              - column:
+                  name: organization_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_training_programs
+            cascadeConstraints: true
+
+  # ── Table 17: hr_training_enrollments ────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-training-enrollments"
+      author: "mana-community-dev"
+      labels: "hrm,training,enrollments,v2.0"
+      context: "default,dev"
+      comment: "Create hr_training_enrollments table for employee training attendance"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_training_enrollments
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_training_enrollments
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_training_enrollments
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_training_enroll_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: training_program_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_training_enroll_prog
+                    references: manacommunity.hr_training_programs(id)
+                    deleteCascade: true
+              - column:
+                  name: enrolled_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: completion_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "ENROLLED"
+              - column:
+                  name: score
+                  type: INTEGER
+              - column:
+                  name: feedback
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_training_enrollments
+            columnNames: employee_id, training_program_id
+            constraintName: uq_hr_train_enroll_emp_prog
+        - createIndex:
+            indexName: idx_hr_training_enrollments_employee
+            schemaName: manacommunity
+            tableName: hr_training_enrollments
+            columns:
+              - column:
+                  name: employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_training_enrollments
+            cascadeConstraints: true
+
+  # ── Table 18: hr_certifications ──────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-certifications"
+      author: "mana-community-dev"
+      labels: "hrm,certifications,credentials,v2.0"
+      context: "default,dev"
+      comment: "Create hr_certifications table for professional licenses and certifications"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_certifications
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_certifications
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_certifications
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_cert_employee
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: certification_name
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: issuing_organization
+                  type: VARCHAR(255)
+              - column:
+                  name: credential_id
+                  type: VARCHAR(255)
+              - column:
+                  name: issued_date
+                  type: DATE
+              - column:
+                  name: expiry_date
+                  type: DATE
+              - column:
+                  name: certificate_url
+                  type: VARCHAR(500)
+              - column:
+                  name: reminder_sent
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_certifications_employee
+            schemaName: manacommunity
+            tableName: hr_certifications
+            columns:
+              - column:
+                  name: employee_id
+        - createIndex:
+            indexName: idx_hr_certifications_expiry
+            schemaName: manacommunity
+            tableName: hr_certifications
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: expiry_date
+              - column:
+                  name: reminder_sent
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_certifications
+            cascadeConstraints: true
+
+  # ── Table 19: hr_career_paths ────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-career-paths"
+      author: "mana-community-dev"
+      labels: "hrm,career-paths,mentorship,v2.0"
+      context: "default,dev"
+      comment: "Create hr_career_paths table for career progression and mentorship plans"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_career_paths
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_career_paths
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_career_paths
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_career_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: current_role
+                  type: VARCHAR(255)
+              - column:
+                  name: target_role
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_timeline_months
+                  type: INTEGER
+              - column:
+                  name: mentor_employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_career_mentor
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: milestones
+                  type: TEXT
+              - column:
+                  name: skills_to_develop
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(50)
+                  defaultValue: "ACTIVE"
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_career_paths_employee
+            schemaName: manacommunity
+            tableName: hr_career_paths
+            columns:
+              - column:
+                  name: employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_career_paths
+            cascadeConstraints: true
+
+  # ── Table 20: hr_recognitions ────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-recognitions"
+      author: "mana-community-dev"
+      labels: "hrm,recognition,kudos,rewards,v2.0"
+      context: "default,dev"
+      comment: "Create hr_recognitions table for peer kudos and rewards"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_recognitions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_recognitions
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_recognitions
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: giver_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_recog_giver
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: receiver_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_recog_receiver
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: recognition_type
+                  type: VARCHAR(50)
+                  defaultValue: "KUDOS"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: category
+                  type: VARCHAR(100)
+              - column:
+                  name: message
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: points
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: is_public
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_recognitions_org_public
+            schemaName: manacommunity
+            tableName: hr_recognitions
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: is_public
+        - createIndex:
+            indexName: idx_hr_recognitions_receiver
+            schemaName: manacommunity
+            tableName: hr_recognitions
+            columns:
+              - column:
+                  name: receiver_employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_recognitions
+            cascadeConstraints: true
+
+  # ── Table 21: hr_salary_components ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-salary-components"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,salary-components,v2.0"
+      context: "default,dev"
+      comment: "Create hr_salary_components catalog table for earnings and deductions"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_salary_components
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_salary_components
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_salary_components
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: code
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: component_type
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: calculation_type
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: default_value
+                  type: DOUBLE PRECISION
+              - column:
+                  name: is_taxable
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_statutory
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: statutory_code
+                  type: VARCHAR(20)
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sequence_order
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_salary_components
+            columnNames: organization_id, code
+            constraintName: uq_hr_sal_comp_org_code
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_salary_components
+            cascadeConstraints: true
+
+  # ── Table 22: hr_salary_structures ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-salary-structures"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,salary-structures,v2.0"
+      context: "default,dev"
+      comment: "Create hr_salary_structures table for per-employee CTC compensation definitions"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_salary_structures
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_salary_structures
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_salary_structures
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_sal_struct_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: ctc_annual
+                  type: DOUBLE PRECISION
+                  constraints:
+                    nullable: false
+              - column:
+                  name: basic_monthly
+                  type: DOUBLE PRECISION
+                  constraints:
+                    nullable: false
+              - column:
+                  name: hra_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: da_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: special_allowance_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: other_allowances_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: pf_employee_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: pf_employer_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: esi_employee_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: esi_employer_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: professional_tax_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: tds_monthly
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: effective_from
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: effective_to
+                  type: DATE
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_salary_structures
+            columnNames: employee_id, effective_from
+            constraintName: uq_hr_sal_struct_emp_from
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_salary_structures
+            cascadeConstraints: true
+
+  # ── Table 23: hr_payroll_runs ────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-payroll-runs"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,runs,v2.0"
+      context: "default,dev"
+      comment: "Create hr_payroll_runs table for monthly payroll processing cycles"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_payroll_runs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_payroll_runs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_payroll_runs
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payroll_month
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payroll_year
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_gross
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: total_deductions
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: total_net
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: employee_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: processed_by
+                  type: BIGINT
+              - column:
+                  name: processed_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: approved_by
+                  type: BIGINT
+              - column:
+                  name: approved_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: remarks
+                  type: VARCHAR(500)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_payroll_runs
+            columnNames: organization_id, payroll_month, payroll_year
+            constraintName: uq_hr_payroll_run_org_month_yr
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_payroll_runs
+            cascadeConstraints: true
+
+  # ── Table 24: hr_payslips ────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-payslips"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,payslips,v2.0"
+      context: "default,dev"
+      comment: "Create hr_payslips table for individual employee monthly pay stubs"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_payslips
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_payslips
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_payslips
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_payslip_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: payroll_run_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_payslip_run
+                    references: manacommunity.hr_payroll_runs(id)
+                    deleteCascade: true
+              - column:
+                  name: working_days
+                  type: INTEGER
+              - column:
+                  name: paid_days
+                  type: INTEGER
+              - column:
+                  name: loss_of_pay_days
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: basic_salary
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: hra
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: da
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: special_allowance
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: other_allowances
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: gross_salary
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: pf_employee
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: pf_employer
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: esi_employee
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: esi_employer
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: professional_tax
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: tds
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: other_deductions
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: total_deductions
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: net_salary
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: reimbursements_paid
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: is_published
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: published_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_payslips
+            columnNames: employee_id, payroll_run_id
+            constraintName: uq_hr_payslip_emp_run
+        - createIndex:
+            indexName: idx_hr_payslips_employee
+            schemaName: manacommunity
+            tableName: hr_payslips
+            columns:
+              - column:
+                  name: employee_id
+              - column:
+                  name: is_published
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_payslips
+            cascadeConstraints: true
+
+  # ── Table 25: hr_expense_claims ──────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-expense-claims"
+      author: "mana-community-dev"
+      labels: "hrm,expenses,claims,v2.0"
+      context: "default,dev"
+      comment: "Create hr_expense_claims table for employee reimbursement requests"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_expense_claims
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_expense_claims
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_expense_claims
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_expense_claim_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: claim_title
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: claim_type
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_amount
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: approved_amount
+                  type: DOUBLE PRECISION
+              - column:
+                  name: claim_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "DRAFT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: approved_by
+                  type: BIGINT
+              - column:
+                  name: approved_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: rejection_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: reimbursed_in_payroll_id
+                  type: BIGINT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_expense_claims_employee
+            schemaName: manacommunity
+            tableName: hr_expense_claims
+            columns:
+              - column:
+                  name: employee_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_hr_expense_claims_org
+            schemaName: manacommunity
+            tableName: hr_expense_claims
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_expense_claims
+            cascadeConstraints: true
+
+  # ── Table 26: hr_expense_items ───────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-expense-items"
+      author: "mana-community-dev"
+      labels: "hrm,expenses,receipts,v2.0"
+      context: "default,dev"
+      comment: "Create hr_expense_items table for itemized expense line receipts"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_expense_items
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_expense_items
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_expense_items
+              - column:
+                  name: expense_claim_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_expense_item_claim
+                    references: manacommunity.hr_expense_claims(id)
+                    deleteCascade: true
+              - column:
+                  name: description
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amount
+                  type: DOUBLE PRECISION
+                  constraints:
+                    nullable: false
+              - column:
+                  name: expense_date
+                  type: DATE
+              - column:
+                  name: receipt_url
+                  type: VARCHAR(500)
+              - column:
+                  name: category
+                  type: VARCHAR(100)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_expense_items
+            cascadeConstraints: true
+
+  # ── Table 27: hr_travel_requests ─────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-travel-requests"
+      author: "mana-community-dev"
+      labels: "hrm,travel,requests,v2.0"
+      context: "default,dev"
+      comment: "Create hr_travel_requests table for corporate travel pre-approvals"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_travel_requests
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_travel_requests
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_travel_requests
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_travel_req_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: destination
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: purpose
+                  type: VARCHAR(500)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: travel_from
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: travel_to
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: mode_of_travel
+                  type: VARCHAR(50)
+              - column:
+                  name: estimated_cost
+                  type: DOUBLE PRECISION
+              - column:
+                  name: advance_requested
+                  type: DOUBLE PRECISION
+                  defaultValueNumeric: 0
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: approved_by
+                  type: BIGINT
+              - column:
+                  name: approved_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: rejection_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_travel_requests
+            cascadeConstraints: true
+
+  # ── Table 28: hr_assets ──────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-assets"
+      author: "mana-community-dev"
+      labels: "hrm,assets,inventory,v2.0"
+      context: "default,dev"
+      comment: "Create hr_assets table for organization asset inventory"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_assets
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_assets
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_assets
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: asset_name
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: asset_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: asset_code
+                  type: VARCHAR(100)
+              - column:
+                  name: serial_number
+                  type: VARCHAR(200)
+              - column:
+                  name: make
+                  type: VARCHAR(100)
+              - column:
+                  name: model
+                  type: VARCHAR(100)
+              - column:
+                  name: purchase_date
+                  type: DATE
+              - column:
+                  name: purchase_value
+                  type: DOUBLE PRECISION
+              - column:
+                  name: current_value
+                  type: DOUBLE PRECISION
+              - column:
+                  name: warranty_expiry
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "AVAILABLE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_assets_org
+            schemaName: manacommunity
+            tableName: hr_assets
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_assets
+            cascadeConstraints: true
+
+  # ── Table 29: hr_asset_assignments ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-asset-assignments"
+      author: "mana-community-dev"
+      labels: "hrm,assets,assignments,v2.0"
+      context: "default,dev"
+      comment: "Create hr_asset_assignments table for tracking devices and equipment issued to employees"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_asset_assignments
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_asset_assignments
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_asset_assignments
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: asset_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_asset_assign_asset
+                    references: manacommunity.hr_assets(id)
+                    deleteCascade: true
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_asset_assign_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: assigned_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: return_date
+                  type: DATE
+              - column:
+                  name: condition_at_assignment
+                  type: VARCHAR(50)
+              - column:
+                  name: condition_at_return
+                  type: VARCHAR(50)
+              - column:
+                  name: notes
+                  type: VARCHAR(500)
+              - column:
+                  name: assigned_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_hr_asset_assignments_employee
+            schemaName: manacommunity
+            tableName: hr_asset_assignments
+            columns:
+              - column:
+                  name: employee_id
+              - column:
+                  name: is_active
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_asset_assignments
+            cascadeConstraints: true
+
+  # ── Table 30: hr_tasks ───────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-tasks"
+      author: "mana-community-dev"
+      labels: "hrm,tasks,operations,v2.0"
+      context: "default,dev"
+      comment: "Create hr_tasks table for workforce task delegations"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_tasks
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_tasks
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_tasks
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: assigned_to_employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_task_assigned_to
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: assigned_by_employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_task_assigned_by
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: title
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: priority
+                  type: VARCHAR(10)
+                  defaultValue: "MEDIUM"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "OPEN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: due_date
+                  type: DATE
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_tasks_assignee
+            schemaName: manacommunity
+            tableName: hr_tasks
+            columns:
+              - column:
+                  name: assigned_to_employee_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_tasks
+            cascadeConstraints: true
+
+  # ── Table 31: hr_announcements ───────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-announcements"
+      author: "mana-community-dev"
+      labels: "hrm,announcements,communications,v2.0"
+      context: "default,dev"
+      comment: "Create hr_announcements table for internal company bulletins"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_announcements
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_announcements
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_announcements
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: body
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_type
+                  type: VARCHAR(20)
+                  defaultValue: "ALL"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_department_id
+                  type: BIGINT
+              - column:
+                  name: target_employee_id
+                  type: BIGINT
+              - column:
+                  name: is_pinned
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: published_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: expires_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_announcements_org
+            schemaName: manacommunity
+            tableName: hr_announcements
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: published_at
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_announcements
+            cascadeConstraints: true
+
+  # ── Table 32: hr_helpdesk_tickets ────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-helpdesk-tickets"
+      author: "mana-community-dev"
+      labels: "hrm,helpdesk,support,v2.0"
+      context: "default,dev"
+      comment: "Create hr_helpdesk_tickets table for internal employee grievances and inquiries"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_helpdesk_tickets
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_helpdesk_tickets
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_helpdesk_tickets
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_ticket_emp
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: ticket_number
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: category
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: subject
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: priority
+                  type: VARCHAR(10)
+                  defaultValue: "MEDIUM"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "OPEN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: assigned_to_employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_hr_ticket_assigned_to
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: resolution
+                  type: TEXT
+              - column:
+                  name: resolved_at
+                  type: TIMESTAMP WITH TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITH TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_hr_helpdesk_org
+            schemaName: manacommunity
+            tableName: hr_helpdesk_tickets
+            columns:
+              - column:
+                  name: organization_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_hr_helpdesk_employee
+            schemaName: manacommunity
+            tableName: hr_helpdesk_tickets
+            columns:
+              - column:
+                  name: employee_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_helpdesk_tickets
+            cascadeConstraints: true
+
+  # ── Table 33: hr_employee_roles ──────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-employee-roles"
+      author: "mana-community-dev"
+      labels: "hrm,roles,security,v2.0"
+      context: "default,dev"
+      comment: "Create hr_employee_roles table for granular HRM administrative permissions"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_employee_roles
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_employee_roles
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_employee_roles
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_hr_emp_role_employee
+                    references: manacommunity.hr_employees(id)
+                    deleteCascade: true
+              - column:
+                  name: role
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: granted_by
+                  type: BIGINT
+              - column:
+                  name: granted_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: hr_employee_roles
+            columnNames: organization_id, employee_id, role
+            constraintName: uq_emp_role
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_employee_roles
+            cascadeConstraints: true
+
+  # ── Table 34: hr_audit_logs ──────────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-audit-logs"
+      author: "mana-community-dev"
+      labels: "hrm,audit,compliance,v2.0"
+      context: "default,dev"
+      comment: "Create hr_audit_logs table for tracking all HRM state mutations and sensitive actions"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_audit_logs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_audit_logs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_audit_logs
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actor_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: actor_name
+                  type: VARCHAR(200)
+              - column:
+                  name: action
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: entity_type
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: entity_id
+                  type: BIGINT
+              - column:
+                  name: entity_description
+                  type: VARCHAR(500)
+              - column:
+                  name: before_snapshot
+                  type: TEXT
+              - column:
+                  name: after_snapshot
+                  type: TEXT
+              - column:
+                  name: ip_address
+                  type: VARCHAR(45)
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_audit_org
+            schemaName: manacommunity
+            tableName: hr_audit_logs
+            columns:
+              - column:
+                  name: organization_id
+        - createIndex:
+            indexName: idx_audit_entity
+            schemaName: manacommunity
+            tableName: hr_audit_logs
+            columns:
+              - column:
+                  name: entity_type
+              - column:
+                  name: entity_id
+        - createIndex:
+            indexName: idx_audit_actor
+            schemaName: manacommunity
+            tableName: hr_audit_logs
+            columns:
+              - column:
+                  name: actor_user_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_audit_logs
+            cascadeConstraints: true
+
+  # ── Table 35: hr_compliance_alerts ───────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-compliance-alerts"
+      author: "mana-community-dev"
+      labels: "hrm,compliance,alerts,v2.0"
+      context: "default,dev"
+      comment: "Create hr_compliance_alerts table for regulatory deadlines, statutory renewals, and expirations"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_compliance_alerts
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_compliance_alerts
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_compliance_alerts
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: employee_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_compliance_alert_emp
+                    references: manacommunity.hr_employees(id)
+              - column:
+                  name: alert_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: VARCHAR(300)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: due_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: severity
+                  type: VARCHAR(20)
+                  defaultValue: "MEDIUM"
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "OPEN"
+              - column:
+                  name: acknowledged_by
+                  type: BIGINT
+              - column:
+                  name: acknowledged_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - createIndex:
+            indexName: idx_compliance_org
+            schemaName: manacommunity
+            tableName: hr_compliance_alerts
+            columns:
+              - column:
+                  name: organization_id
+        - createIndex:
+            indexName: idx_compliance_due
+            schemaName: manacommunity
+            tableName: hr_compliance_alerts
+            columns:
+              - column:
+                  name: due_date
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_compliance_alerts
+            cascadeConstraints: true
+
+  # ── Table 36: hr_report_configs ──────────────────────────────────────────
+  - changeSet:
+      id: "202511190051-create-hr-report-configs"
+      author: "mana-community-dev"
+      labels: "hrm,analytics,reports,v2.0"
+      context: "default,dev"
+      comment: "Create hr_report_configs table for customized HR and payroll reporting templates"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_report_configs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: hr_report_configs
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_hr_report_configs
+              - column:
+                  name: organization_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: name
+                  type: VARCHAR(200)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: report_type
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: filters_json
+                  type: TEXT
+              - column:
+                  name: columns_json
+                  type: TEXT
+              - column:
+                  name: created_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: hr_report_configs
+            cascadeConstraints: true
+
+  # ── Changeset 37: ALTER hr_shifts for late arrival configuration ─────────
+  - changeSet:
+      id: "202511190051-alter-hr-shifts-late-config"
+      author: "mana-community-dev"
+      labels: "hrm,shifts,late-arrival,v2.0"
+      context: "default,dev"
+      comment: "Add grace_period_minutes and late_threshold_minutes to hr_shifts"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: hr_shifts
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: hr_shifts
+            columns:
+              - column:
+                  name: grace_period_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: late_threshold_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_shifts
+            columnName: grace_period_minutes
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_shifts
+            columnName: late_threshold_minutes
+
+  # ── Changeset 38: ALTER hr_organizations for working hours configuration ─
+  - changeSet:
+      id: "202511190051-alter-hr-organizations-work-hours"
+      author: "mana-community-dev"
+      labels: "hrm,organizations,working-hours,v2.0"
+      context: "default,dev"
+      comment: "Add daily_work_hours, weekly_work_hours, and overtime_threshold_minutes to hr_organizations"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: hr_organizations
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: hr_organizations
+            columns:
+              - column:
+                  name: daily_work_hours
+                  type: INTEGER
+                  defaultValueNumeric: 8
+                  constraints:
+                    nullable: false
+              - column:
+                  name: overtime_threshold_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 480
+                  constraints:
+                    nullable: false
+              - column:
+                  name: weekly_work_hours
+                  type: INTEGER
+                  defaultValueNumeric: 48
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_organizations
+            columnName: daily_work_hours
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_organizations
+            columnName: overtime_threshold_minutes
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_organizations
+            columnName: weekly_work_hours
+
+  # ── Changeset 39: ALTER hr_attendance for overtime and break tracking ────
+  - changeSet:
+      id: "202511190051-alter-hr-attendance-overtime-breaks"
+      author: "mana-community-dev"
+      labels: "hrm,attendance,overtime,night-shift,v2.0"
+      context: "default,dev"
+      comment: "Add overtime, night shift, and break tracking columns to hr_attendance"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202511190051-hrm-workforce-payroll.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: hr_attendance
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columns:
+              - column:
+                  name: overtime_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: overtime_approved
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: overtime_approved_by
+                  type: BIGINT
+              - column:
+                  name: total_break_minutes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: is_night_shift
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columnName: overtime_minutes
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columnName: overtime_approved
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columnName: overtime_approved_by
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columnName: total_break_minutes
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: hr_attendance
+            columnName: is_night_shift

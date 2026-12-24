@@ -1,0 +1,62 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280510-gst-backfill-tables"
+      author: "mana-community-dev"
+      labels: "recovery,tables,backfill,v1.0"
+      context: "default"
+      comment: "Create adaptive GST backfill jobs and idempotent corrective debit note manifest tables"
+      logicalFilePath: "db/changelog/domains/recovery/tables/202611280510-gst-backfill-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: recovery
+                tableName: gst_backfill_jobs
+      changes:
+        - createTable:
+            schemaName: recovery
+            tableName: gst_backfill_jobs
+            columns:
+              - column: { name: job_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_recovery_gst_jobs } }
+              - column: { name: incident_ref, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: settlement_mode, type: VARCHAR(40), defaultValue: "ROLL_TO_NEXT_CYCLE", constraints: { nullable: false } }
+              - column: { name: affected_societies, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: affected_flats, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: processed_items, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: total_delta_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: current_batch_size, type: INTEGER, defaultValueNumeric: 100, constraints: { nullable: false } }
+              - column: { name: last_replica_lag_ms, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: sleep_interval_ms, type: INTEGER, defaultValueNumeric: 20, constraints: { nullable: false } }
+              - column: { name: treasurer_notified_count, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: recovery
+            tableName: gst_backfill_items
+            columns:
+              - column: { name: item_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_recovery_gst_items } }
+              - column: { name: job_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: original_voucher_id, type: UUID, constraints: { nullable: false } }
+              - column: { name: billed_gst_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: expected_gst_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: delta_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: debit_note_number, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: idempotency_key, type: VARCHAR(140), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "DRY_RUN", constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE recovery.gst_backfill_items
+              ADD CONSTRAINT uq_recovery_gst_voucher UNIQUE (job_id, original_voucher_id),
+              ADD CONSTRAINT uq_recovery_gst_idem UNIQUE (idempotency_key);
+      rollback:
+        - dropTable: { schemaName: recovery, tableName: gst_backfill_items }
+        - dropTable: { schemaName: recovery, tableName: gst_backfill_jobs }

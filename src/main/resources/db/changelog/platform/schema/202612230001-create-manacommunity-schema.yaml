@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612230001-create-manacommunity-schema"
+      author: "mana-community-dev"
+      labels: "platform,schema,v2.0"
+      context: "default"
+      comment: "Ensure manacommunity application schema and required PostgreSQL extensions exist"
+      logicalFilePath: "db/changelog/platform/schema/202612230001-create-manacommunity-schema.yaml"
+      runInTransaction: false
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              CREATE SCHEMA IF NOT EXISTS manacommunity;
+              COMMENT ON SCHEMA manacommunity IS 'Primary Mana Community application schema';
+              CREATE EXTENSION IF NOT EXISTS pgcrypto;
+              CREATE EXTENSION IF NOT EXISTS pg_trgm;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SELECT 1;

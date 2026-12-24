@@ -1,0 +1,1000 @@
+databaseChangeLog:
+  # Authoritative Stock Ledger, Procurement Hub, Mana Vendor, Purchase Requisitions & Vendor GST Invoices (V193-V749)
+
+  - changeSet:
+      id: "202612230421-001-v193__authoritative_stock_ledger"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V193__authoritative_stock_ledger.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- FILE: db/migration/V193__authoritative_stock_ledger.sql
+              -- ═══════════════════════════════════════════════════════════════════════════
+              -- AUTHORITATIVE STOCK LEDGER & CONCURRENCY CONSTRAINTS
+              -- ═══════════════════════════════════════════════════════════════════════════
+
+              -- 1. Ensure inventory_stock_quant exists with non-negative constraints
+              DO $$
+              BEGIN
+                  -- Check if table exists (from earlier baseline or phase2 sql)
+                  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'inventory_stock_quant') THEN
+                      CREATE TABLE inventory_stock_quant (
+                          id              BIGSERIAL       PRIMARY KEY,
+                          product_id      BIGINT          NOT NULL REFERENCES inventory_product(id),
+                          location_id     BIGINT          NOT NULL REFERENCES inventory_location(id),
+                          lot_id          BIGINT          REFERENCES inventory_lot(id),
+                          quantity        NUMERIC(12,2)   NOT NULL DEFAULT 0,
+                          reserved_qty    NUMERIC(12,2)   NOT NULL DEFAULT 0,
+                          updated_at      TIMESTAMP       NOT NULL DEFAULT NOW()
+                      );
+                      CREATE UNIQUE INDEX IF NOT EXISTS uq_quant_product_location_lot
+                          ON inventory_stock_quant(product_id, location_id, COALESCE(lot_id, -1));
+                  END IF;
+
+                  -- Add non-negative constraint if not present
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint WHERE conname = 'chk_quant_quantity_non_negative'
+                  ) THEN
+                      ALTER TABLE inventory_stock_quant
+                          ADD CONSTRAINT chk_quant_quantity_non_negative CHECK (quantity >= 0);
+                  END IF;
+
+                  IF NOT EXISTS (
+                      SELECT 1 FROM pg_constraint WHERE conname = 'chk_quant_reserved_non_negative'
+                  ) THEN
+                      ALTER TABLE inventory_stock_quant
+                          ADD CONSTRAINT chk_quant_reserved_non_negative CHECK (reserved_qty >= 0);
+                  END IF;
+              END $$;
+
+              -- 2. Create authoritative immutable stock ledger entry table
+              CREATE TABLE IF NOT EXISTS inventory_stock_ledger_entry (
+                  id                  BIGSERIAL       PRIMARY KEY,
+                  community_id        BIGINT          REFERENCES community(id),
+                  product_id          BIGINT          NOT NULL REFERENCES inventory_product(id),
+                  location_id         BIGINT          NOT NULL REFERENCES inventory_location(id),
+                  lot_id              BIGINT          REFERENCES inventory_lot(id),
+                  movement_type       VARCHAR(40)     NOT NULL, -- RECEIPT, DELIVERY, INTERNAL_TRANSFER, ADJUSTMENT, SCRAP, COMMERCE_FULFILLMENT, RETURN, OPENING_BALANCE
+                  reference_type      VARCHAR(40),              -- PICKING, PURCHASE_ORDER, GOODS_RECEIPT, COMMERCE_ORDER, MANUAL_ADJUSTMENT
+                  reference_id        VARCHAR(100),
+                  quantity_change     NUMERIC(12,2)   NOT NULL, -- positive for inward, negative for outward
+                  resulting_balance   NUMERIC(12,2)   NOT NULL, -- running balance at that location post-movement
+                  unit_cost           NUMERIC(12,2)   NOT NULL DEFAULT 0,
+                  total_value         NUMERIC(12,2)   NOT NULL DEFAULT 0,
+                  notes               VARCHAR(500),
+                  created_by          BIGINT          REFERENCES app_user(id),
+                  created_at          TIMESTAMP       NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_inv_ledger_prod_loc
+                  ON inventory_stock_ledger_entry(product_id, location_id, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_inv_ledger_community
+                  ON inventory_stock_ledger_entry(community_id);
+
+              CREATE INDEX IF NOT EXISTS idx_inv_ledger_ref
+                  ON inventory_stock_ledger_entry(reference_type, reference_id);
+
+              CREATE INDEX IF NOT EXISTS idx_inv_ledger_created_at
+                  ON inventory_stock_ledger_entry(created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS inventory_stock_ledger_entry CASCADE;
+              DROP TABLE IF EXISTS inventory_stock_quant CASCADE;
+
+  - changeSet:
+      id: "202612230421-002-v219__procurement_hub_schema"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V219__procurement_hub_schema.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Procurement Hub: Supplier Marketplace + RFQ + Quotes + Purchase Orders
+
+              -- Supplier Profiles
+              CREATE TABLE IF NOT EXISTS supplier_profiles (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  business_name       VARCHAR(160)   NOT NULL,
+                  contact_person      VARCHAR(120),
+                  mobile              VARCHAR(20),
+                  email               VARCHAR(120),
+                  gst_number          VARCHAR(30),
+                  pan                 VARCHAR(20),
+                  address             VARCHAR(400),
+                  city                VARCHAR(80),
+                  pincode             VARCHAR(10),
+                  categories          VARCHAR(500),
+                  service_area        VARCHAR(500),
+                  verification_status VARCHAR(20)    NOT NULL DEFAULT 'PENDING',
+                  rating              NUMERIC(3,2)   NOT NULL DEFAULT 0,
+                  review_count        INTEGER        NOT NULL DEFAULT 0,
+                  fulfillment_rate    NUMERIC(5,2)   NOT NULL DEFAULT 100,
+                  on_time_rate        NUMERIC(5,2)   NOT NULL DEFAULT 100,
+                  total_orders        INTEGER        NOT NULL DEFAULT 0,
+                  description         VARCHAR(800),
+                  logo_url            VARCHAR(500),
+                  certifications      VARCHAR(500),
+                  active              BOOLEAN        NOT NULL DEFAULT TRUE,
+                  community_id        BIGINT,
+                  created_at          TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_supplier_profiles_city         ON supplier_profiles(city);
+              CREATE INDEX IF NOT EXISTS idx_supplier_profiles_verification ON supplier_profiles(verification_status);
+              CREATE INDEX IF NOT EXISTS idx_supplier_profiles_community    ON supplier_profiles(community_id);
+              CREATE INDEX IF NOT EXISTS idx_supplier_profiles_active       ON supplier_profiles(active);
+
+              -- Supplier Products / Catalogue
+              CREATE TABLE IF NOT EXISTS supplier_products (
+                  id              BIGSERIAL PRIMARY KEY,
+                  supplier_id     BIGINT         NOT NULL REFERENCES supplier_profiles(id),
+                  name            VARCHAR(200)   NOT NULL,
+                  description     VARCHAR(800),
+                  category        VARCHAR(40)    NOT NULL,
+                  unit            VARCHAR(40)    NOT NULL,
+                  wholesale_price NUMERIC(12,2)  NOT NULL,
+                  retail_price    NUMERIC(12,2),
+                  moq             INTEGER        NOT NULL DEFAULT 1,
+                  max_order_qty   INTEGER,
+                  gst_percent     NUMERIC(5,2)   NOT NULL DEFAULT 18,
+                  lead_time_days  INTEGER        NOT NULL DEFAULT 3,
+                  in_stock        BOOLEAN        NOT NULL DEFAULT TRUE,
+                  image_url       VARCHAR(500),
+                  specifications  VARCHAR(1000),
+                  active          BOOLEAN        NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_supplier_products_supplier  ON supplier_products(supplier_id);
+              CREATE INDEX IF NOT EXISTS idx_supplier_products_category  ON supplier_products(category);
+              CREATE INDEX IF NOT EXISTS idx_supplier_products_active    ON supplier_products(active);
+
+              -- RFQs
+              CREATE TABLE IF NOT EXISTS procurement_rfqs (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  rfq_number          VARCHAR(30)    NOT NULL UNIQUE,
+                  title               VARCHAR(200)   NOT NULL,
+                  description         VARCHAR(1000),
+                  status              VARCHAR(30)    NOT NULL DEFAULT 'DRAFT',
+                  community_id        BIGINT         NOT NULL,
+                  requested_by        VARCHAR(120)   NOT NULL,
+                  delivery_location   VARCHAR(300)   NOT NULL,
+                  delivery_deadline   DATE           NOT NULL,
+                  quotation_deadline  DATE           NOT NULL,
+                  estimated_value     NUMERIC(14,2),
+                  approved_budget     NUMERIC(14,2),
+                  invited_supplier_ids VARCHAR(500),
+                  quotes_received     INTEGER        NOT NULL DEFAULT 0,
+                  notes               VARCHAR(800),
+                  created_at          TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_procurement_rfqs_community ON procurement_rfqs(community_id);
+              CREATE INDEX IF NOT EXISTS idx_procurement_rfqs_status    ON procurement_rfqs(status);
+
+              -- RFQ Line Items
+              CREATE TABLE IF NOT EXISTS rfq_items (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  rfq_id                BIGINT        NOT NULL REFERENCES procurement_rfqs(id) ON DELETE CASCADE,
+                  product_name          VARCHAR(200)  NOT NULL,
+                  description           VARCHAR(600),
+                  category              VARCHAR(40)   NOT NULL DEFAULT 'OTHER',
+                  unit                  VARCHAR(40)   NOT NULL DEFAULT 'units',
+                  quantity              INTEGER       NOT NULL,
+                  target_price_per_unit NUMERIC(12,2),
+                  specifications        VARCHAR(600)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_rfq_items_rfq ON rfq_items(rfq_id);
+
+              -- Supplier Quotes
+              CREATE TABLE IF NOT EXISTS supplier_quotes (
+                  id              BIGSERIAL PRIMARY KEY,
+                  rfq_id          BIGINT         NOT NULL REFERENCES procurement_rfqs(id),
+                  supplier_id     BIGINT         NOT NULL REFERENCES supplier_profiles(id),
+                  status          VARCHAR(20)    NOT NULL DEFAULT 'SUBMITTED',
+                  sub_total       NUMERIC(14,2)  NOT NULL,
+                  gst_amount      NUMERIC(14,2)  NOT NULL,
+                  delivery_charge NUMERIC(10,2)  NOT NULL DEFAULT 0,
+                  grand_total     NUMERIC(14,2)  NOT NULL,
+                  valid_until     DATE           NOT NULL,
+                  delivery_date   DATE           NOT NULL,
+                  payment_terms   VARCHAR(200),
+                  notes           VARCHAR(800),
+                  created_at      TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  UNIQUE (rfq_id, supplier_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_supplier_quotes_rfq      ON supplier_quotes(rfq_id);
+              CREATE INDEX IF NOT EXISTS idx_supplier_quotes_supplier ON supplier_quotes(supplier_id);
+              CREATE INDEX IF NOT EXISTS idx_supplier_quotes_status   ON supplier_quotes(status);
+
+              -- Quote Line Items
+              CREATE TABLE IF NOT EXISTS supplier_quote_items (
+                  id              BIGSERIAL PRIMARY KEY,
+                  quote_id        BIGINT        NOT NULL REFERENCES supplier_quotes(id) ON DELETE CASCADE,
+                  rfq_item_id     BIGINT,
+                  product_name    VARCHAR(200)  NOT NULL,
+                  unit            VARCHAR(40)   NOT NULL DEFAULT 'units',
+                  quantity        INTEGER       NOT NULL,
+                  price_per_unit  NUMERIC(12,2) NOT NULL,
+                  gst_percent     NUMERIC(5,2)  NOT NULL DEFAULT 18,
+                  total_price     NUMERIC(14,2) NOT NULL,
+                  lead_time_days  INTEGER       NOT NULL DEFAULT 3,
+                  notes           VARCHAR(400)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_supplier_quote_items_quote ON supplier_quote_items(quote_id);
+
+              -- Purchase Orders
+              CREATE TABLE IF NOT EXISTS procurement_purchase_orders (
+                  id               BIGSERIAL PRIMARY KEY,
+                  po_number        VARCHAR(30)   NOT NULL UNIQUE,
+                  rfq_id           BIGINT,
+                  rfq_number       VARCHAR(30),
+                  supplier_id      BIGINT        NOT NULL REFERENCES supplier_profiles(id),
+                  community_id     BIGINT        NOT NULL,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'SENT',
+                  sub_total        NUMERIC(14,2) NOT NULL,
+                  gst_amount       NUMERIC(14,2) NOT NULL,
+                  delivery_charge  NUMERIC(10,2) NOT NULL DEFAULT 0,
+                  grand_total      NUMERIC(14,2) NOT NULL,
+                  delivery_deadline DATE         NOT NULL,
+                  delivery_address VARCHAR(400)  NOT NULL,
+                  payment_terms    VARCHAR(200),
+                  notes            VARCHAR(800),
+                  created_at       TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_procurement_po_community ON procurement_purchase_orders(community_id);
+              CREATE INDEX IF NOT EXISTS idx_procurement_po_supplier  ON procurement_purchase_orders(supplier_id);
+              CREATE INDEX IF NOT EXISTS idx_procurement_po_status    ON procurement_purchase_orders(status);
+
+              -- PO Line Items
+              CREATE TABLE IF NOT EXISTS procurement_po_items (
+                  id              BIGSERIAL PRIMARY KEY,
+                  po_id           BIGINT        NOT NULL REFERENCES procurement_purchase_orders(id) ON DELETE CASCADE,
+                  product_name    VARCHAR(200)  NOT NULL,
+                  unit            VARCHAR(40)   NOT NULL DEFAULT 'units',
+                  quantity        INTEGER       NOT NULL,
+                  price_per_unit  NUMERIC(12,2) NOT NULL,
+                  gst_percent     NUMERIC(5,2)  NOT NULL DEFAULT 18,
+                  total_price     NUMERIC(14,2) NOT NULL,
+                  lead_time_days  INTEGER       NOT NULL DEFAULT 3,
+                  notes           VARCHAR(400)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_procurement_po_items_po ON procurement_po_items(po_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS procurement_po_items CASCADE;
+              DROP TABLE IF EXISTS procurement_purchase_orders CASCADE;
+              DROP TABLE IF EXISTS supplier_quote_items CASCADE;
+              DROP TABLE IF EXISTS supplier_quotes CASCADE;
+              DROP TABLE IF EXISTS rfq_items CASCADE;
+              DROP TABLE IF EXISTS procurement_rfqs CASCADE;
+              DROP TABLE IF EXISTS supplier_products CASCADE;
+              DROP TABLE IF EXISTS supplier_profiles CASCADE;
+
+  - changeSet:
+      id: "202612230421-003-v220__supplier_reverse_auction"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V220__supplier_reverse_auction.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Reverse Auction: extend procurement_rfqs + new auction_bids table
+
+              ALTER TABLE procurement_rfqs
+                  ADD COLUMN IF NOT EXISTS is_reverse_auction BOOLEAN      NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS auction_deadline    TIMESTAMP    NULL,
+                  ADD COLUMN IF NOT EXISTS reserve_price       DECIMAL(14,2) NULL;
+
+              CREATE TABLE IF NOT EXISTS auction_bids (
+                  id            BIGSERIAL      PRIMARY KEY,
+                  rfq_id        BIGINT         NOT NULL,
+                  supplier_id   BIGINT,
+                  supplier_name VARCHAR(200)   NOT NULL,
+                  bid_amount    DECIMAL(14,2)  NOT NULL,
+                  delivery_days INT,
+                  notes         VARCHAR(500),
+                  status        VARCHAR(30)    NOT NULL DEFAULT 'ACTIVE',
+                  rank_position INT,
+                  community_id  BIGINT         NOT NULL,
+                  created_at    TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_auction_bids_rfq       ON auction_bids (rfq_id);
+              CREATE INDEX IF NOT EXISTS idx_auction_bids_supplier  ON auction_bids (supplier_id);
+              CREATE INDEX IF NOT EXISTS idx_auction_bids_community ON auction_bids (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS auction_bids CASCADE;
+              ALTER TABLE procurement_rfqs DROP COLUMN IF EXISTS is_reverse_auction;
+              ALTER TABLE procurement_rfqs DROP COLUMN IF EXISTS auction_deadline;
+              ALTER TABLE procurement_rfqs DROP COLUMN IF EXISTS reserve_price;
+
+  - changeSet:
+      id: "202612230421-004-v221__purchase_calendar"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V221__purchase_calendar.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: purchase_calendar_entries
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community Purchase Calendar: recurring procurement scheduling
+
+              CREATE TABLE IF NOT EXISTS purchase_calendar_entries (
+                  id                     BIGSERIAL      PRIMARY KEY,
+                  title                  VARCHAR(200)   NOT NULL,
+                  description            VARCHAR(1000),
+                  category               VARCHAR(50)    NOT NULL DEFAULT 'OTHER',
+                  frequency              VARCHAR(30)    NOT NULL,
+                  unit                   VARCHAR(50)    NOT NULL DEFAULT 'units',
+                  quantity               INT            NOT NULL DEFAULT 1,
+                  estimated_budget       DECIMAL(14,2),
+                  delivery_location      VARCHAR(300),
+                  next_due_date          DATE           NOT NULL,
+                  last_rfq_date          DATE,
+                  last_rfq_id            BIGINT,
+                  is_active              BOOLEAN        NOT NULL DEFAULT TRUE,
+                  community_id           BIGINT         NOT NULL,
+                  notes                  VARCHAR(500),
+                  preferred_supplier_ids VARCHAR(500),
+                  created_by             VARCHAR(120),
+                  created_at             TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_cal_community ON purchase_calendar_entries (community_id);
+              CREATE INDEX IF NOT EXISTS idx_cal_next_due  ON purchase_calendar_entries (next_due_date);
+              CREATE INDEX IF NOT EXISTS idx_cal_active    ON purchase_calendar_entries (is_active);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS purchase_calendar_entries CASCADE;
+
+  - changeSet:
+      id: "202612230421-005-v222__supplier_reliability"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V222__supplier_reliability.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: supplier_performance_events
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Supplier Reliability: performance event tracking
+
+              CREATE TABLE IF NOT EXISTS supplier_performance_events (
+                  id            BIGSERIAL      PRIMARY KEY,
+                  supplier_id   BIGINT         NOT NULL,
+                  po_id         BIGINT,
+                  rfq_id        BIGINT,
+                  community_id  BIGINT         NOT NULL,
+                  event_type    VARCHAR(30)    NOT NULL,
+                  numeric_value DECIMAL(5,2),
+                  on_time_flag  BOOLEAN,
+                  notes         VARCHAR(500),
+                  recorded_by   VARCHAR(120),
+                  created_at    TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_perf_supplier  ON supplier_performance_events (supplier_id);
+              CREATE INDEX IF NOT EXISTS idx_perf_community ON supplier_performance_events (community_id);
+              CREATE INDEX IF NOT EXISTS idx_perf_type      ON supplier_performance_events (event_type);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS supplier_performance_events CASCADE;
+
+  - changeSet:
+      id: "202612230421-006-v251__vendor_rating_replies_and_reports"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V251__vendor_rating_replies_and_reports.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE vms_ratings
+                  ADD COLUMN IF NOT EXISTS vendor_reply VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS vendor_replied_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS reported BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS report_reason VARCHAR(1000);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE vms_ratings DROP COLUMN IF EXISTS vendor_reply;
+              ALTER TABLE vms_ratings DROP COLUMN IF EXISTS vendor_replied_at;
+              ALTER TABLE vms_ratings DROP COLUMN IF EXISTS reported;
+              ALTER TABLE vms_ratings DROP COLUMN IF EXISTS report_reason;
+
+  - changeSet:
+      id: "202612230421-007-v252__vendor_contract_termination_reason"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V252__vendor_contract_termination_reason.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE vms_contracts ADD COLUMN IF NOT EXISTS termination_reason VARCHAR(1000);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE vms_contracts DROP COLUMN IF EXISTS termination_reason;
+
+  - changeSet:
+      id: "202612230421-008-v316__unified_vendor_master"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V316__unified_vendor_master.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- Phase 5: Unified Vendor Master
+              -- Merges `vendors` (procurement) and `finance_vendors` (finance module) into
+              -- a single community-scoped `mana_vendor` table.
+              -- Legacy tables are kept intact; mana_vendor_id columns link back once assigned.
+
+              -- ── 1. Create the canonical vendor master ────────────────────────────────────
+
+              CREATE TABLE IF NOT EXISTS mana_vendor (
+                  id                       BIGSERIAL     PRIMARY KEY,
+
+                  -- Community scoping (nullable for migrated legacy rows; required for new rows via API)
+                  community_id             BIGINT        REFERENCES community(id),
+
+                  name                     VARCHAR(200)  NOT NULL,
+                  contact_person           VARCHAR(160),
+                  email                    VARCHAR(160),
+                  phone                    VARCHAR(40),
+                  gstin                    VARCHAR(30),
+                  pan                      VARCHAR(20),
+                  address                  VARCHAR(300),
+                  city                     VARCHAR(80),
+                  state                    VARCHAR(80),
+                  pincode                  VARCHAR(20),
+
+                  -- From `vendors` table (procurement-specific fields)
+                  bank_details             VARCHAR(255),
+                  categories               VARCHAR(200),
+                  rating                   INT,
+
+                  -- Tracks which module originally owned this vendor record
+                  source_module            VARCHAR(30)   NOT NULL DEFAULT 'FINANCE',
+
+                  -- Traceability: original IDs from legacy tables
+                  legacy_vendor_id         BIGINT,       -- vendors.id
+                  legacy_finance_vendor_id BIGINT,       -- finance_vendors.id
+
+                  status                   VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',
+                  created_at               TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at               TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_mana_vendor_community    ON mana_vendor(community_id);
+              CREATE INDEX IF NOT EXISTS idx_mana_vendor_name         ON mana_vendor(community_id, name);
+              CREATE INDEX IF NOT EXISTS idx_mana_vendor_legacy_v     ON mana_vendor(legacy_vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_mana_vendor_legacy_fv    ON mana_vendor(legacy_finance_vendor_id);
+
+              -- ── 2. Migrate existing `finance_vendors` rows ───────────────────────────────
+
+              INSERT INTO mana_vendor (
+                  community_id, name, contact_person, email, phone, gstin, pan,
+                  address, city, state, pincode,
+                  bank_details, categories, rating,
+                  source_module, legacy_vendor_id, legacy_finance_vendor_id,
+                  status, created_at, updated_at
+              )
+              SELECT
+                  NULL,                           -- community_id: requires manual backfill
+                  name, contact_person, email, phone, gstin, pan,
+                  address, city, state, pincode,
+                  NULL, NULL, NULL,               -- bank_details, categories, rating: N/A
+                  'FINANCE',
+                  NULL,                           -- legacy_vendor_id
+                  id,                             -- legacy_finance_vendor_id
+                  UPPER(status),                  -- normalize 'Active'→'ACTIVE'
+                  created_at, updated_at
+              FROM finance_vendors;
+
+              -- ── 3. Migrate existing `vendors` rows ───────────────────────────────────────
+
+              INSERT INTO mana_vendor (
+                  community_id, name, contact_person, email, phone, gstin, pan,
+                  address, city, state, pincode,
+                  bank_details, categories, rating,
+                  source_module, legacy_vendor_id, legacy_finance_vendor_id,
+                  status, created_at, updated_at
+              )
+              SELECT
+                  NULL,                           -- community_id: requires manual backfill
+                  name, contact_person, email, mobile, gst_number, pan,
+                  NULL, NULL, NULL, NULL,         -- address fields: N/A
+                  bank_details, categories, rating,
+                  'PROCUREMENT',
+                  id,                             -- legacy_vendor_id
+                  NULL,                           -- legacy_finance_vendor_id
+                  CASE WHEN active THEN 'ACTIVE' ELSE 'INACTIVE' END,
+                  created_at, updated_at
+              FROM vendors;
+
+              -- ── 4. Add mana_vendor_id to cfbos_expense ───────────────────────────────────
+              -- New FK alongside the existing loose vendor_id column.
+              -- Old vendor_id stays for backward compatibility until FE is fully migrated.
+
+              ALTER TABLE cfbos_expense
+                  ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT REFERENCES mana_vendor(id);
+
+              -- ── 5. Add mana_vendor_id to fund_expenditure (if table exists) ──────────────
+
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'fund_expenditure') THEN
+                      ALTER TABLE fund_expenditure
+                          ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT REFERENCES mana_vendor(id);
+                  END IF;
+              END$$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS mana_vendor CASCADE;
+              ALTER TABLE cfbos_expense DROP COLUMN IF EXISTS mana_vendor_id;
+              ALTER TABLE fund_expenditure DROP COLUMN IF EXISTS mana_vendor_id;
+
+  - changeSet:
+      id: "202612230421-009-v317__vendor_registration_lifecycle"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V317__vendor_registration_lifecycle.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ALTER TABLE vms_vendor_registrations
+                  ADD COLUMN IF NOT EXISTS business_type VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS description VARCHAR(2000),
+                  ADD COLUMN IF NOT EXISTS address VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS city VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS state VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS pincode VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS gst_number VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS pan_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS applicant_user_id BIGINT REFERENCES app_user(id),
+                  ADD COLUMN IF NOT EXISTS reviewed_by BIGINT REFERENCES app_user(id),
+                  ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS rejection_reason VARCHAR(1000);
+
+              CREATE INDEX IF NOT EXISTS idx_vms_vendor_registrations_applicant
+                  ON vms_vendor_registrations(community_id, applicant_user_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_vms_vendor_registrations_applicant;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS business_type;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS description;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS address;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS city;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS state;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS pincode;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS gst_number;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS pan_number;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS applicant_user_id;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS reviewed_by;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS reviewed_at;
+              ALTER TABLE vms_vendor_registrations DROP COLUMN IF EXISTS rejection_reason;
+
+  - changeSet:
+      id: "202612230421-010-v496__vendor_master_fk"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V496__vendor_master_fk.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Link legacy vendor/vendors table to mana_vendor master (best-effort, no mandatory FK to avoid breaking existing data)
+              DO $$
+              BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'vendor') THEN
+                  EXECUTE 'ALTER TABLE vendor ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT';
+                  EXECUTE 'CREATE INDEX IF NOT EXISTS idx_vendor_mana_vendor_id ON vendor(mana_vendor_id) WHERE mana_vendor_id IS NOT NULL';
+                END IF;
+                IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'vendors') THEN
+                  EXECUTE 'ALTER TABLE vendors ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT';
+                  EXECUTE 'CREATE INDEX IF NOT EXISTS idx_vendors_mana_vendor_id ON vendors(mana_vendor_id) WHERE mana_vendor_id IS NOT NULL';
+                END IF;
+              END $$;
+
+              -- Link finance_vendor / finance_vendors to mana_vendor
+              DO $$
+              BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'finance_vendor') THEN
+                  EXECUTE 'ALTER TABLE finance_vendor ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT';
+                  EXECUTE 'CREATE INDEX IF NOT EXISTS idx_finance_vendor_mana ON finance_vendor(mana_vendor_id) WHERE mana_vendor_id IS NOT NULL';
+                END IF;
+                IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'finance_vendors') THEN
+                  EXECUTE 'ALTER TABLE finance_vendors ADD COLUMN IF NOT EXISTS mana_vendor_id BIGINT';
+                  EXECUTE 'CREATE INDEX IF NOT EXISTS idx_finance_vendors_mana ON finance_vendors(mana_vendor_id) WHERE mana_vendor_id IS NOT NULL';
+                END IF;
+              END $$;
+
+              -- Add PAN uniqueness constraint to mana_vendor (soft — unique index not unique constraint, to avoid breaking existing dupes)
+              DO $$
+              BEGIN
+                IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mana_vendor' AND column_name = 'pan') THEN
+                  CREATE UNIQUE INDEX IF NOT EXISTS idx_mana_vendor_pan_unique
+                      ON mana_vendor(pan)
+                      WHERE pan IS NOT NULL AND pan != '';
+                ELSIF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'mana_vendor' AND column_name = 'pan_number') THEN
+                  CREATE UNIQUE INDEX IF NOT EXISTS idx_mana_vendor_pan_unique
+                      ON mana_vendor(pan_number)
+                      WHERE pan_number IS NOT NULL AND pan_number != '';
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_vendor_mana_vendor_id;
+              DROP INDEX IF EXISTS idx_vendors_mana_vendor_id;
+              DROP INDEX IF EXISTS idx_finance_vendor_mana;
+              DROP INDEX IF EXISTS idx_finance_vendors_mana;
+              DROP INDEX IF EXISTS idx_mana_vendor_pan_unique;
+              ALTER TABLE vendor DROP COLUMN IF EXISTS mana_vendor_id;
+              ALTER TABLE vendors DROP COLUMN IF EXISTS mana_vendor_id;
+              ALTER TABLE finance_vendor DROP COLUMN IF EXISTS mana_vendor_id;
+              ALTER TABLE finance_vendors DROP COLUMN IF EXISTS mana_vendor_id;
+
+  - changeSet:
+      id: "202612230421-011-v659__purchase_requisition"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V659__purchase_requisition.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- A request to buy something, approved level by level before a purchase order is raised.
+              CREATE TABLE IF NOT EXISTS purchase_requisition (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  title VARCHAR(200) NOT NULL,
+                  department VARCHAR(80),
+                  justification VARCHAR(1000),
+                  estimated_amount NUMERIC(14,2) NOT NULL,
+                  status VARCHAR(20) NOT NULL,
+                  levels_required INTEGER NOT NULL,
+                  requested_by BIGINT NOT NULL,
+                  requested_by_name VARCHAR(150),
+                  requested_at TIMESTAMP NOT NULL,
+                  purchase_order_id BIGINT,
+                  version BIGINT NOT NULL DEFAULT 0
+              );
+              CREATE INDEX IF NOT EXISTS idx_purchase_requisition_community ON purchase_requisition (community_id, status);
+
+              CREATE TABLE IF NOT EXISTS purchase_requisition_item (
+                  requisition_id BIGINT NOT NULL REFERENCES purchase_requisition (id) ON DELETE CASCADE,
+                  position INTEGER NOT NULL,
+                  description VARCHAR(300) NOT NULL,
+                  quantity INTEGER NOT NULL,
+                  unit VARCHAR(20),
+                  estimated_rate NUMERIC(12,2) NOT NULL,
+                  PRIMARY KEY (requisition_id, position)
+              );
+
+              CREATE TABLE IF NOT EXISTS purchase_requisition_decision (
+                  requisition_id BIGINT NOT NULL REFERENCES purchase_requisition (id) ON DELETE CASCADE,
+                  position INTEGER NOT NULL,
+                  approver_id BIGINT NOT NULL,
+                  approver_name VARCHAR(150),
+                  approved BOOLEAN NOT NULL,
+                  comment VARCHAR(500),
+                  decided_at TIMESTAMP NOT NULL,
+                  PRIMARY KEY (requisition_id, position)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS purchase_requisition_decision CASCADE;
+              DROP TABLE IF EXISTS purchase_requisition_item CASCADE;
+              DROP TABLE IF EXISTS purchase_requisition CASCADE;
+
+  - changeSet:
+      id: "202612230421-012-v679__vendor_procurement_metadata_columns"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V679__vendor_procurement_metadata_columns.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V679: Add procurement workflow metadata columns to existing VMS tables
+
+              ALTER TABLE vms_purchase_requests
+                  ADD COLUMN IF NOT EXISTS category       VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS approval_notes VARCHAR(1000);
+
+              ALTER TABLE vms_goods_receipts
+                  ADD COLUMN IF NOT EXISTS vehicle_number VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS challan_number VARCHAR(60),
+                  ADD COLUMN IF NOT EXISTS invoice_number VARCHAR(60);
+
+              ALTER TABLE vms_goods_receipt_items
+                  ADD COLUMN IF NOT EXISTS unit_price   NUMERIC(12,2),
+                  ADD COLUMN IF NOT EXISTS batch_number VARCHAR(60),
+                  ADD COLUMN IF NOT EXISTS expiry_date  DATE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE vms_purchase_requests DROP COLUMN IF EXISTS category;
+              ALTER TABLE vms_purchase_requests DROP COLUMN IF EXISTS approval_notes;
+              ALTER TABLE vms_goods_receipts DROP COLUMN IF EXISTS vehicle_number;
+              ALTER TABLE vms_goods_receipts DROP COLUMN IF EXISTS challan_number;
+              ALTER TABLE vms_goods_receipts DROP COLUMN IF EXISTS invoice_number;
+              ALTER TABLE vms_goods_receipt_items DROP COLUMN IF EXISTS unit_price;
+              ALTER TABLE vms_goods_receipt_items DROP COLUMN IF EXISTS batch_number;
+              ALTER TABLE vms_goods_receipt_items DROP COLUMN IF EXISTS expiry_date;
+
+  - changeSet:
+      id: "202612230421-013-v730__supplier_profile_owner"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V730__supplier_profile_owner.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Link a procurement supplier record to the Mana account that runs it, so suppliers can see
+              -- requests for quotes, quote and confirm purchase orders from Mana Partner themselves.
+              ALTER TABLE IF EXISTS supplier_profiles
+                  ADD COLUMN IF NOT EXISTS owner_user_id BIGINT;
+
+              CREATE INDEX IF NOT EXISTS idx_supplier_profiles_owner_user
+                  ON supplier_profiles(owner_user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_supplier_profiles_owner_user;
+              ALTER TABLE supplier_profiles DROP COLUMN IF EXISTS owner_user_id;
+
+  - changeSet:
+      id: "202612230421-014-v749__vendor_gst_invoices"
+      author: "mana-community-dev"
+      labels: "procurement,vms,inventory,v2.1"
+      context: "default"
+      comment: "Sync from service V749__vendor_gst_invoices.sql"
+      logicalFilePath: "db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Vyapar-style GST sales invoices that a vendor issues to its own customers (Mana Partner).
+              CREATE TABLE IF NOT EXISTS vendor_gst_profile (
+                  vendor_id       BIGINT       PRIMARY KEY,
+                  legal_name      VARCHAR(150) NOT NULL,
+                  gstin           VARCHAR(15),
+                  state_code      VARCHAR(2)   NOT NULL,
+                  address         VARCHAR(400),
+                  invoice_prefix  VARCHAR(4)   NOT NULL DEFAULT 'INV',
+                  counter_fy      VARCHAR(5),
+                  counter_last    INT          NOT NULL DEFAULT 0,
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS vendor_sales_invoice (
+                  id               BIGSERIAL     PRIMARY KEY,
+                  vendor_id        BIGINT        NOT NULL,
+                  community_id     BIGINT,
+                  invoice_number   VARCHAR(16)   NOT NULL,
+                  financial_year   VARCHAR(5)    NOT NULL,
+                  invoice_date     DATE          NOT NULL,
+                  document_type    VARCHAR(20)   NOT NULL,
+                  supplier_name    VARCHAR(150)  NOT NULL,
+                  supplier_gstin   VARCHAR(15),
+                  supplier_state   VARCHAR(2)    NOT NULL,
+                  supplier_address VARCHAR(400),
+                  buyer_name       VARCHAR(150)  NOT NULL,
+                  buyer_gstin      VARCHAR(15),
+                  buyer_phone      VARCHAR(15),
+                  buyer_address    VARCHAR(400),
+                  place_of_supply  VARCHAR(2)    NOT NULL,
+                  taxable_total    NUMERIC(14, 2) NOT NULL,
+                  cgst_total       NUMERIC(14, 2) NOT NULL,
+                  sgst_total       NUMERIC(14, 2) NOT NULL,
+                  igst_total       NUMERIC(14, 2) NOT NULL,
+                  round_off        NUMERIC(6, 2)  NOT NULL,
+                  grand_total      NUMERIC(14, 2) NOT NULL,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'ISSUED',
+                  paid_at          TIMESTAMP,
+                  cancel_reason    VARCHAR(300),
+                  notes            VARCHAR(500),
+                  created_at       TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_vendor_invoice_number UNIQUE (vendor_id, financial_year, invoice_number)
+              );
+              CREATE INDEX IF NOT EXISTS idx_vendor_sales_invoice_date ON vendor_sales_invoice(vendor_id, invoice_date);
+
+              CREATE TABLE IF NOT EXISTS vendor_sales_invoice_line (
+                  id            BIGSERIAL     PRIMARY KEY,
+                  invoice_id    BIGINT        NOT NULL REFERENCES vendor_sales_invoice(id) ON DELETE CASCADE,
+                  description   VARCHAR(200)  NOT NULL,
+                  hsn_sac       VARCHAR(8),
+                  quantity      NUMERIC(12, 3) NOT NULL,
+                  unit          VARCHAR(10),
+                  rate          NUMERIC(12, 2) NOT NULL,
+                  taxable_value NUMERIC(14, 2) NOT NULL,
+                  gst_rate      NUMERIC(5, 2)  NOT NULL,
+                  cgst          NUMERIC(14, 2) NOT NULL,
+                  sgst          NUMERIC(14, 2) NOT NULL,
+                  igst          NUMERIC(14, 2) NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_vendor_sales_invoice_line ON vendor_sales_invoice_line(invoice_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS vendor_sales_invoice_line CASCADE;
+              DROP TABLE IF EXISTS vendor_sales_invoice CASCADE;
+              DROP TABLE IF EXISTS vendor_gst_profile CASCADE;

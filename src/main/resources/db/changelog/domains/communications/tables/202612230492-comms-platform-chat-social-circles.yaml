@@ -1,0 +1,1200 @@
+databaseChangeLog:
+  # Unified Communications Platform Partitioned Chat & Social Hub Foundation (V700-V708)
+
+  - changeSet:
+      id: "202612230492-001-v700__comm_platform_core"
+      author: "mana-community-dev"
+      labels: "comms,chat,social-hub,v2.1"
+      context: "default"
+      comment: "Sync from service V700__comm_platform_core.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230492-comms-platform-chat-social-circles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V700: Unified Mana Community Communication Platform Core Schema
+              -- Supports 1:1, Group, Community, School/College, Sports/Tournament, Event, Vendor/Customer,
+              -- Admin Broadcast, Inter-Community, Contextual Module Threads, and Saved Messages.
+
+              -- 1. Conversations
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_conversation (
+                  id                   UUID PRIMARY KEY,
+                  legacy_id            BIGINT UNIQUE,
+                  community_id         BIGINT REFERENCES manacommunity.community(id) ON DELETE SET NULL,
+                  scope                VARCHAR(24) NOT NULL DEFAULT 'SINGLE_COMMUNITY',
+                  type                 VARCHAR(32) NOT NULL DEFAULT 'DIRECT',
+                  title                VARCHAR(200),
+                  description          TEXT,
+                  avatar_media_id      BIGINT,
+                  context_type         VARCHAR(48),
+                  context_id           VARCHAR(120),
+                  broadcast_only       BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_encrypted         BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_active            BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by           BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  last_message_id      UUID,
+                  last_message_seq     BIGINT NOT NULL DEFAULT 0,
+                  last_message_preview TEXT,
+                  last_message_at      TIMESTAMP,
+                  created_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_conv_community_active
+                  ON manacommunity.comm_conversation (community_id, is_active, last_message_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_conv_context
+                  ON manacommunity.comm_conversation (context_type, context_id)
+                  WHERE context_type IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_comm_conv_type_title
+                  ON manacommunity.comm_conversation (community_id, type, LOWER(TRIM(title)));
+
+              -- 2. Conversation Members & Per-User State (mute, archive, pin, read/delivered watermarks)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_conversation_member (
+                  id                 UUID PRIMARY KEY,
+                  conversation_id    UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id            BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  role               VARCHAR(20) NOT NULL DEFAULT 'MEMBER',
+                  is_muted           BOOLEAN NOT NULL DEFAULT FALSE,
+                  muted_until        TIMESTAMP,
+                  is_archived        BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_pinned          BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_active          BOOLEAN NOT NULL DEFAULT TRUE,
+                  last_delivered_seq BIGINT NOT NULL DEFAULT 0,
+                  last_read_seq      BIGINT NOT NULL DEFAULT 0,
+                  joined_at          TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  left_at            TIMESTAMP,
+                  CONSTRAINT uq_comm_conv_member UNIQUE (conversation_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_member_user_active
+                  ON manacommunity.comm_conversation_member (user_id, is_active, is_archived, is_pinned);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_member_conv_active
+                  ON manacommunity.comm_conversation_member (conversation_id, is_active);
+
+              -- 3. Transactional Conversation Sequence Generator (gap-free per-conversation ordering)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_conversation_sequence (
+                  conversation_id UUID PRIMARY KEY REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  next_seq        BIGINT NOT NULL DEFAULT 0,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              -- 4. Messages (Monthly Range-Partitioned by created_at)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message (
+                  id                        UUID NOT NULL,
+                  created_at                TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  conversation_id           UUID NOT NULL,
+                  seq_no                    BIGINT NOT NULL,
+                  sender_id                 BIGINT NOT NULL,
+                  client_message_id         UUID,
+                  message_type              VARCHAR(24) NOT NULL DEFAULT 'TEXT',
+                  content                   TEXT,
+                  search_tsv                TSVECTOR,
+                  metadata_json             TEXT,
+                  reply_to_message_id       UUID,
+                  forwarded_from_message_id UUID,
+                  is_edited                 BOOLEAN NOT NULL DEFAULT FALSE,
+                  is_deleted                BOOLEAN NOT NULL DEFAULT FALSE,
+                  deleted_scope             VARCHAR(16),
+                  deleted_by                BIGINT,
+                  deleted_at                TIMESTAMP,
+                  is_pinned                 BOOLEAN NOT NULL DEFAULT FALSE,
+                  pinned_by                 BIGINT,
+                  pinned_at                 TIMESTAMP,
+                  edited_at                 TIMESTAMP,
+                  PRIMARY KEY (id, created_at)
+              ) PARTITION BY RANGE (created_at);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2026_12
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2026-12-01 00:00:00') TO ('2027-01-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_01
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-01-01 00:00:00') TO ('2027-02-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_02
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-02-01 00:00:00') TO ('2027-03-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_03
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-03-01 00:00:00') TO ('2027-04-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_04
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-04-01 00:00:00') TO ('2027-05-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_05
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-05-01 00:00:00') TO ('2027-06-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_2027_06
+                  PARTITION OF manacommunity.comm_message
+                  FOR VALUES FROM ('2027-06-01 00:00:00') TO ('2027-07-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_default
+                  PARTITION OF manacommunity.comm_message DEFAULT;
+
+              CREATE INDEX IF NOT EXISTS idx_comm_msg_conv_seq
+                  ON manacommunity.comm_message (conversation_id, seq_no DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_msg_idempotency
+                  ON manacommunity.comm_message (conversation_id, sender_id, client_message_id)
+                  WHERE client_message_id IS NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_comm_msg_pinned
+                  ON manacommunity.comm_message (conversation_id, is_pinned)
+                  WHERE is_pinned = TRUE AND is_deleted = FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_comm_msg_search_tsv
+                  ON manacommunity.comm_message USING GIN (search_tsv);
+
+              CREATE OR REPLACE FUNCTION manacommunity.comm_message_tsv_trigger()
+              RETURNS TRIGGER AS $$
+              BEGIN
+                  NEW.search_tsv := to_tsvector('english', COALESCE(NEW.content, ''));
+                  RETURN NEW;
+              END;
+              $$ LANGUAGE plpgsql;
+
+              DROP TRIGGER IF EXISTS trg_comm_message_tsv ON manacommunity.comm_message;
+              CREATE TRIGGER trg_comm_message_tsv
+                  BEFORE INSERT OR UPDATE OF content ON manacommunity.comm_message
+                  FOR EACH ROW EXECUTE FUNCTION manacommunity.comm_message_tsv_trigger();
+
+              -- 5. Attachments
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_attachment (
+                  id                 UUID PRIMARY KEY,
+                  message_id         UUID NOT NULL,
+                  message_created_at TIMESTAMP NOT NULL,
+                  conversation_id    UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  media_object_id    BIGINT,
+                  storage_key        VARCHAR(500) NOT NULL,
+                  thumbnail_key      VARCHAR(500),
+                  compressed_key     VARCHAR(500),
+                  file_name          VARCHAR(255),
+                  mime_type          VARCHAR(120) NOT NULL,
+                  size_bytes         BIGINT NOT NULL DEFAULT 0,
+                  duration_ms        INTEGER,
+                  width              INTEGER,
+                  height             INTEGER,
+                  waveform_json      TEXT,
+                  scan_status        VARCHAR(24) NOT NULL DEFAULT 'CLEAN',
+                  created_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_attach_msg
+                  ON manacommunity.comm_attachment (message_id);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_attach_conv_mime
+                  ON manacommunity.comm_attachment (conversation_id, mime_type, created_at DESC);
+
+              -- 6. Delivery Receipts
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_delivery_receipt (
+                  id              UUID PRIMARY KEY,
+                  message_id      UUID NOT NULL,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  device_id       VARCHAR(128),
+                  delivered_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_delivery_receipt UNIQUE (message_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_delivery_msg
+                  ON manacommunity.comm_message_delivery_receipt (message_id);
+
+              -- 7. Read Receipts
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_read_receipt (
+                  id              UUID PRIMARY KEY,
+                  message_id      UUID NOT NULL,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  read_at         TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_read_receipt UNIQUE (message_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_read_msg
+                  ON manacommunity.comm_message_read_receipt (message_id);
+
+              -- 8. Reactions
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_reaction (
+                  id              UUID PRIMARY KEY,
+                  message_id      UUID NOT NULL,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  emoji           VARCHAR(32) NOT NULL,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_msg_reaction UNIQUE (message_id, user_id, emoji)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_reaction_msg
+                  ON manacommunity.comm_message_reaction (message_id);
+
+              -- 9. Edit History
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_edit_history (
+                  id               UUID PRIMARY KEY,
+                  message_id       UUID NOT NULL,
+                  conversation_id  UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  previous_content TEXT,
+                  edited_by        BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  edited_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_edit_hist_msg
+                  ON manacommunity.comm_message_edit_history (message_id, edited_at DESC);
+
+              -- 10. Mentions
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_mention (
+                  id                UUID PRIMARY KEY,
+                  message_id        UUID NOT NULL,
+                  conversation_id   UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  mentioned_user_id BIGINT REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  mention_type      VARCHAR(16) NOT NULL DEFAULT 'USER',
+                  offset_start      INTEGER,
+                  offset_length     INTEGER,
+                  created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_mention_user
+                  ON manacommunity.comm_message_mention (mentioned_user_id, created_at DESC);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_mention_msg
+                  ON manacommunity.comm_message_mention (message_id);
+
+              -- 11. Group Invitations
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_group_invitation (
+                  id              UUID PRIMARY KEY,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  token_hash      VARCHAR(128) NOT NULL UNIQUE,
+                  invited_by      BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  invited_user_id BIGINT REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  status          VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  max_uses        INTEGER,
+                  use_count       INTEGER NOT NULL DEFAULT 0,
+                  expires_at      TIMESTAMP,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_invite_conv
+                  ON manacommunity.comm_group_invitation (conversation_id, status);
+
+              -- 12. Device Sessions (Multi-device WS + Push Registration)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_device_session (
+                  id            UUID PRIMARY KEY,
+                  user_id       BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  device_id     VARCHAR(128) NOT NULL,
+                  platform      VARCHAR(16) NOT NULL,
+                  push_provider VARCHAR(16) NOT NULL DEFAULT 'EXPO',
+                  push_token    VARCHAR(512),
+                  app_version   VARCHAR(32),
+                  is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+                  last_seen_at  TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  revoked_at    TIMESTAMP,
+                  created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_device_user_device UNIQUE (user_id, device_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_device_user_active
+                  ON manacommunity.comm_device_session (user_id, is_active);
+
+              -- 13. Blocked Users
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_blocked_user (
+                  id              UUID PRIMARY KEY,
+                  blocker_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  blocked_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  community_id    BIGINT,
+                  reason          VARCHAR(300),
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_blocked_pair UNIQUE (blocker_user_id, blocked_user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_blocked_target
+                  ON manacommunity.comm_blocked_user (blocked_user_id);
+
+              -- 14. Message / Conversation Abuse Reports
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_message_report (
+                  id               UUID PRIMARY KEY,
+                  message_id       UUID NOT NULL,
+                  conversation_id  UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  community_id     BIGINT,
+                  reporter_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  reason_code      VARCHAR(40) NOT NULL,
+                  details          VARCHAR(1000),
+                  status           VARCHAR(24) NOT NULL DEFAULT 'OPEN',
+                  reviewed_by      BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  reviewed_at      TIMESTAMP,
+                  resolution_notes VARCHAR(1000),
+                  created_at       TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_report_comm_status
+                  ON manacommunity.comm_message_report (community_id, status, created_at DESC);
+
+              -- 15. User Chat & Privacy Preferences
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_user_preference (
+                  user_id               BIGINT PRIMARY KEY REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  show_online_status    BOOLEAN NOT NULL DEFAULT TRUE,
+                  show_last_seen        BOOLEAN NOT NULL DEFAULT TRUE,
+                  send_read_receipts    BOOLEAN NOT NULL DEFAULT TRUE,
+                  media_auto_download   BOOLEAN NOT NULL DEFAULT TRUE,
+                  enter_to_send         BOOLEAN NOT NULL DEFAULT TRUE,
+                  quiet_hours_enabled   BOOLEAN NOT NULL DEFAULT FALSE,
+                  quiet_start           VARCHAR(8),
+                  quiet_end             VARCHAR(8),
+                  allow_non_contact_dm  BOOLEAN NOT NULL DEFAULT TRUE,
+                  updated_at            TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              -- 16. Transactional Outbox Events (Monthly Range-Partitioned by created_at)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event (
+                  id              UUID NOT NULL,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  aggregate_id    UUID NOT NULL,
+                  event_type      VARCHAR(64) NOT NULL,
+                  payload_json    TEXT NOT NULL,
+                  status          VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  retry_count     INTEGER NOT NULL DEFAULT 0,
+                  next_attempt_at TIMESTAMP,
+                  published_at    TIMESTAMP,
+                  last_error      VARCHAR(500),
+                  PRIMARY KEY (id, created_at)
+              ) PARTITION BY RANGE (created_at);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event_2026_12
+                  PARTITION OF manacommunity.comm_outbox_event
+                  FOR VALUES FROM ('2026-12-01 00:00:00') TO ('2027-01-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event_2027_01
+                  PARTITION OF manacommunity.comm_outbox_event
+                  FOR VALUES FROM ('2027-01-01 00:00:00') TO ('2027-02-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event_2027_02
+                  PARTITION OF manacommunity.comm_outbox_event
+                  FOR VALUES FROM ('2027-02-01 00:00:00') TO ('2027-03-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event_2027_03
+                  PARTITION OF manacommunity.comm_outbox_event
+                  FOR VALUES FROM ('2027-03-01 00:00:00') TO ('2027-04-01 00:00:00');
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_outbox_event_default
+                  PARTITION OF manacommunity.comm_outbox_event DEFAULT;
+
+              CREATE INDEX IF NOT EXISTS idx_comm_outbox_pending
+                  ON manacommunity.comm_outbox_event (status, next_attempt_at, created_at)
+                  WHERE status = 'PENDING';
+
+              -- 17. Starred Messages (per-user bookmarks)
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_starred_message (
+                  id              UUID PRIMARY KEY,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  message_id      UUID NOT NULL,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_starred_user_msg UNIQUE (user_id, message_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_starred_user
+                  ON manacommunity.comm_starred_message (user_id, created_at DESC);
+
+              -- 18. Chat Poll Votes
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_poll_vote (
+                  id              UUID PRIMARY KEY,
+                  message_id      UUID NOT NULL,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  option_id       VARCHAR(64) NOT NULL,
+                  created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_poll_vote UNIQUE (message_id, user_id, option_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_poll_vote_msg
+                  ON manacommunity.comm_poll_vote (message_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.comm_poll_vote CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_starred_message CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event_default CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event_2027_03 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event_2027_02 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event_2027_01 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event_2026_12 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_outbox_event CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_user_preference CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_report CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_blocked_user CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_device_session CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_group_invitation CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_mention CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_edit_history CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_reaction CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_read_receipt CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_delivery_receipt CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_attachment CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_default CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_06 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_05 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_04 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_03 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_02 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2027_01 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message_2026_12 CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_message CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_conversation_sequence CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_conversation_member CASCADE;
+              DROP TABLE IF EXISTS manacommunity.comm_conversation CASCADE;
+
+  - changeSet:
+      id: "202612230492-002-v701__comm_legacy_backfill"
+      author: "mana-community-dev"
+      labels: "comms,chat,social-hub,v2.1"
+      context: "default"
+      comment: "Sync from service V701__comm_legacy_backfill.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230492-comms-platform-chat-social-circles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V701: Idempotent backfill from legacy chat tables (chat_conversation / chat_participant / chat_message)
+              -- into unified comm_* tables, preserving legacy_id for zero-downtime API backward compatibility.
+
+              DO $$
+              DECLARE
+                  v_conv RECORD;
+                  v_uuid UUID;
+                  v_max_seq BIGINT;
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'manacommunity' AND table_name = 'chat_conversation') THEN
+                      FOR v_conv IN SELECT * FROM manacommunity.chat_conversation LOOP
+                          IF NOT EXISTS (SELECT 1 FROM manacommunity.comm_conversation WHERE legacy_id = v_conv.id) THEN
+                              v_uuid := md5('comm_conv:' || v_conv.id::text)::uuid;
+
+                              INSERT INTO manacommunity.comm_conversation (
+                                  id, legacy_id, community_id, scope, type, title,
+                                  last_message_preview, last_message_at, is_active, created_at, updated_at
+                              ) VALUES (
+                                  v_uuid,
+                                  v_conv.id,
+                                  v_conv.community_id,
+                                  'SINGLE_COMMUNITY',
+                                  COALESCE(v_conv.type, 'DIRECT'),
+                                  COALESCE(v_conv.title, v_conv.name),
+                                  v_conv.last_message,
+                                  v_conv.last_message_at,
+                                  COALESCE(v_conv.is_active, TRUE),
+                                  COALESCE(v_conv.created_at, CURRENT_TIMESTAMP),
+                                  COALESCE(v_conv.updated_at, CURRENT_TIMESTAMP)
+                              )
+                              ON CONFLICT (legacy_id) DO NOTHING;
+
+                              INSERT INTO manacommunity.comm_conversation_sequence (conversation_id, next_seq, updated_at)
+                              VALUES (v_uuid, 0, CURRENT_TIMESTAMP)
+                              ON CONFLICT (conversation_id) DO NOTHING;
+                          END IF;
+                      END LOOP;
+                  END IF;
+
+                  -- Backfill participants from chat_participant
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'manacommunity' AND table_name = 'chat_participant') THEN
+                      INSERT INTO manacommunity.comm_conversation_member (
+                          id, conversation_id, user_id, role, is_active, joined_at
+                      )
+                      SELECT
+                          md5('comm_member:' || p.conversation_id::text || ':' || p.user_id::text)::uuid,
+                          c.id,
+                          p.user_id,
+                          'MEMBER',
+                          TRUE,
+                          COALESCE(p.created_at, CURRENT_TIMESTAMP)
+                      FROM manacommunity.chat_participant p
+                      JOIN manacommunity.comm_conversation c ON c.legacy_id = p.conversation_id
+                      JOIN manacommunity.app_user u ON u.id = p.user_id
+                      ON CONFLICT (conversation_id, user_id) DO NOTHING;
+                  END IF;
+
+                  -- Backfill messages from chat_message
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'manacommunity' AND table_name = 'chat_message') THEN
+                      INSERT INTO manacommunity.comm_message (
+                          id, created_at, conversation_id, seq_no, sender_id, message_type, content, is_edited, is_deleted, edited_at
+                      )
+                      SELECT
+                          md5('comm_msg:' || m.id::text)::uuid,
+                          COALESCE(m.created_at, m.timestamp, CURRENT_TIMESTAMP),
+                          c.id,
+                          ROW_NUMBER() OVER (PARTITION BY c.id ORDER BY COALESCE(m.created_at, m.timestamp, CURRENT_TIMESTAMP), m.id),
+                          COALESCE(m.sender_id, 0),
+                          COALESCE(m.message_type, m.type, 'TEXT'),
+                          m.content,
+                          COALESCE(m.is_edited, FALSE),
+                          COALESCE(m.is_deleted, FALSE),
+                          m.edited_at
+                      FROM manacommunity.chat_message m
+                      JOIN manacommunity.comm_conversation c ON c.legacy_id = m.conversation_id
+                      WHERE NOT EXISTS (
+                          SELECT 1 FROM manacommunity.comm_message existing
+                          WHERE existing.id = md5('comm_msg:' || m.id::text)::uuid
+                      );
+
+                      -- Sync sequence counters & last_message_seq
+                      FOR v_conv IN
+                          SELECT c.id AS cid, COALESCE(MAX(m.seq_no), 0) AS max_seq
+                          FROM manacommunity.comm_conversation c
+                          LEFT JOIN manacommunity.comm_message m ON m.conversation_id = c.id
+                          GROUP BY c.id
+                      LOOP
+                          UPDATE manacommunity.comm_conversation_sequence
+                             SET next_seq = GREATEST(next_seq, v_conv.max_seq),
+                                 updated_at = CURRENT_TIMESTAMP
+                           WHERE conversation_id = v_conv.cid;
+
+                          UPDATE manacommunity.comm_conversation
+                             SET last_message_seq = GREATEST(last_message_seq, v_conv.max_seq)
+                           WHERE id = v_conv.cid;
+                      END LOOP;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230492-003-v702__fix_chat_participant_fk"
+      author: "mana-community-dev"
+      labels: "comms,chat,social-hub,v2.1"
+      context: "default"
+      comment: "Sync from service V702__fix_chat_participant_fk.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230492-comms-platform-chat-social-circles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V702: Repoint chat_participant.conversation_id FK from chat_conversation(id)
+              -- to legacy_chat_conversation(id), matching ConversationParticipant -> LegacyConversation.
+
+              DO $$
+              DECLARE
+                  existing_fk text;
+                  col_attnum  smallint;
+              BEGIN
+                  IF to_regclass('manacommunity.chat_participant') IS NOT NULL
+                     AND to_regclass('manacommunity.legacy_chat_conversation') IS NOT NULL THEN
+
+                      SELECT a.attnum INTO col_attnum
+                      FROM pg_attribute a
+                      JOIN pg_class rel ON rel.oid = a.attrelid
+                      JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+                      WHERE nsp.nspname = 'manacommunity'
+                        AND rel.relname = 'chat_participant'
+                        AND a.attname = 'conversation_id';
+
+                      FOR existing_fk IN
+                          SELECT con.conname
+                          FROM pg_constraint con
+                          JOIN pg_class rel ON rel.oid = con.conrelid
+                          JOIN pg_namespace nsp ON nsp.oid = rel.relnamespace
+                          WHERE nsp.nspname = 'manacommunity'
+                            AND rel.relname = 'chat_participant'
+                            AND con.contype = 'f'
+                            AND con.conkey = ARRAY[col_attnum]
+                      LOOP
+                          EXECUTE format('ALTER TABLE manacommunity.chat_participant DROP CONSTRAINT %I', existing_fk);
+                      END LOOP;
+
+                      ALTER TABLE manacommunity.chat_participant
+                          ADD CONSTRAINT fk_chat_participant_conversation
+                          FOREIGN KEY (conversation_id)
+                          REFERENCES manacommunity.legacy_chat_conversation(id)
+                          ON DELETE CASCADE
+                          NOT VALID;
+
+                      BEGIN
+                          ALTER TABLE manacommunity.chat_participant
+                              VALIDATE CONSTRAINT fk_chat_participant_conversation;
+                      EXCEPTION WHEN OTHERS THEN
+                          RAISE NOTICE 'Could not validate existing chat_participant rows against legacy_chat_conversation: %', SQLERRM;
+                      END;
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230492-004-v704__comm_admin_governance"
+      author: "mana-community-dev"
+      labels: "comms,chat,social-hub,v2.1"
+      context: "default"
+      comment: "Sync from service V704__comm_admin_governance.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230492-comms-platform-chat-social-circles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V704: Add communication admin governance, group discovery visibility/approval, and announcement acknowledgements.
+
+              ALTER TABLE manacommunity.comm_conversation
+                  ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED',
+                  ADD COLUMN IF NOT EXISTS reviewed_by BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  ADD COLUMN IF NOT EXISTS reviewed_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS requires_approval BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS visibility VARCHAR(24) NOT NULL DEFAULT 'COMMUNITY_PUBLIC',
+                  ADD COLUMN IF NOT EXISTS category VARCHAR(48);
+
+              CREATE INDEX IF NOT EXISTS idx_comm_conv_approval
+                  ON manacommunity.comm_conversation (community_id, approval_status, is_active);
+
+              ALTER TABLE manacommunity.comm_conversation_member
+                  ADD COLUMN IF NOT EXISTS approval_status VARCHAR(20) NOT NULL DEFAULT 'APPROVED';
+
+              CREATE TABLE IF NOT EXISTS manacommunity.comm_announcement_ack (
+                  id              UUID PRIMARY KEY,
+                  conversation_id UUID NOT NULL REFERENCES manacommunity.comm_conversation(id) ON DELETE CASCADE,
+                  user_id         BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  acknowledged_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_comm_ann_ack UNIQUE (conversation_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_ann_ack_conv
+                  ON manacommunity.comm_announcement_ack (conversation_id, acknowledged_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.comm_announcement_ack CASCADE;
+              DROP INDEX IF EXISTS idx_comm_conv_approval;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS approval_status;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS reviewed_by;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS reviewed_at;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS requires_approval;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS visibility;
+              ALTER TABLE manacommunity.comm_conversation DROP COLUMN IF EXISTS category;
+              ALTER TABLE manacommunity.comm_conversation_member DROP COLUMN IF EXISTS approval_status;
+
+  - changeSet:
+      id: "202612230492-005-v708__social_hub_foundation"
+      author: "mana-community-dev"
+      labels: "comms,chat,social-hub,v2.1"
+      context: "default"
+      comment: "Sync from service V708__social_hub_foundation.sql"
+      logicalFilePath: "db/changelog/domains/communications/tables/202612230492-comms-platform-chat-social-circles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V706: Mana Social Hub unified circle foundation (additive, idempotent backfill)
+              -- Schema: manacommunity
+              --
+              -- Adds a common circle identity/capability/membership/invitation model and
+              -- backfills existing kitty_circle and social_groups rows without dropping or
+              -- renaming any legacy table. Kitty circle IDs are preserved; legacy social
+              -- group IDs are allocated collision-free and recorded in
+              -- social_circle_legacy_map. No circles are auto-merged.
+              -- ============================================================================
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  community_id           BIGINT NOT NULL REFERENCES manacommunity.community(id),
+                  name                   VARCHAR(150) NOT NULL,
+                  description            TEXT,
+                  category_code          VARCHAR(50) NOT NULL DEFAULT 'GENERAL_SOCIAL',
+                  privacy_type           VARCHAR(30) NOT NULL DEFAULT 'PRIVATE'
+                                         CHECK (privacy_type IN ('COMMUNITY_PUBLIC', 'PRIVATE', 'INVITE_ONLY')),
+                  approval_required      BOOLEAN NOT NULL DEFAULT TRUE,
+                  max_members            INTEGER CHECK (max_members IS NULL OR max_members > 0),
+                  allow_external_members BOOLEAN NOT NULL DEFAULT FALSE,
+                  max_external_members   INTEGER CHECK (max_external_members IS NULL OR max_external_members >= 0),
+                  cover_image_url        VARCHAR(500),
+                  timezone               VARCHAR(50) NOT NULL DEFAULT 'Asia/Kolkata',
+                  status                 VARCHAR(30) NOT NULL DEFAULT 'ACTIVE'
+                                         CHECK (status IN ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'ARCHIVED', 'CLOSED')),
+                  created_by_user_id     BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  deleted_at             TIMESTAMPTZ,
+                  version                BIGINT NOT NULL DEFAULT 0
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_circle_community_status
+                  ON manacommunity.social_circle (community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_discover
+                  ON manacommunity.social_circle (community_id, category_code, privacy_type);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_creator
+                  ON manacommunity.social_circle (created_by_user_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle_capability (
+                  circle_id          BIGINT NOT NULL REFERENCES manacommunity.social_circle(id) ON DELETE CASCADE,
+                  capability_code    VARCHAR(40) NOT NULL
+                                     CHECK (capability_code IN (
+                                         'MEMBERSHIP', 'CHAT', 'FEED_POLLS', 'EVENTS', 'EXPENSES',
+                                         'KITTY_LEDGER', 'GAMES', 'VENDORS', 'ANALYTICS'
+                                     )),
+                  enabled            BOOLEAN NOT NULL DEFAULT FALSE,
+                  config_json        JSONB,
+                  enabled_by_user_id BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  enabled_at         TIMESTAMPTZ,
+                  PRIMARY KEY (circle_id, capability_code)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle_member (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  circle_id             BIGINT NOT NULL REFERENCES manacommunity.social_circle(id) ON DELETE CASCADE,
+                  community_id          BIGINT NOT NULL REFERENCES manacommunity.community(id),
+                  user_id               BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  role_code             VARCHAR(30) NOT NULL DEFAULT 'MEMBER'
+                                        CHECK (role_code IN ('OWNER', 'ADMIN', 'TREASURER', 'HOST', 'MEMBER', 'GUEST')),
+                  status                VARCHAR(30) NOT NULL DEFAULT 'ACTIVE'
+                                        CHECK (status IN ('REQUESTED', 'INVITED', 'ACTIVE', 'REJECTED', 'SUSPENDED', 'LEFT', 'REMOVED', 'PENDING')),
+                  is_external           BOOLEAN NOT NULL DEFAULT FALSE,
+                  sponsor_user_id       BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  external_society_name VARCHAR(150),
+                  upi_vpa               VARCHAR(120),
+                  joined_at             TIMESTAMPTZ,
+                  approved_by_user_id   BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  approved_at           TIMESTAMPTZ,
+                  created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  version               BIGINT NOT NULL DEFAULT 0,
+                  CONSTRAINT uq_social_circle_member UNIQUE (circle_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_circle_member_user
+                  ON manacommunity.social_circle_member (user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_member_circle
+                  ON manacommunity.social_circle_member (circle_id, status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle_invitation (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  circle_id            BIGINT NOT NULL REFERENCES manacommunity.social_circle(id) ON DELETE CASCADE,
+                  community_id         BIGINT NOT NULL REFERENCES manacommunity.community(id),
+                  invited_user_id      BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  invited_email        VARCHAR(255),
+                  invited_phone        VARCHAR(30),
+                  invited_by_user_id   BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  token_hash           VARCHAR(128) NOT NULL UNIQUE,
+                  status               VARCHAR(30) NOT NULL DEFAULT 'PENDING'
+                                       CHECK (status IN ('PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REVOKED')),
+                  expires_at           TIMESTAMPTZ NOT NULL,
+                  accepted_at          TIMESTAMPTZ,
+                  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  version              BIGINT NOT NULL DEFAULT 0,
+                  legacy_source_system VARCHAR(40),
+                  legacy_source_id     BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_circle_invitation_circle
+                  ON manacommunity.social_circle_invitation (circle_id, status);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_invitation_invited_user
+                  ON manacommunity.social_circle_invitation (invited_user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_invitation_phone
+                  ON manacommunity.social_circle_invitation (invited_phone, status);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_social_circle_invitation_legacy
+                  ON manacommunity.social_circle_invitation (legacy_source_system, legacy_source_id)
+                  WHERE legacy_source_id IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle_join_request (
+                  id                    BIGSERIAL PRIMARY KEY,
+                  circle_id             BIGINT NOT NULL REFERENCES manacommunity.social_circle(id) ON DELETE CASCADE,
+                  community_id          BIGINT NOT NULL REFERENCES manacommunity.community(id),
+                  user_id               BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  message               TEXT,
+                  status                VARCHAR(30) NOT NULL DEFAULT 'PENDING'
+                                        CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')),
+                  reviewed_by_user_id   BIGINT REFERENCES manacommunity.app_user(id) ON DELETE SET NULL,
+                  reviewed_at           TIMESTAMPTZ,
+                  created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  version               BIGINT NOT NULL DEFAULT 0,
+                  legacy_source_system  VARCHAR(40),
+                  legacy_source_id      BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_circle_join_request_circle
+                  ON manacommunity.social_circle_join_request (circle_id, status);
+              CREATE INDEX IF NOT EXISTS idx_social_circle_join_request_user
+                  ON manacommunity.social_circle_join_request (user_id, status);
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_social_circle_join_request_legacy
+                  ON manacommunity.social_circle_join_request (legacy_source_system, legacy_source_id)
+                  WHERE legacy_source_id IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.social_circle_legacy_map (
+                  source_system   VARCHAR(30) NOT NULL CHECK (source_system IN ('KITTY_CIRCLE', 'SOCIAL_GROUP')),
+                  source_id       BIGINT NOT NULL,
+                  circle_id       BIGINT NOT NULL REFERENCES manacommunity.social_circle(id) ON DELETE CASCADE,
+                  migrated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  migration_batch VARCHAR(80) NOT NULL,
+                  PRIMARY KEY (source_system, source_id),
+                  UNIQUE (circle_id, source_system)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_social_circle_legacy_map_circle
+                  ON manacommunity.social_circle_legacy_map (circle_id);
+
+              -- ----------------------------------------------------------------------------
+              -- Backfill 1: kitty circles, preserving their IDs 1:1.
+              -- ----------------------------------------------------------------------------
+              INSERT INTO manacommunity.social_circle (
+                  id, community_id, name, description, category_code, privacy_type,
+                  approval_required, max_members, allow_external_members, max_external_members,
+                  timezone, status, created_by_user_id, created_at, updated_at, deleted_at, version
+              )
+              SELECT
+                  kc.id,
+                  kc.community_id,
+                  LEFT(COALESCE(NULLIF(TRIM(kc.circle_name), ''), 'Kitty Circle'), 150),
+                  kc.description,
+                  COALESCE(NULLIF(UPPER(TRIM(kc.category_code)), ''), 'KITTY_PARTY'),
+                  CASE UPPER(TRIM(COALESCE(kc.privacy_type, 'PRIVATE')))
+                      WHEN 'COMMUNITY_PUBLIC' THEN 'COMMUNITY_PUBLIC'
+                      WHEN 'PUBLIC' THEN 'COMMUNITY_PUBLIC'
+                      WHEN 'INVITE_ONLY' THEN 'INVITE_ONLY'
+                      ELSE 'PRIVATE'
+                  END,
+                  COALESCE(kc.approval_required, TRUE),
+                  CASE WHEN kc.max_members > 0 THEN kc.max_members ELSE NULL END,
+                  COALESCE(kc.allow_external_members, FALSE),
+                  GREATEST(COALESCE(kc.max_external_members, 3), 0),
+                  COALESCE(NULLIF(TRIM(kc.timezone), ''), 'Asia/Kolkata'),
+                  CASE
+                      WHEN kc.deleted_at IS NOT NULL THEN 'ARCHIVED'
+                      WHEN kc.status IN ('DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'SUSPENDED', 'ARCHIVED', 'CLOSED') THEN kc.status
+                      ELSE 'SUSPENDED'
+                  END,
+                  kc.created_by,
+                  COALESCE(kc.created_at, NOW()),
+                  COALESCE(kc.updated_at, kc.created_at, NOW()),
+                  kc.deleted_at,
+                  0
+              FROM manacommunity.kitty_circle kc
+              ON CONFLICT (id) DO NOTHING;
+
+              INSERT INTO manacommunity.social_circle_legacy_map (
+                  source_system, source_id, circle_id, migrated_at, migration_batch
+              )
+              SELECT 'KITTY_CIRCLE', kc.id, sc.id, NOW(), 'V706_SOCIAL_HUB_FOUNDATION'
+              FROM manacommunity.kitty_circle kc
+              JOIN manacommunity.social_circle sc ON sc.id = kc.id
+              ON CONFLICT (source_system, source_id) DO NOTHING;
+
+              -- Advance the sequence past preserved kitty IDs before allocating social group IDs.
+              SELECT setval(
+                  pg_get_serial_sequence('manacommunity.social_circle', 'id'),
+                  GREATEST(COALESCE((SELECT MAX(id) FROM manacommunity.social_circle), 1), 1),
+                  EXISTS (SELECT 1 FROM manacommunity.social_circle)
+              );
+
+              -- ----------------------------------------------------------------------------
+              -- Backfill 2: legacy social groups with collision-free generated IDs.
+              -- ----------------------------------------------------------------------------
+              DROP TABLE IF EXISTS _social_hub_sg_map;
+              CREATE TEMP TABLE _social_hub_sg_map (
+                  source_id BIGINT PRIMARY KEY,
+                  circle_id BIGINT NOT NULL
+              ) ON COMMIT DROP;
+
+              INSERT INTO _social_hub_sg_map (source_id, circle_id)
+              SELECT sg.id, nextval(pg_get_serial_sequence('manacommunity.social_circle', 'id'))
+              FROM manacommunity.social_groups sg
+              WHERE NOT EXISTS (
+                  SELECT 1
+                  FROM manacommunity.social_circle_legacy_map lm
+                  WHERE lm.source_system = 'SOCIAL_GROUP' AND lm.source_id = sg.id
+              )
+              ORDER BY sg.id;
+
+              INSERT INTO manacommunity.social_circle (
+                  id, community_id, name, description, category_code, privacy_type,
+                  approval_required, max_members, allow_external_members, max_external_members,
+                  cover_image_url, timezone, status, created_by_user_id, created_at, updated_at,
+                  deleted_at, version
+              )
+              SELECT
+                  m.circle_id,
+                  sg.community_id,
+                  LEFT(COALESCE(NULLIF(TRIM(sg.name), ''), 'Social Circle'), 150),
+                  sg.description,
+                  COALESCE(NULLIF(UPPER(TRIM(sg.group_type)), ''), 'INTEREST'),
+                  CASE WHEN sg.is_private THEN 'PRIVATE' ELSE 'COMMUNITY_PUBLIC' END,
+                  CASE WHEN sg.is_private THEN TRUE ELSE FALSE END,
+                  CASE WHEN sg.max_members > 0 THEN sg.max_members ELSE NULL END,
+                  FALSE,
+                  NULL,
+                  sg.cover_image,
+                  'Asia/Kolkata',
+                  CASE WHEN sg.is_active THEN 'ACTIVE' ELSE 'ARCHIVED' END,
+                  sg.created_by,
+                  COALESCE(sg.created_at, NOW()),
+                  COALESCE(sg.created_at, NOW()),
+                  CASE WHEN sg.is_active THEN NULL ELSE NOW() END,
+                  0
+              FROM _social_hub_sg_map m
+              JOIN manacommunity.social_groups sg ON sg.id = m.source_id
+              ON CONFLICT (id) DO NOTHING;
+
+              INSERT INTO manacommunity.social_circle_legacy_map (
+                  source_system, source_id, circle_id, migrated_at, migration_batch
+              )
+              SELECT 'SOCIAL_GROUP', m.source_id, m.circle_id, NOW(), 'V706_SOCIAL_HUB_FOUNDATION'
+              FROM _social_hub_sg_map m
+              ON CONFLICT (source_system, source_id) DO NOTHING;
+
+              DROP TABLE IF EXISTS _social_hub_sg_map;
+
+              -- ----------------------------------------------------------------------------
+              -- Backfill 3: capability rows (explicit disabled rows make defaults auditable).
+              -- ----------------------------------------------------------------------------
+              INSERT INTO manacommunity.social_circle_capability (
+                  circle_id, capability_code, enabled, enabled_at
+              )
+              SELECT
+                  lm.circle_id,
+                  cap.capability_code,
+                  CASE WHEN lm.source_system = 'KITTY_CIRCLE'
+                       THEN cap.capability_code IN (
+                           'MEMBERSHIP', 'FEED_POLLS', 'EVENTS', 'EXPENSES',
+                           'KITTY_LEDGER', 'GAMES', 'VENDORS'
+                       )
+                       ELSE cap.capability_code IN (
+                           'MEMBERSHIP', 'CHAT', 'EVENTS', 'EXPENSES'
+                       )
+                  END,
+                  CASE WHEN (
+                      CASE WHEN lm.source_system = 'KITTY_CIRCLE'
+                           THEN cap.capability_code IN (
+                               'MEMBERSHIP', 'FEED_POLLS', 'EVENTS', 'EXPENSES',
+                               'KITTY_LEDGER', 'GAMES', 'VENDORS'
+                           )
+                           ELSE cap.capability_code IN (
+                               'MEMBERSHIP', 'CHAT', 'EVENTS', 'EXPENSES'
+                           )
+                      END
+                  ) THEN NOW() ELSE NULL END
+              FROM manacommunity.social_circle_legacy_map lm
+              CROSS JOIN (VALUES
+                  ('MEMBERSHIP'), ('CHAT'), ('FEED_POLLS'), ('EVENTS'), ('EXPENSES'),
+                  ('KITTY_LEDGER'), ('GAMES'), ('VENDORS'), ('ANALYTICS')
+              ) AS cap(capability_code)
+              ON CONFLICT (circle_id, capability_code) DO NOTHING;
+
+              -- ----------------------------------------------------------------------------
+              -- Backfill 4: members (kitty roles/status/external flags/UPI preserved; legacy
+              -- social group creator becomes OWNER, other legacy admins remain ADMIN).
+              -- ----------------------------------------------------------------------------
+              INSERT INTO manacommunity.social_circle_member (
+                  circle_id, community_id, user_id, role_code, status, is_external,
+                  sponsor_user_id, external_society_name, upi_vpa, joined_at,
+                  approved_by_user_id, approved_at, created_at, updated_at, version
+              )
+              SELECT
+                  lm.circle_id,
+                  km.community_id,
+                  km.user_id,
+                  CASE
+                      WHEN UPPER(km.role_code) IN ('OWNER', 'ADMIN', 'TREASURER', 'HOST', 'MEMBER', 'GUEST')
+                          THEN UPPER(km.role_code)
+                      ELSE 'MEMBER'
+                  END,
+                  CASE
+                      WHEN UPPER(km.membership_status) IN (
+                          'REQUESTED', 'INVITED', 'ACTIVE', 'REJECTED', 'SUSPENDED', 'LEFT', 'REMOVED', 'PENDING'
+                      ) THEN UPPER(km.membership_status)
+                      ELSE 'ACTIVE'
+                  END,
+                  COALESCE(km.is_external, FALSE),
+                  km.sponsor_user_id,
+                  km.external_society_name,
+                  km.upi_vpa,
+                  km.joined_at,
+                  km.approved_by,
+                  km.approved_at,
+                  COALESCE(km.created_at, NOW()),
+                  COALESCE(km.updated_at, km.created_at, NOW()),
+                  0
+              FROM manacommunity.kitty_circle_member km
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'KITTY_CIRCLE' AND lm.source_id = km.circle_id
+              ON CONFLICT (circle_id, user_id) DO NOTHING;
+
+              INSERT INTO manacommunity.social_circle_member (
+                  circle_id, community_id, user_id, role_code, status, is_external,
+                  joined_at, created_at, updated_at, version
+              )
+              SELECT
+                  lm.circle_id,
+                  sg.community_id,
+                  sgm.user_id,
+                  CASE
+                      WHEN sgm.user_id = sg.created_by AND UPPER(sgm.role) = 'ADMIN' THEN 'OWNER'
+                      WHEN UPPER(sgm.role) IN ('OWNER', 'ADMIN', 'TREASURER', 'HOST', 'MEMBER', 'GUEST')
+                          THEN UPPER(sgm.role)
+                      ELSE 'MEMBER'
+                  END,
+                  'ACTIVE',
+                  FALSE,
+                  COALESCE(sgm.joined_at, sg.created_at, NOW()),
+                  COALESCE(sgm.joined_at, sg.created_at, NOW()),
+                  COALESCE(sgm.joined_at, sg.created_at, NOW()),
+                  0
+              FROM manacommunity.social_group_members sgm
+              JOIN manacommunity.social_groups sg ON sg.id = sgm.group_id
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'SOCIAL_GROUP' AND lm.source_id = sgm.group_id
+              ON CONFLICT (circle_id, user_id) DO NOTHING;
+
+              -- Ensure a legacy group creator always has an OWNER membership row.
+              INSERT INTO manacommunity.social_circle_member (
+                  circle_id, community_id, user_id, role_code, status, is_external,
+                  joined_at, created_at, updated_at, version
+              )
+              SELECT
+                  lm.circle_id,
+                  sg.community_id,
+                  sg.created_by,
+                  'OWNER',
+                  'ACTIVE',
+                  FALSE,
+                  COALESCE(sg.created_at, NOW()),
+                  COALESCE(sg.created_at, NOW()),
+                  COALESCE(sg.created_at, NOW()),
+                  0
+              FROM manacommunity.social_groups sg
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'SOCIAL_GROUP' AND lm.source_id = sg.id
+              WHERE NOT EXISTS (
+                  SELECT 1
+                  FROM manacommunity.social_circle_member scm
+                  WHERE scm.circle_id = lm.circle_id AND scm.user_id = sg.created_by
+              )
+              ON CONFLICT (circle_id, user_id) DO NOTHING;
+
+              -- If the creator already had a member row (for example role MEMBER), ensure
+              -- the migrated circle is not left without an owner.
+              UPDATE manacommunity.social_circle_member scm
+              SET role_code = 'OWNER', updated_at = NOW()
+              FROM manacommunity.social_groups sg
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'SOCIAL_GROUP' AND lm.source_id = sg.id
+              WHERE scm.circle_id = lm.circle_id
+                AND scm.user_id = sg.created_by
+                AND scm.role_code <> 'OWNER'
+                AND NOT EXISTS (
+                    SELECT 1 FROM manacommunity.social_circle_member existing
+                    WHERE existing.circle_id = lm.circle_id AND existing.role_code = 'OWNER'
+                );
+
+              -- ----------------------------------------------------------------------------
+              -- Backfill 5: invitations and join requests.
+              -- Raw legacy invitation tokens are never copied. Only 64-hex SHA-256 token
+              -- hashes are retained; pending legacy raw-token invitations are expired per D6.
+              -- ----------------------------------------------------------------------------
+              INSERT INTO manacommunity.social_circle_invitation (
+                  circle_id, community_id, invited_user_id, invited_phone,
+                  invited_by_user_id, token_hash, status, expires_at, created_at, version,
+                  legacy_source_system, legacy_source_id
+              )
+              SELECT
+                  lm.circle_id,
+                  kc.community_id,
+                  ki.invited_user_id,
+                  ki.invited_phone,
+                  ki.created_by,
+                  CASE
+                      WHEN ki.invite_token_hash ~* '^[0-9a-f]{64}$' THEN LOWER(ki.invite_token_hash)
+                      ELSE 'expired-legacy-invite-' || ki.id
+                  END,
+                  CASE
+                      WHEN UPPER(ki.status) = 'PENDING'
+                           AND ki.invite_token_hash !~* '^[0-9a-f]{64}$' THEN 'EXPIRED'
+                      WHEN UPPER(ki.status) IN ('PENDING', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'REVOKED')
+                          THEN UPPER(ki.status)
+                      ELSE 'EXPIRED'
+                  END,
+                  ki.expires_at,
+                  COALESCE(ki.created_at, NOW()),
+                  0,
+                  'KITTY_CIRCLE_INVITATION',
+                  ki.id
+              FROM manacommunity.kitty_circle_invitation ki
+              JOIN manacommunity.kitty_circle kc ON kc.id = ki.circle_id
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'KITTY_CIRCLE' AND lm.source_id = ki.circle_id
+              ON CONFLICT DO NOTHING;
+
+              INSERT INTO manacommunity.social_circle_join_request (
+                  circle_id, community_id, user_id, message, status,
+                  reviewed_by_user_id, reviewed_at, created_at, version,
+                  legacy_source_system, legacy_source_id
+              )
+              SELECT
+                  lm.circle_id,
+                  kc.community_id,
+                  kj.user_id,
+                  kj.request_message,
+                  CASE
+                      WHEN UPPER(kj.status) IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')
+                          THEN UPPER(kj.status)
+                      ELSE 'PENDING'
+                  END,
+                  kj.reviewed_by,
+                  kj.reviewed_at,
+                  COALESCE(kj.created_at, NOW()),
+                  0,
+                  'KITTY_CIRCLE_JOIN_REQUEST',
+                  kj.id
+              FROM manacommunity.kitty_circle_join_request kj
+              JOIN manacommunity.kitty_circle kc ON kc.id = kj.circle_id
+              JOIN manacommunity.social_circle_legacy_map lm
+                ON lm.source_system = 'KITTY_CIRCLE' AND lm.source_id = kj.circle_id
+              ON CONFLICT DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.social_circle_legacy_map CASCADE;
+              DROP TABLE IF EXISTS manacommunity.social_circle_join_request CASCADE;
+              DROP TABLE IF EXISTS manacommunity.social_circle_invitation CASCADE;
+              DROP TABLE IF EXISTS manacommunity.social_circle_member CASCADE;
+              DROP TABLE IF EXISTS manacommunity.social_circle_capability CASCADE;
+              DROP TABLE IF EXISTS manacommunity.social_circle CASCADE;

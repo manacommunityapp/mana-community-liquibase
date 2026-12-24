@@ -1,0 +1,489 @@
+databaseChangeLog:
+  # Governance Entities, Committee Elections, Secret Ballots, Bylaws & Proposal Support (V253-V639)
+
+  - changeSet:
+      id: "202612230360-001-v253__governance_entity_tables"
+      author: "mana-community-dev"
+      labels: "governance,elections,v2.1"
+      context: "default"
+      comment: "Sync from service V253__governance_entity_tables.sql"
+      logicalFilePath: "db/changelog/domains/governance/tables/202612230360-governance-elections-bylaws-quorum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- GovernanceMeeting, GovernanceBallot, GovernanceProposal, GovernanceResolution entities
+              -- These are distinct from community_meeting/community_ballot/etc. (V232) which serve the CommunityMeeting model package
+
+              CREATE TABLE IF NOT EXISTS governance_meeting (
+                  id                BIGSERIAL    PRIMARY KEY,
+                  community_id      BIGINT       NOT NULL,
+                  type              VARCHAR(10)  NOT NULL,
+                  title             VARCHAR(300) NOT NULL,
+                  description       TEXT,
+                  meeting_date      DATE         NOT NULL,
+                  meeting_time      TIME,
+                  venue             VARCHAR(300),
+                  online_link       VARCHAR(300),
+                  status            VARCHAR(30)  NOT NULL DEFAULT 'SCHEDULED',
+                  quorum_required   INT,
+                  quorum_confirmed  INT          NOT NULL DEFAULT 0,
+                  created_by        BIGINT,
+                  created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_governance_meeting_community ON governance_meeting(community_id);
+              CREATE INDEX IF NOT EXISTS idx_governance_meeting_date      ON governance_meeting(meeting_date);
+
+              CREATE TABLE IF NOT EXISTS governance_ballot (
+                  id              BIGSERIAL    PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL,
+                  meeting_id      BIGINT       REFERENCES governance_meeting(id),
+                  title           VARCHAR(300) NOT NULL,
+                  description     TEXT,
+                  status          VARCHAR(30)  NOT NULL DEFAULT 'ACTIVE',
+                  options_json    TEXT,
+                  votes_cast      INT          NOT NULL DEFAULT 0,
+                  total_eligible  INT,
+                  close_at        TIMESTAMP,
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_governance_ballot_community ON governance_ballot(community_id);
+              CREATE INDEX IF NOT EXISTS idx_governance_ballot_meeting   ON governance_ballot(meeting_id);
+
+              CREATE TABLE IF NOT EXISTS governance_proposal (
+                  id            BIGSERIAL    PRIMARY KEY,
+                  community_id  BIGINT       NOT NULL,
+                  submitted_by  BIGINT       NOT NULL,
+                  meeting_id    BIGINT       REFERENCES governance_meeting(id),
+                  title         VARCHAR(300) NOT NULL,
+                  description   TEXT,
+                  category      VARCHAR(50)  NOT NULL,
+                  status        VARCHAR(30)  NOT NULL DEFAULT 'OPEN',
+                  support_count INT          NOT NULL DEFAULT 0,
+                  created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at    TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_governance_proposal_community   ON governance_proposal(community_id);
+              CREATE INDEX IF NOT EXISTS idx_governance_proposal_submitted_by ON governance_proposal(submitted_by);
+
+              CREATE TABLE IF NOT EXISTS governance_resolution (
+                  id                BIGSERIAL    PRIMARY KEY,
+                  community_id      BIGINT       NOT NULL,
+                  meeting_id        BIGINT       REFERENCES governance_meeting(id),
+                  resolution_number VARCHAR(40)  NOT NULL,
+                  title             VARCHAR(300) NOT NULL,
+                  summary           TEXT,
+                  passed_on         DATE,
+                  status            VARCHAR(30)  NOT NULL DEFAULT 'PASSED',
+                  document_url      VARCHAR(500),
+                  created_at        TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_governance_resolution_community ON governance_resolution(community_id);
+              CREATE INDEX IF NOT EXISTS idx_governance_resolution_number    ON governance_resolution(resolution_number);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS governance_resolution CASCADE;
+              DROP TABLE IF EXISTS governance_proposal CASCADE;
+              DROP TABLE IF EXISTS governance_ballot CASCADE;
+              DROP TABLE IF EXISTS governance_meeting CASCADE;
+
+  - changeSet:
+      id: "202612230360-002-v410__committee_elections"
+      author: "mana-community-dev"
+      labels: "governance,elections,v2.1"
+      context: "default"
+      comment: "Sync from service V410__committee_elections.sql"
+      logicalFilePath: "db/changelog/domains/governance/tables/202612230360-governance-elections-bylaws-quorum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Committee elections: positions, nominations, and votes
+              CREATE TABLE IF NOT EXISTS committee_positions (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL,
+                  title           VARCHAR(200) NOT NULL,
+                  max_holders     SMALLINT     NOT NULL DEFAULT 1,
+                  created_at      TIMESTAMPTZ  NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_committee_positions_community ON committee_positions(community_id);
+
+              CREATE TABLE IF NOT EXISTS committee_elections (
+                  id               BIGSERIAL   PRIMARY KEY,
+                  community_id     BIGINT      NOT NULL,
+                  position_id      BIGINT      NOT NULL REFERENCES committee_positions(id),
+                  nomination_start TIMESTAMPTZ NOT NULL,
+                  nomination_end   TIMESTAMPTZ NOT NULL,
+                  voting_start     TIMESTAMPTZ NOT NULL,
+                  voting_end       TIMESTAMPTZ NOT NULL,
+                  status           VARCHAR(30) NOT NULL DEFAULT 'NOMINATIONS_OPEN',
+                  -- NOMINATIONS_OPEN, VOTING_OPEN, CLOSED, CANCELLED
+                  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_committee_elections_community ON committee_elections(community_id, status);
+
+              CREATE TABLE IF NOT EXISTS election_nominations (
+                  id            BIGSERIAL   PRIMARY KEY,
+                  election_id   BIGINT      NOT NULL REFERENCES committee_elections(id),
+                  nominee_id    BIGINT      NOT NULL,
+                  manifesto     TEXT,
+                  nominated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE (election_id, nominee_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_election_nominations_election ON election_nominations(election_id);
+
+              CREATE TABLE IF NOT EXISTS election_votes (
+                  id            BIGSERIAL   PRIMARY KEY,
+                  election_id   BIGINT      NOT NULL REFERENCES committee_elections(id),
+                  voter_id      BIGINT      NOT NULL,
+                  nomination_id BIGINT      NOT NULL REFERENCES election_nominations(id),
+                  voted_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE (election_id, voter_id)   -- one vote per resident per election
+              );
+              CREATE INDEX IF NOT EXISTS idx_election_votes_election ON election_votes(election_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS election_votes CASCADE;
+              DROP TABLE IF EXISTS election_nominations CASCADE;
+              DROP TABLE IF EXISTS committee_elections CASCADE;
+              DROP TABLE IF EXISTS committee_positions CASCADE;
+
+  - changeSet:
+      id: "202612230360-003-v530__governance_voting_secret_ballot_agm_quorum"
+      author: "mana-community-dev"
+      labels: "governance,elections,v2.1"
+      context: "default"
+      comment: "Sync from service V530__governance_voting_secret_ballot_agm_quorum.sql"
+      logicalFilePath: "db/changelog/domains/governance/tables/202612230360-governance-elections-bylaws-quorum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community Polls, Secret Ballot Elections & Hybrid AGM Quorum Governance
+
+              ALTER TABLE community_flat
+                  ADD COLUMN IF NOT EXISTS uds_sqft NUMERIC(10, 2) NOT NULL DEFAULT 1000.00,
+                  ADD COLUMN IF NOT EXISTS share_units INT NOT NULL DEFAULT 1;
+
+              ALTER TABLE poll
+                  ADD COLUMN IF NOT EXISTS voting_mode VARCHAR(32) NOT NULL DEFAULT 'ONE_FLAT_ONE_VOTE',
+                  ADD COLUMN IF NOT EXISTS exclude_defaulters_over_days INT NOT NULL DEFAULT 90,
+                  ADD COLUMN IF NOT EXISTS owners_only BOOLEAN NOT NULL DEFAULT TRUE;
+
+              ALTER TABLE poll_option_vote
+                  ADD COLUMN IF NOT EXISTS flat_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS weight_applied NUMERIC(12, 2) NOT NULL DEFAULT 1.00,
+                  ADD COLUMN IF NOT EXISTS eligibility_snapshot VARCHAR(500);
+
+              ALTER TABLE committee_elections
+                  ADD COLUMN IF NOT EXISTS rsa_public_modulus TEXT,
+                  ADD COLUMN IF NOT EXISTS rsa_public_exponent VARCHAR(32),
+                  ADD COLUMN IF NOT EXISTS rsa_private_exponent TEXT,
+                  ADD COLUMN IF NOT EXISTS ballot_chain_head VARCHAR(64);
+
+              CREATE TABLE IF NOT EXISTS election_voter_roll (
+                  id BIGSERIAL PRIMARY KEY,
+                  election_id BIGINT NOT NULL,
+                  flat_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  blinded_token_hash VARCHAR(64) NOT NULL,
+                  issued_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_election_voter_roll_flat UNIQUE (election_id, flat_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS election_secret_ballots (
+                  id BIGSERIAL PRIMARY KEY,
+                  election_id BIGINT NOT NULL,
+                  nomination_id BIGINT NOT NULL,
+                  ballot_nullifier VARCHAR(64) NOT NULL UNIQUE,
+                  blind_signature TEXT NOT NULL,
+                  prev_ballot_hash VARCHAR(64) NOT NULL,
+                  ballot_hash VARCHAR(64) NOT NULL,
+                  receipt_code VARCHAR(32) NOT NULL UNIQUE,
+                  cast_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_secret_ballot_election
+                  ON election_secret_ballots (election_id, id);
+
+              ALTER TABLE governance_meeting
+                  ADD COLUMN IF NOT EXISTS total_eligible_units INT NOT NULL DEFAULT 100,
+                  ADD COLUMN IF NOT EXISTS required_quorum_pct NUMERIC(5, 2) NOT NULL DEFAULT 25.00,
+                  ADD COLUMN IF NOT EXISTS quorum_met BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS max_proxies_per_holder INT NOT NULL DEFAULT 5;
+
+              ALTER TABLE governance_resolution
+                  ADD COLUMN IF NOT EXISTS voting_status VARCHAR(32) NOT NULL DEFAULT 'DRAFT',
+                  ADD COLUMN IF NOT EXISTS required_quorum_pct NUMERIC(5, 2) NOT NULL DEFAULT 25.00;
+
+              CREATE TABLE IF NOT EXISTS agm_attendance_ledger (
+                  id BIGSERIAL PRIMARY KEY,
+                  meeting_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  flat_id BIGINT NOT NULL,
+                  attendee_user_id BIGINT NOT NULL,
+                  proxy_holder_user_id BIGINT,
+                  attendee_role VARCHAR(24) NOT NULL DEFAULT 'OWNER',
+                  attendance_mode VARCHAR(24) NOT NULL DEFAULT 'IN_PERSON_QR',
+                  status VARCHAR(24) NOT NULL DEFAULT 'CHECKED_IN',
+                  weight_uds NUMERIC(10, 2) NOT NULL DEFAULT 1.00,
+                  checked_in_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  revoked_at TIMESTAMP WITH TIME ZONE,
+                  CONSTRAINT uq_agm_attendance_flat UNIQUE (meeting_id, flat_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_agm_attendance_meeting_status
+                  ON agm_attendance_ledger (meeting_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS agm_attendance_ledger CASCADE;
+              DROP TABLE IF EXISTS election_secret_ballots CASCADE;
+              DROP TABLE IF EXISTS election_voter_roll CASCADE;
+              ALTER TABLE community_flat DROP COLUMN IF EXISTS uds_sqft;
+              ALTER TABLE community_flat DROP COLUMN IF EXISTS share_units;
+              ALTER TABLE poll DROP COLUMN IF EXISTS voting_mode;
+              ALTER TABLE poll DROP COLUMN IF EXISTS exclude_defaulters_over_days;
+              ALTER TABLE poll DROP COLUMN IF EXISTS owners_only;
+              ALTER TABLE poll_option_vote DROP COLUMN IF EXISTS flat_id;
+              ALTER TABLE poll_option_vote DROP COLUMN IF EXISTS weight_applied;
+              ALTER TABLE poll_option_vote DROP COLUMN IF EXISTS eligibility_snapshot;
+              ALTER TABLE committee_elections DROP COLUMN IF EXISTS rsa_public_modulus;
+              ALTER TABLE committee_elections DROP COLUMN IF EXISTS rsa_public_exponent;
+              ALTER TABLE committee_elections DROP COLUMN IF EXISTS rsa_private_exponent;
+              ALTER TABLE committee_elections DROP COLUMN IF EXISTS ballot_chain_head;
+              ALTER TABLE governance_meeting DROP COLUMN IF EXISTS total_eligible_units;
+              ALTER TABLE governance_meeting DROP COLUMN IF EXISTS required_quorum_pct;
+              ALTER TABLE governance_meeting DROP COLUMN IF EXISTS quorum_met;
+              ALTER TABLE governance_meeting DROP COLUMN IF EXISTS max_proxies_per_holder;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS voting_status;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS required_quorum_pct;
+
+  - changeSet:
+      id: "202612230360-004-v578__governance_bylaws_and_workflow_hardening"
+      author: "mana-community-dev"
+      labels: "governance,elections,v2.1"
+      context: "default"
+      comment: "Sync from service V578__governance_bylaws_and_workflow_hardening.sql"
+      logicalFilePath: "db/changelog/domains/governance/tables/202612230360-governance-elections-bylaws-quorum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V551: Community bylaws engine, one-flat-one-vote ballot dedupe, resolution voting,
+              -- multi-member committee approvals, decoupled anonymous poll receipts, and Vault SHA-256 integrity.
+
+              CREATE TABLE IF NOT EXISTS community_bylaw_config (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL UNIQUE,
+                  default_quorum_pct NUMERIC(5,2) NOT NULL DEFAULT 25.00,
+                  agm_notice_days_prior INT NOT NULL DEFAULT 14,
+                  defaulter_cutoff_days INT NOT NULL DEFAULT 90,
+                  max_proxies_per_holder INT NOT NULL DEFAULT 2,
+                  default_voting_mode VARCHAR(30) NOT NULL DEFAULT 'ONE_FLAT_ONE_VOTE',
+                  owners_only_voting BOOLEAN NOT NULL DEFAULT TRUE,
+                  simple_majority_pct NUMERIC(5,2) NOT NULL DEFAULT 50.00,
+                  special_resolution_pct NUMERIC(5,2) NOT NULL DEFAULT 66.67,
+                  committee_approval_required_above NUMERIC(14,2) NOT NULL DEFAULT 50000.00,
+                  committee_min_approvals INT NOT NULL DEFAULT 3,
+                  secret_ballot_required_for_elections BOOLEAN NOT NULL DEFAULT TRUE,
+                  nomination_window_days INT NOT NULL DEFAULT 7,
+                  voting_window_days INT NOT NULL DEFAULT 3,
+                  quiet_hours_start VARCHAR(10) NOT NULL DEFAULT '22:00',
+                  quiet_hours_end VARCHAR(10) NOT NULL DEFAULT '07:00',
+                  pet_rules TEXT,
+                  renovation_rules TEXT,
+                  parking_rules TEXT,
+                  custom_rules_json TEXT,
+                  version INT NOT NULL DEFAULT 1,
+                  updated_by BIGINT,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS governance_ballot_vote (
+                  id BIGSERIAL PRIMARY KEY,
+                  ballot_id BIGINT NOT NULL REFERENCES governance_ballot(id) ON DELETE CASCADE,
+                  community_id BIGINT NOT NULL,
+                  flat_id BIGINT NOT NULL,
+                  voter_user_id BIGINT NOT NULL,
+                  selected_option VARCHAR(255) NOT NULL,
+                  weight_applied NUMERIC(12,2) NOT NULL DEFAULT 1.00,
+                  eligibility_snapshot TEXT,
+                  receipt_hash VARCHAR(128) NOT NULL,
+                  cast_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_gov_ballot_flat UNIQUE (ballot_id, flat_id),
+                  CONSTRAINT uq_gov_ballot_user UNIQUE (ballot_id, voter_user_id)
+              );
+
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS resolution_type VARCHAR(20) NOT NULL DEFAULT 'ORDINARY';
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS threshold_pct NUMERIC(5,2) NOT NULL DEFAULT 50.00;
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS approval_pct NUMERIC(5,2);
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS finalized_at TIMESTAMPTZ;
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS finalized_by BIGINT;
+              ALTER TABLE governance_resolution ADD COLUMN IF NOT EXISTS meeting_id BIGINT;
+
+              CREATE TABLE IF NOT EXISTS governance_resolution_vote (
+                  id BIGSERIAL PRIMARY KEY,
+                  resolution_id BIGINT NOT NULL REFERENCES governance_resolution(id) ON DELETE CASCADE,
+                  community_id BIGINT NOT NULL,
+                  flat_id BIGINT NOT NULL,
+                  voter_user_id BIGINT NOT NULL,
+                  vote_choice VARCHAR(20) NOT NULL,
+                  weight_applied NUMERIC(12,2) NOT NULL DEFAULT 1.00,
+                  receipt_hash VARCHAR(128) NOT NULL,
+                  cast_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_gov_res_flat UNIQUE (resolution_id, flat_id),
+                  CONSTRAINT uq_gov_res_user UNIQUE (resolution_id, voter_user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS governance_committee_approval (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  request_type VARCHAR(40) NOT NULL,
+                  reference_id VARCHAR(80),
+                  title VARCHAR(255) NOT NULL,
+                  description TEXT,
+                  amount NUMERIC(14,2),
+                  requested_by BIGINT NOT NULL,
+                  required_approvals INT NOT NULL DEFAULT 3,
+                  approvals_count INT NOT NULL DEFAULT 0,
+                  rejections_count INT NOT NULL DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                  decided_at TIMESTAMPTZ,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS governance_committee_signoff (
+                  id BIGSERIAL PRIMARY KEY,
+                  approval_id BIGINT NOT NULL REFERENCES governance_committee_approval(id) ON DELETE CASCADE,
+                  member_user_id BIGINT NOT NULL,
+                  decision VARCHAR(20) NOT NULL,
+                  remarks TEXT,
+                  signed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_gov_approval_member UNIQUE (approval_id, member_user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS poll_secret_voter_roll (
+                  id BIGSERIAL PRIMARY KEY,
+                  poll_id BIGINT NOT NULL,
+                  voter_user_id BIGINT NOT NULL,
+                  flat_id BIGINT,
+                  voted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_poll_secret_roll_user UNIQUE (poll_id, voter_user_id)
+              );
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_poll_secret_roll_flat
+                  ON poll_secret_voter_roll (poll_id, flat_id)
+                  WHERE flat_id IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS poll_secret_receipt (
+                  id BIGSERIAL PRIMARY KEY,
+                  poll_id BIGINT NOT NULL,
+                  option_id BIGINT NOT NULL,
+                  nullifier_hash VARCHAR(128) NOT NULL,
+                  receipt_code VARCHAR(32) NOT NULL,
+                  weight_applied NUMERIC(12,2) NOT NULL DEFAULT 1.00,
+                  eligibility_snapshot TEXT,
+                  cast_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_poll_secret_nullifier UNIQUE (poll_id, nullifier_hash, option_id)
+              );
+
+              ALTER TABLE governance_vault_document ADD COLUMN IF NOT EXISTS sha256_hash VARCHAR(64);
+              ALTER TABLE governance_vault_document ADD COLUMN IF NOT EXISTS sealed_at TIMESTAMPTZ;
+              ALTER TABLE governance_vault_document ADD COLUMN IF NOT EXISTS digital_seal_verified BOOLEAN DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS poll_secret_receipt CASCADE;
+              DROP TABLE IF EXISTS poll_secret_voter_roll CASCADE;
+              DROP TABLE IF EXISTS governance_committee_signoff CASCADE;
+              DROP TABLE IF EXISTS governance_committee_approval CASCADE;
+              DROP TABLE IF EXISTS governance_resolution_vote CASCADE;
+              DROP TABLE IF EXISTS governance_ballot_vote CASCADE;
+              DROP TABLE IF EXISTS community_bylaw_config CASCADE;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS resolution_type;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS threshold_pct;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS approval_pct;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS finalized_at;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS finalized_by;
+              ALTER TABLE governance_resolution DROP COLUMN IF EXISTS meeting_id;
+              ALTER TABLE governance_vault_document DROP COLUMN IF EXISTS sha256_hash;
+              ALTER TABLE governance_vault_document DROP COLUMN IF EXISTS sealed_at;
+              ALTER TABLE governance_vault_document DROP COLUMN IF EXISTS digital_seal_verified;
+
+  - changeSet:
+      id: "202612230360-005-v639__create_governance_proposal_support"
+      author: "mana-community-dev"
+      labels: "governance,elections,v2.1"
+      context: "default"
+      comment: "Sync from service V639__create_governance_proposal_support.sql"
+      logicalFilePath: "db/changelog/domains/governance/tables/202612230360-governance-elections-bylaws-quorum.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: governance_proposal_support
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS governance_proposal_support (
+                  id BIGSERIAL PRIMARY KEY,
+                  proposal_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_gov_proposal_support_user UNIQUE (proposal_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_gov_proposal_support_proposal
+                  ON governance_proposal_support (proposal_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS governance_proposal_support CASCADE;

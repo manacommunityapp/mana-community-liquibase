@@ -1,0 +1,1598 @@
+databaseChangeLog:
+  # Business Revenue, Personal Finance, Khata, ERP BRS/TDS & Community Wallet (V100-V580)
+
+  - changeSet:
+      id: "202612230411-001-v100__business_revenue_foundations"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V100__business_revenue_foundations.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_saas_subscription
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS community_saas_subscription (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES community(id),
+                  external_reference VARCHAR(120) UNIQUE,
+                  plan_code VARCHAR(60) NOT NULL,
+                  plan_name VARCHAR(120) NOT NULL,
+                  recurring_amount NUMERIC(14,2) NOT NULL CHECK (recurring_amount >= 0),
+                  billing_period_months INTEGER NOT NULL CHECK (billing_period_months IN (1, 3, 6, 12)),
+                  status VARCHAR(20) NOT NULL CHECK (status IN ('ACTIVE','TRIALING','PAST_DUE','PAUSED','CANCELLED','EXPIRED')),
+                  current_period_start DATE NOT NULL,
+                  current_period_end DATE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CHECK (current_period_end IS NULL OR current_period_end >= current_period_start)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_saas_subscription_status_period
+                  ON community_saas_subscription(status, current_period_end);
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_community_saas_subscription_active_community
+                  ON community_saas_subscription(community_id)
+                  WHERE status IN ('ACTIVE','TRIALING','PAST_DUE');
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_saas_subscription CASCADE;
+
+  - changeSet:
+      id: "202612230411-002-v101__business_module_finance_daily"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V101__business_module_finance_daily.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: business_module_finance_daily
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS business_module_finance_daily (
+                  id BIGSERIAL PRIMARY KEY,
+                  module_code VARCHAR(60) NOT NULL,
+                  report_date DATE NOT NULL,
+                  commission_revenue NUMERIC(14,2) NOT NULL,
+                  direct_cost NUMERIC(14,2) NOT NULL,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_business_module_finance_daily UNIQUE (module_code, report_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_business_module_finance_daily_date
+                  ON business_module_finance_daily(report_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS business_module_finance_daily CASCADE;
+
+  - changeSet:
+      id: "202612230411-003-v149__personal_finance_module"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V149__personal_finance_module.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V140: Personal Finance Module (My Money Manager)
+              -- Provides resident-level personal financial management, accounts, transactions,
+              -- budgets, recurring items, bills, and auto-projections.
+
+              CREATE TABLE IF NOT EXISTS personal_finance_accounts (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  name VARCHAR(100) NOT NULL,
+                  type VARCHAR(50) NOT NULL,
+                  balance NUMERIC(15, 2) NOT NULL DEFAULT 0.00,
+                  credit_limit NUMERIC(15, 2),
+                  currency VARCHAR(10) NOT NULL DEFAULT '₹',
+                  bank_name VARCHAR(100),
+                  account_number VARCHAR(50),
+                  color VARCHAR(50) NOT NULL DEFAULT '#3B82F6',
+                  icon VARCHAR(100) NOT NULL DEFAULT 'wallet-outline',
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_accounts_user_id ON personal_finance_accounts(user_id);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_categories (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT REFERENCES app_users(id) ON DELETE CASCADE,
+                  name VARCHAR(100) NOT NULL,
+                  icon VARCHAR(100) NOT NULL DEFAULT 'ellipse-outline',
+                  color VARCHAR(50) NOT NULL DEFAULT '#6B7280',
+                  type VARCHAR(20) NOT NULL, -- INCOME, EXPENSE
+                  parent_id VARCHAR(64),
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_categories_user_id ON personal_finance_categories(user_id);
+              CREATE INDEX IF NOT EXISTS idx_pf_categories_parent_id ON personal_finance_categories(parent_id);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_transactions (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  type VARCHAR(20) NOT NULL, -- INCOME, EXPENSE, TRANSFER
+                  amount NUMERIC(15, 2) NOT NULL,
+                  currency VARCHAR(10) NOT NULL DEFAULT '₹',
+                  category_id VARCHAR(64),
+                  category_name VARCHAR(100),
+                  category_icon VARCHAR(100),
+                  category_color VARCHAR(50),
+                  subcategory_name VARCHAR(100),
+                  account_id VARCHAR(64) NOT NULL,
+                  account_name VARCHAR(100),
+                  to_account_id VARCHAR(64),
+                  to_account_name VARCHAR(100),
+                  description VARCHAR(255) NOT NULL,
+                  notes TEXT,
+                  transaction_date DATE NOT NULL,
+                  is_mana_projection BOOLEAN NOT NULL DEFAULT FALSE,
+                  source_module VARCHAR(50),
+                  source_type VARCHAR(50),
+                  source_id VARCHAR(100),
+                  source_label VARCHAR(255),
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_transactions_user_id ON personal_finance_transactions(user_id);
+              CREATE INDEX IF NOT EXISTS idx_pf_transactions_date ON personal_finance_transactions(transaction_date);
+              CREATE INDEX IF NOT EXISTS idx_pf_transactions_account_id ON personal_finance_transactions(account_id);
+              CREATE INDEX IF NOT EXISTS idx_pf_transactions_category_id ON personal_finance_transactions(category_id);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_budgets (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  category_id VARCHAR(64) NOT NULL,
+                  period VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
+                  limit_amount NUMERIC(15, 2) NOT NULL,
+                  alert_threshold INT NOT NULL DEFAULT 80,
+                  month VARCHAR(10) NOT NULL, -- YYYY-MM
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_budgets_user_month ON personal_finance_budgets(user_id, month);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_bills (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  name VARCHAR(150) NOT NULL,
+                  amount NUMERIC(15, 2) NOT NULL,
+                  due_date DATE NOT NULL,
+                  category_id VARCHAR(64),
+                  is_paid BOOLEAN NOT NULL DEFAULT FALSE,
+                  reminder_days_before INT NOT NULL DEFAULT 3,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_bills_user_id ON personal_finance_bills(user_id);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_recurring (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+                  name VARCHAR(150) NOT NULL,
+                  type VARCHAR(20) NOT NULL,
+                  amount NUMERIC(15, 2) NOT NULL,
+                  category_id VARCHAR(64),
+                  account_id VARCHAR(64) NOT NULL,
+                  frequency VARCHAR(20) NOT NULL DEFAULT 'MONTHLY',
+                  next_due_date DATE NOT NULL,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_recurring_user_id ON personal_finance_recurring(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS personal_finance_recurring CASCADE;
+              DROP TABLE IF EXISTS personal_finance_bills CASCADE;
+              DROP TABLE IF EXISTS personal_finance_budgets CASCADE;
+              DROP TABLE IF EXISTS personal_finance_transactions CASCADE;
+              DROP TABLE IF EXISTS personal_finance_categories CASCADE;
+              DROP TABLE IF EXISTS personal_finance_accounts CASCADE;
+
+  - changeSet:
+      id: "202612230411-004-v150__personal_finance_p2_enhancements"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V150__personal_finance_p2_enhancements.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V141: Personal Finance P2 Enhancements
+              -- Adds receipt attachment to transactions and credit card billing cycle fields to accounts.
+
+              ALTER TABLE personal_finance_transactions
+              ADD COLUMN IF NOT EXISTS receipt_url VARCHAR(1000);
+
+              ALTER TABLE personal_finance_accounts
+              ADD COLUMN IF NOT EXISTS billing_day INT,
+              ADD COLUMN IF NOT EXISTS payment_due_day INT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE personal_finance_transactions DROP COLUMN IF EXISTS receipt_url;
+              ALTER TABLE personal_finance_accounts DROP COLUMN IF EXISTS billing_day;
+              ALTER TABLE personal_finance_accounts DROP COLUMN IF EXISTS payment_due_day;
+
+  - changeSet:
+      id: "202612230411-005-v151__personal_finance_p3_advancements"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V151__personal_finance_p3_advancements.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V142: Personal Finance P3 Advancements
+              -- Adds Installments / Loan Amortization and Savings Goals Target tables.
+
+              CREATE TABLE IF NOT EXISTS personal_finance_installments (
+                  id VARCHAR(36) PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  name VARCHAR(255) NOT NULL,
+                  total_amount NUMERIC(15, 2) NOT NULL,
+                  monthly_emi NUMERIC(15, 2) NOT NULL,
+                  interest_rate NUMERIC(5, 2) DEFAULT 0.0,
+                  total_tenor_months INT NOT NULL,
+                  remaining_tenor_months INT NOT NULL,
+                  start_date DATE NOT NULL,
+                  next_due_date DATE,
+                  account_id VARCHAR(36),
+                  category_id VARCHAR(36),
+                  is_auto_deduct BOOLEAN DEFAULT FALSE,
+                  status VARCHAR(50) DEFAULT 'ACTIVE',
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_inst_user ON personal_finance_installments(user_id);
+              CREATE INDEX IF NOT EXISTS idx_pf_inst_due ON personal_finance_installments(next_due_date);
+
+              CREATE TABLE IF NOT EXISTS personal_finance_goals (
+                  id VARCHAR(36) PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  name VARCHAR(255) NOT NULL,
+                  target_amount NUMERIC(15, 2) NOT NULL,
+                  current_amount NUMERIC(15, 2) DEFAULT 0.0,
+                  target_date DATE,
+                  icon VARCHAR(100) DEFAULT 'flag',
+                  color VARCHAR(20) DEFAULT '#10B981',
+                  category_id VARCHAR(36),
+                  notes TEXT,
+                  is_completed BOOLEAN DEFAULT FALSE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_goals_user ON personal_finance_goals(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS personal_finance_goals CASCADE;
+              DROP TABLE IF EXISTS personal_finance_installments CASCADE;
+
+  - changeSet:
+      id: "202612230411-006-v152__personal_finance_p3_5_enhancements"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V152__personal_finance_p3_5_enhancements.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V143: Personal Finance Phase 3.5 Enhancements
+              -- Adds tags and split_details to personal_finance_transactions.
+
+              ALTER TABLE personal_finance_transactions
+              ADD COLUMN IF NOT EXISTS tags VARCHAR(500),
+              ADD COLUMN IF NOT EXISTS split_details TEXT;
+
+              CREATE INDEX IF NOT EXISTS idx_pf_txn_tags ON personal_finance_transactions(tags);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_pf_txn_tags;
+              ALTER TABLE personal_finance_transactions DROP COLUMN IF EXISTS tags;
+              ALTER TABLE personal_finance_transactions DROP COLUMN IF EXISTS split_details;
+
+  - changeSet:
+      id: "202612230411-007-v159__society_finance_security_incidents"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V159__society_finance_security_incidents.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Society Finance: expense vouchers with maker-checker-approver workflow
+              CREATE TABLE IF NOT EXISTS society_expense (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT         NOT NULL,
+                  voucher_number  VARCHAR(50),
+                  category        VARCHAR(100)   NOT NULL,
+                  title           VARCHAR(255)   NOT NULL,
+                  description     VARCHAR(2000),
+                  amount          DECIMAL(14,2)  NOT NULL,
+                  account_id      VARCHAR(50),
+                  account_name    VARCHAR(255),
+                  vendor_id       VARCHAR(50),
+                  vendor_name     VARCHAR(255),
+                  status          VARCHAR(30)    NOT NULL DEFAULT 'PENDING_CHECKER',
+                  maker_user_id   BIGINT,
+                  maker_name      VARCHAR(255),
+                  maker_date      DATE,
+                  checker_user_id BIGINT,
+                  checker_name    VARCHAR(255),
+                  checker_date    DATE,
+                  checker_notes   VARCHAR(1000),
+                  approver_user_id BIGINT,
+                  approver_name   VARCHAR(255),
+                  approver_date   DATE,
+                  approver_notes  VARCHAR(1000),
+                  receipt_url     VARCHAR(500),
+                  payment_method  VARCHAR(50),
+                  utr_reference   VARCHAR(100),
+                  created_at      TIMESTAMPTZ    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_society_expense_community ON society_expense (community_id);
+              CREATE INDEX IF NOT EXISTS idx_society_expense_status ON society_expense (status);
+
+              -- Society Finance: chart of accounts
+              CREATE TABLE IF NOT EXISTS chart_of_account (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT        NOT NULL,
+                  code            VARCHAR(20)   NOT NULL,
+                  name            VARCHAR(255)  NOT NULL,
+                  type            VARCHAR(30)   NOT NULL,
+                  balance         DECIMAL(14,2) NOT NULL DEFAULT 0,
+                  description     VARCHAR(500),
+                  is_reserve_fund BOOLEAN       NOT NULL DEFAULT FALSE,
+                  created_at      TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at      TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_coa_community ON chart_of_account (community_id);
+
+              -- Society Finance: general ledger (double-entry bookkeeping)
+              CREATE TABLE IF NOT EXISTS general_ledger_entry (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT        NOT NULL,
+                  entry_date      DATE          NOT NULL,
+                  voucher_number  VARCHAR(50),
+                  account_code    VARCHAR(20)   NOT NULL,
+                  account_name    VARCHAR(255),
+                  debit           DECIMAL(14,2) NOT NULL DEFAULT 0,
+                  credit          DECIMAL(14,2) NOT NULL DEFAULT 0,
+                  description     VARCHAR(500),
+                  reference_type  VARCHAR(50),
+                  reference_id    BIGINT,
+                  created_at      TIMESTAMPTZ   NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_gle_community ON general_ledger_entry (community_id);
+              CREATE INDEX IF NOT EXISTS idx_gle_entry_date ON general_ledger_entry (entry_date);
+
+              -- Safety: security incidents
+              CREATE TABLE IF NOT EXISTS security_incident (
+                  id                BIGSERIAL PRIMARY KEY,
+                  community_id      BIGINT       NOT NULL,
+                  type              VARCHAR(50)  NOT NULL,
+                  title             VARCHAR(255) NOT NULL,
+                  description       VARCHAR(2000),
+                  status            VARCHAR(30)  NOT NULL DEFAULT 'OPEN',
+                  priority          VARCHAR(30),
+                  location          VARCHAR(500),
+                  reported_by_id    BIGINT,
+                  reported_by_name  VARCHAR(255),
+                  assigned_to_id    BIGINT,
+                  assigned_to_name  VARCHAR(255),
+                  image_url         VARCHAR(500),
+                  resolution_notes  VARCHAR(2000),
+                  resolved_at       TIMESTAMPTZ,
+                  created_at        TIMESTAMPTZ  NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at        TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_security_incident_community ON security_incident (community_id);
+              CREATE INDEX IF NOT EXISTS idx_security_incident_status ON security_incident (status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS security_incident CASCADE;
+              DROP TABLE IF EXISTS general_ledger_entry CASCADE;
+              DROP TABLE IF EXISTS chart_of_account CASCADE;
+              DROP TABLE IF EXISTS society_expense CASCADE;
+
+  - changeSet:
+      id: "202612230411-008-v170__seed_personal_finance_standard_categories"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V170__seed_personal_finance_standard_categories.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V161: Seed Standard Money Manager Personal Finance Categories
+              -- Global system defaults (user_id IS NULL) accessible to all residents
+
+              INSERT INTO personal_finance_categories (id, user_id, name, icon, color, type, parent_id, created_at)
+              VALUES
+                -- ── Expense Categories ──
+                ('cat-food', NULL, 'Food & Dining', 'restaurant-outline', '#F97316', 'EXPENSE', NULL, NOW()),
+                ('sub-food-dining', NULL, 'Dining Out', 'restaurant-outline', '#F97316', 'EXPENSE', 'cat-food', NOW()),
+                ('sub-food-delivery', NULL, 'Food Delivery', 'bicycle-outline', '#F97316', 'EXPENSE', 'cat-food', NOW()),
+                ('sub-food-cafe', NULL, 'Cafes & Snacks', 'cafe-outline', '#F97316', 'EXPENSE', 'cat-food', NOW()),
+
+                ('cat-groceries', NULL, 'Groceries', 'cart-outline', '#10B981', 'EXPENSE', NULL, NOW()),
+                ('sub-groc-supermarket', NULL, 'Supermarket', 'basket-outline', '#10B981', 'EXPENSE', 'cat-groceries', NOW()),
+                ('sub-groc-veg', NULL, 'Fruits & Vegetables', 'leaf-outline', '#10B981', 'EXPENSE', 'cat-groceries', NOW()),
+                ('sub-groc-dairy', NULL, 'Dairy & Bakery', 'nutrition-outline', '#10B981', 'EXPENSE', 'cat-groceries', NOW()),
+
+                ('cat-travel', NULL, 'Travel & Commute', 'airplane-outline', '#06B6D4', 'EXPENSE', NULL, NOW()),
+                ('sub-travel-flights', NULL, 'Flights & Trains', 'airplane-outline', '#06B6D4', 'EXPENSE', 'cat-travel', NOW()),
+                ('sub-travel-cab', NULL, 'Cabs & Auto', 'car-outline', '#06B6D4', 'EXPENSE', 'cat-travel', NOW()),
+                ('sub-travel-hotel', NULL, 'Hotels & Stay', 'bed-outline', '#06B6D4', 'EXPENSE', 'cat-travel', NOW()),
+
+                ('cat-fuel', NULL, 'Fuel & Vehicle', 'speedometer-outline', '#EAB308', 'EXPENSE', NULL, NOW()),
+                ('sub-fuel-petrol', NULL, 'Petrol / Diesel', 'speedometer-outline', '#EAB308', 'EXPENSE', 'cat-fuel', NOW()),
+                ('sub-fuel-ev', NULL, 'EV Charging', 'flash-outline', '#EAB308', 'EXPENSE', 'cat-fuel', NOW()),
+                ('sub-fuel-service', NULL, 'Vehicle Service', 'construct-outline', '#EAB308', 'EXPENSE', 'cat-fuel', NOW()),
+
+                ('cat-shopping', NULL, 'Shopping', 'bag-handle-outline', '#8B5CF6', 'EXPENSE', NULL, NOW()),
+                ('sub-shop-clothing', NULL, 'Clothing & Footwear', 'shirt-outline', '#8B5CF6', 'EXPENSE', 'cat-shopping', NOW()),
+                ('sub-shop-elec', NULL, 'Electronics & Gadgets', 'phone-portrait-outline', '#8B5CF6', 'EXPENSE', 'cat-shopping', NOW()),
+                ('sub-shop-home', NULL, 'Home & Furniture', 'home-outline', '#8B5CF6', 'EXPENSE', 'cat-shopping', NOW()),
+
+                ('cat-education', NULL, 'Education', 'school-outline', '#6366F1', 'EXPENSE', NULL, NOW()),
+                ('sub-edu-fees', NULL, 'School / Tuition Fees', 'school-outline', '#6366F1', 'EXPENSE', 'cat-education', NOW()),
+                ('sub-edu-courses', NULL, 'Online Courses & Certs', 'laptop-outline', '#6366F1', 'EXPENSE', 'cat-education', NOW()),
+                ('sub-edu-books', NULL, 'Books & Stationery', 'book-outline', '#6366F1', 'EXPENSE', 'cat-education', NOW()),
+
+                ('cat-healthcare', NULL, 'Healthcare', 'medkit-outline', '#EF4444', 'EXPENSE', NULL, NOW()),
+                ('sub-health-doc', NULL, 'Doctor & Consultation', 'fitness-outline', '#EF4444', 'EXPENSE', 'cat-healthcare', NOW()),
+                ('sub-health-meds', NULL, 'Medicines & Pharmacy', 'medkit-outline', '#EF4444', 'EXPENSE', 'cat-healthcare', NOW()),
+                ('sub-health-lab', NULL, 'Lab Tests & Diagnostics', 'flask-outline', '#EF4444', 'EXPENSE', 'cat-healthcare', NOW()),
+
+                ('cat-entertainment', NULL, 'Entertainment', 'film-outline', '#EC4899', 'EXPENSE', NULL, NOW()),
+                ('sub-ent-movies', NULL, 'Movies & Events', 'film-outline', '#EC4899', 'EXPENSE', 'cat-entertainment', NOW()),
+                ('sub-ent-games', NULL, 'Gaming & Outings', 'game-controller-outline', '#EC4899', 'EXPENSE', 'cat-entertainment', NOW()),
+
+                ('cat-utilities', NULL, 'Utilities & Bills', 'receipt-outline', '#F59E0B', 'EXPENSE', NULL, NOW()),
+                ('sub-util-elec', NULL, 'Electricity', 'flash-outline', '#F59E0B', 'EXPENSE', 'cat-utilities', NOW()),
+                ('sub-util-wifi', NULL, 'Internet / Broadband', 'wifi-outline', '#F59E0B', 'EXPENSE', 'cat-utilities', NOW()),
+                ('sub-util-water', NULL, 'Water & Gas', 'water-outline', '#F59E0B', 'EXPENSE', 'cat-utilities', NOW()),
+                ('sub-util-mobile', NULL, 'Mobile Recharge', 'call-outline', '#F59E0B', 'EXPENSE', 'cat-utilities', NOW()),
+
+                ('cat-rent', NULL, 'Rent & Housing', 'key-outline', '#0D9488', 'EXPENSE', NULL, NOW()),
+                ('sub-rent-house', NULL, 'House Rent', 'home-outline', '#0D9488', 'EXPENSE', 'cat-rent', NOW()),
+                ('sub-rent-maint', NULL, 'Society Maintenance', 'business-outline', '#0D9488', 'EXPENSE', 'cat-rent', NOW()),
+
+                ('cat-insurance', NULL, 'Insurance', 'shield-checkmark-outline', '#14B8A6', 'EXPENSE', NULL, NOW()),
+                ('sub-ins-health', NULL, 'Health Insurance', 'shield-outline', '#14B8A6', 'EXPENSE', 'cat-insurance', NOW()),
+                ('sub-ins-life', NULL, 'Life Insurance / Term', 'heart-outline', '#14B8A6', 'EXPENSE', 'cat-insurance', NOW()),
+                ('sub-ins-vehicle', NULL, 'Vehicle Insurance', 'car-sport-outline', '#14B8A6', 'EXPENSE', 'cat-insurance', NOW()),
+
+                ('cat-emi', NULL, 'EMI & Loans', 'card-outline', '#DC2626', 'EXPENSE', NULL, NOW()),
+                ('sub-emi-home', NULL, 'Home Loan EMI', 'home-outline', '#DC2626', 'EXPENSE', 'cat-emi', NOW()),
+                ('sub-emi-car', NULL, 'Car Loan EMI', 'car-outline', '#DC2626', 'EXPENSE', 'cat-emi', NOW()),
+                ('sub-emi-personal', NULL, 'Personal Loan EMI', 'person-outline', '#DC2626', 'EXPENSE', 'cat-emi', NOW()),
+
+                ('cat-subscriptions', NULL, 'Subscriptions', 'repeat-outline', '#A855F7', 'EXPENSE', NULL, NOW()),
+                ('sub-sub-ott', NULL, 'OTT & Streaming', 'tv-outline', '#A855F7', 'EXPENSE', 'cat-subscriptions', NOW()),
+                ('sub-sub-software', NULL, 'Software & Apps', 'code-slash-outline', '#A855F7', 'EXPENSE', 'cat-subscriptions', NOW()),
+                ('sub-sub-gym', NULL, 'Gym & Memberships', 'barbell-outline', '#A855F7', 'EXPENSE', 'cat-subscriptions', NOW()),
+
+                ('cat-other-exp', NULL, 'Other Expenses', 'ellipsis-horizontal-circle-outline', '#64748B', 'EXPENSE', NULL, NOW()),
+                ('sub-oth-personal', NULL, 'Personal Care / Salon', 'cut-outline', '#64748B', 'EXPENSE', 'cat-other-exp', NOW()),
+                ('sub-oth-gifts', NULL, 'Gifts & Donations', 'gift-outline', '#64748B', 'EXPENSE', 'cat-other-exp', NOW()),
+                ('sub-oth-misc', NULL, 'Miscellaneous', 'help-circle-outline', '#64748B', 'EXPENSE', 'cat-other-exp', NOW()),
+
+                -- ── Income Categories ──
+                ('cat-salary', NULL, 'Salary & Wages', 'briefcase-outline', '#3B82F6', 'INCOME', NULL, NOW()),
+                ('sub-sal-base', NULL, 'Base Salary', 'cash-outline', '#3B82F6', 'INCOME', 'cat-salary', NOW()),
+                ('sub-sal-bonus', NULL, 'Bonus & Incentives', 'trophy-outline', '#3B82F6', 'INCOME', 'cat-salary', NOW()),
+
+                ('cat-investments', NULL, 'Investments & Returns', 'trending-up-outline', '#10B981', 'INCOME', NULL, NOW()),
+                ('sub-inv-dividends', NULL, 'Dividends & Interest', 'pie-chart-outline', '#10B981', 'INCOME', 'cat-investments', NOW()),
+                ('sub-inv-capital', NULL, 'Capital Gains / Trading', 'stats-chart-outline', '#10B981', 'INCOME', 'cat-investments', NOW()),
+
+                ('cat-freelance', NULL, 'Business & Freelance', 'laptop-outline', '#8B5CF6', 'INCOME', NULL, NOW()),
+                ('sub-free-client', NULL, 'Client Invoices', 'document-text-outline', '#8B5CF6', 'INCOME', 'cat-freelance', NOW()),
+                ('sub-free-consult', NULL, 'Consulting Fees', 'chatbubble-ellipses-outline', '#8B5CF6', 'INCOME', 'cat-freelance', NOW()),
+
+                ('cat-other-inc', NULL, 'Other Income', 'wallet-outline', '#64748B', 'INCOME', NULL, NOW()),
+                ('sub-inc-rent', NULL, 'Rental Income', 'key-outline', '#64748B', 'INCOME', 'cat-other-inc', NOW()),
+                ('sub-inc-gifts', NULL, 'Gifts & Reimbursements', 'gift-outline', '#64748B', 'INCOME', 'cat-other-inc', NOW())
+              ON CONFLICT (id) DO NOTHING;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230411-009-v226__create_khata_tables"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V226__create_khata_tables.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Khatabook-style ledger: per-party khata for vendor business and personal udhaar
+
+              CREATE TABLE IF NOT EXISTS khata_parties (
+                  id            BIGSERIAL    PRIMARY KEY,
+                  user_id       BIGINT       NOT NULL,
+                  community_id  BIGINT       NOT NULL,
+                  name          VARCHAR(100) NOT NULL,
+                  phone         VARCHAR(20),
+                  khata_type    VARCHAR(20)  NOT NULL,
+                  party_type    VARCHAR(20)  NOT NULL,
+                  balance       DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                  total_gave    DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                  total_got     DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+                  notes         VARCHAR(255),
+                  last_activity TIMESTAMP,
+                  created_at    TIMESTAMP    NOT NULL,
+                  CONSTRAINT fk_khata_party_user FOREIGN KEY (user_id) REFERENCES app_user(id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_khata_parties_user_type ON khata_parties (user_id, khata_type);
+
+              CREATE TABLE IF NOT EXISTS khata_entries (
+                  id            BIGSERIAL     PRIMARY KEY,
+                  party_id      BIGINT        NOT NULL,
+                  kind          VARCHAR(10)   NOT NULL,
+                  amount        DECIMAL(14,2) NOT NULL,
+                  note          VARCHAR(255),
+                  entry_date    DATE          NOT NULL,
+                  has_receipt   BOOLEAN       NOT NULL DEFAULT FALSE,
+                  reminder_sent BOOLEAN       NOT NULL DEFAULT FALSE,
+                  created_at    TIMESTAMP     NOT NULL,
+                  CONSTRAINT fk_khata_entry_party FOREIGN KEY (party_id) REFERENCES khata_parties(id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_khata_entries_party ON khata_entries (party_id, entry_date DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS khata_entries CASCADE;
+              DROP TABLE IF EXISTS khata_parties CASCADE;
+
+  - changeSet:
+      id: "202612230411-010-v233__finance_erp_tables"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V233__finance_erp_tables.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Finance ERP module: BRS, cheque tracker, TDS challan, PG settlement
+
+              CREATE TABLE IF NOT EXISTS brs_session (
+                  id                  BIGSERIAL    PRIMARY KEY,
+                  community_id        BIGINT       NOT NULL,
+                  bank_account_name   VARCHAR(120) NOT NULL,
+                  statement_month     VARCHAR(10)  NOT NULL,
+                  statement_from_date DATE,
+                  statement_to_date   DATE,
+                  status              VARCHAR(20)  NOT NULL DEFAULT 'OPEN',
+                  uploaded_at         TIMESTAMP,
+                  locked_at           TIMESTAMP,
+                  opening_balance     NUMERIC(16,2) NOT NULL DEFAULT 0,
+                  closing_balance     NUMERIC(16,2) NOT NULL DEFAULT 0,
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_brs_session_community ON brs_session(community_id);
+
+              CREATE TABLE IF NOT EXISTS brs_line (
+                  id                  BIGSERIAL    PRIMARY KEY,
+                  session_id          BIGINT       NOT NULL REFERENCES brs_session(id) ON DELETE CASCADE,
+                  value_date          DATE         NOT NULL,
+                  description         VARCHAR(500) NOT NULL,
+                  credit_amount       NUMERIC(16,2),
+                  debit_amount        NUMERIC(16,2),
+                  utr_reference       VARCHAR(100),
+                  match_status        VARCHAR(30)  NOT NULL DEFAULT 'UNMATCHED',
+                  matched_entity_id   BIGINT,
+                  matched_entity_type VARCHAR(40),
+                  manual_note         VARCHAR(500),
+                  created_at          TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_brs_line_session      ON brs_line(session_id);
+              CREATE INDEX IF NOT EXISTS idx_brs_line_match_status ON brs_line(match_status);
+
+              CREATE TABLE IF NOT EXISTS cheque_payment_record (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  community_id     BIGINT       NOT NULL,
+                  resident_user_id BIGINT,
+                  flat_no          VARCHAR(30),
+                  amount           NUMERIC(14,2) NOT NULL,
+                  cheque_number    VARCHAR(30)  NOT NULL,
+                  bank_name        VARCHAR(100),
+                  cheque_date      DATE,
+                  deposited_date   DATE,
+                  cleared_date     DATE,
+                  status           VARCHAR(20)  NOT NULL DEFAULT 'IN_HAND',
+                  invoice_id       BIGINT,
+                  remarks          TEXT,
+                  created_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_cheque_community ON cheque_payment_record(community_id);
+              CREATE INDEX IF NOT EXISTS idx_cheque_status     ON cheque_payment_record(status);
+
+              CREATE TABLE IF NOT EXISTS tds_challan (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  community_id     BIGINT       NOT NULL,
+                  financial_year   VARCHAR(10)  NOT NULL,
+                  quarter          VARCHAR(10)  NOT NULL,
+                  tds_section      VARCHAR(20)  NOT NULL,
+                  total_tds_amount NUMERIC(14,2) NOT NULL,
+                  challan_number   VARCHAR(40),
+                  bank_name        VARCHAR(100),
+                  deposited_date   DATE,
+                  status           VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+                  remarks          TEXT,
+                  created_at       TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_tds_challan_community       ON tds_challan(community_id);
+              CREATE INDEX IF NOT EXISTS idx_tds_challan_year_quarter    ON tds_challan(financial_year, quarter);
+
+              CREATE TABLE IF NOT EXISTS pg_settlement (
+                  id                BIGSERIAL    PRIMARY KEY,
+                  community_id      BIGINT       NOT NULL,
+                  settlement_date   DATE         NOT NULL,
+                  utr_number        VARCHAR(60),
+                  gross_amount      NUMERIC(16,2) NOT NULL,
+                  mdr_amount        NUMERIC(14,2) NOT NULL DEFAULT 0,
+                  gst_on_mdr        NUMERIC(14,2) NOT NULL DEFAULT 0,
+                  net_amount        NUMERIC(16,2) NOT NULL,
+                  status            VARCHAR(20)  NOT NULL DEFAULT 'PENDING',
+                  transaction_count INT          NOT NULL DEFAULT 0,
+                  bank_account      VARCHAR(120),
+                  remarks           TEXT,
+                  created_at        TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+              CREATE INDEX IF NOT EXISTS idx_pg_settlement_community ON pg_settlement(community_id);
+              CREATE INDEX IF NOT EXISTS idx_pg_settlement_date      ON pg_settlement(settlement_date);
+
+              -- Extend community_settings with accounting freeze controls
+              ALTER TABLE community_settings
+                  ADD COLUMN IF NOT EXISTS accounting_freeze_date DATE NULL,
+                  ADD COLUMN IF NOT EXISTS accounting_freeze_note TEXT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS pg_settlement CASCADE;
+              DROP TABLE IF EXISTS tds_challan CASCADE;
+              DROP TABLE IF EXISTS cheque_payment_record CASCADE;
+              DROP TABLE IF EXISTS brs_line CASCADE;
+              DROP TABLE IF EXISTS brs_session CASCADE;
+              ALTER TABLE community_settings DROP COLUMN IF EXISTS accounting_freeze_date;
+              ALTER TABLE community_settings DROP COLUMN IF EXISTS accounting_freeze_note;
+
+  - changeSet:
+      id: "202612230411-011-v475__community_wallet"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V475__community_wallet.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Community wallet: per-resident in-community wallet for maintenance payments and embedded credit
+              CREATE TABLE IF NOT EXISTS community_resident_wallets (
+                id               BIGSERIAL PRIMARY KEY,
+                resident_id      BIGINT NOT NULL,
+                community_id     BIGINT NOT NULL,
+                balance          NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                credit_limit     NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                currency         VARCHAR(10) NOT NULL DEFAULT 'INR',
+                status           VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                                 -- ACTIVE, FROZEN, CLOSED
+                upi_virtual_id   VARCHAR(100),   -- stub: resident@mana.pay (real requires PA licence)
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(resident_id, community_id)
+              );
+
+              -- Append-only double-entry ledger; never UPDATE or DELETE rows
+              CREATE TABLE IF NOT EXISTS community_wallet_transactions (
+                id               BIGSERIAL PRIMARY KEY,
+                wallet_id        BIGINT NOT NULL REFERENCES community_resident_wallets(id),
+                community_id     BIGINT NOT NULL,
+                txn_type         VARCHAR(50) NOT NULL,
+                                 -- MAINTENANCE_PAYMENT, TOPUP, REFUND, GROUP_EXPENSE_SETTLE,
+                                 --  AMENITY_BOOKING, VENDOR_PAYMENT, CREDIT_DRAWDOWN, CREDIT_REPAYMENT
+                direction        VARCHAR(10) NOT NULL,  -- DEBIT, CREDIT
+                amount           NUMERIC(12,2) NOT NULL,
+                balance_after    NUMERIC(12,2) NOT NULL,
+                reference_type   VARCHAR(50),
+                reference_id     BIGINT,
+                description      VARCHAR(500),
+                payment_method   VARCHAR(50),    -- WALLET, UPI, BBPS, NETBANKING, CARD
+                external_txn_ref VARCHAR(200),
+                status           VARCHAR(30) NOT NULL DEFAULT 'COMPLETED',
+                                 -- PENDING, COMPLETED, FAILED, REVERSED
+                initiated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                completed_at     TIMESTAMPTZ
+              );
+
+              -- Committee-approved credit lines for maintenance fund advances
+              CREATE TABLE IF NOT EXISTS community_wallet_credit_lines (
+                id                BIGSERIAL PRIMARY KEY,
+                wallet_id         BIGINT NOT NULL REFERENCES community_resident_wallets(id),
+                approved_by       BIGINT NOT NULL,
+                approved_amount   NUMERIC(12,2) NOT NULL,
+                interest_rate_pct NUMERIC(5,2) NOT NULL DEFAULT 0.00,
+                repayment_days    INT NOT NULL DEFAULT 90,
+                drawn_amount      NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                status            VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                approved_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at        TIMESTAMPTZ
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_comm_wallet_resident ON community_resident_wallets(resident_id, community_id);
+              CREATE INDEX IF NOT EXISTS idx_comm_wallet_txn_wallet ON community_wallet_transactions(wallet_id, initiated_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_comm_wallet_txn_community ON community_wallet_transactions(community_id, txn_type, initiated_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS community_wallet_credit_lines CASCADE;
+              DROP TABLE IF EXISTS community_wallet_transactions CASCADE;
+              DROP TABLE IF EXISTS community_resident_wallets CASCADE;
+
+  - changeSet:
+      id: "202612230411-012-v500__cfbos_expense_add_community_id"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V500__cfbos_expense_add_community_id.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Add community_id to cfbos_expense for multi-tenant isolation.
+              -- Existing rows are backfilled with community_id = 1 (default community).
+              -- The NOT NULL constraint is added after backfill.
+
+              ALTER TABLE cfbos_expense ADD COLUMN IF NOT EXISTS community_id BIGINT;
+
+              UPDATE cfbos_expense SET community_id = 1 WHERE community_id IS NULL;
+
+              ALTER TABLE cfbos_expense ALTER COLUMN community_id SET NOT NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_cfbos_expense_community_id ON cfbos_expense (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cfbos_expense_community_id;
+              ALTER TABLE cfbos_expense DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230411-013-v501__cfbos_invoice_generalise_schema"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V501__cfbos_invoice_generalise_schema.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Make property_id and resident_id nullable so cfbos_invoice can represent
+              -- non-community invoices (events, sports, marketplace, etc.).
+              -- Add community_id and source-module columns for multi-module support.
+
+              ALTER TABLE cfbos_invoice ALTER COLUMN property_id DROP NOT NULL;
+              ALTER TABLE cfbos_invoice ALTER COLUMN resident_id DROP NOT NULL;
+
+              ALTER TABLE cfbos_invoice ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE cfbos_invoice ADD COLUMN IF NOT EXISTS source_module VARCHAR(30);
+              ALTER TABLE cfbos_invoice ADD COLUMN IF NOT EXISTS source_reference_type VARCHAR(50);
+              ALTER TABLE cfbos_invoice ADD COLUMN IF NOT EXISTS source_reference_id BIGINT;
+
+              -- Backfill community_id from existing resident/property relationship where possible.
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'property') THEN
+                      UPDATE cfbos_invoice i
+                      SET community_id = (
+                          SELECT p.community_id FROM property p WHERE p.id = i.property_id LIMIT 1
+                      )
+                      WHERE i.community_id IS NULL AND i.property_id IS NOT NULL;
+                  END IF;
+              END $$;
+
+              CREATE INDEX IF NOT EXISTS idx_cfbos_invoice_community_id ON cfbos_invoice (community_id);
+              CREATE INDEX IF NOT EXISTS idx_cfbos_invoice_source ON cfbos_invoice (source_module, source_reference_type, source_reference_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_cfbos_invoice_community_id;
+              DROP INDEX IF EXISTS idx_cfbos_invoice_source;
+              ALTER TABLE cfbos_invoice DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE cfbos_invoice DROP COLUMN IF EXISTS source_module;
+              ALTER TABLE cfbos_invoice DROP COLUMN IF EXISTS source_reference_type;
+              ALTER TABLE cfbos_invoice DROP COLUMN IF EXISTS source_reference_id;
+
+  - changeSet:
+      id: "202612230411-014-v502__finance_invoice_community_id"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V502__finance_invoice_community_id.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ───────────────────────────────────────────────────────────────────────────────
+              -- finance_invoice was created without any tenant column (db/sql/v1.0.0/
+              -- 21_finance_dedicated_documents.sql), so FinanceInvoiceService listed, read,
+              -- updated and deleted invoices across every community, and summed receivables
+              -- platform-wide.
+              --
+              -- community_id is left NULLABLE on purpose: the owning community of rows that
+              -- already exist cannot be derived from anything stored on the row (there is no
+              -- property/resident link on this table and customer_id is not community-scoped),
+              -- so there is no safe back-fill. Pre-existing rows stay NULL and are therefore
+              -- invisible to the now community-scoped queries. They need a one-off data fix
+              -- by whoever knows which community they belong to.
+              --
+              -- payment_recorded_at marks the first genuine transition to "Paid". Without it
+              -- a Paid -> Pending -> Paid status cycle re-published InvoicePaymentReceivedEvent
+              -- and double-posted DR Cash / CR AR.
+              -- ───────────────────────────────────────────────────────────────────────────────
+
+              ALTER TABLE finance_invoice ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE finance_invoice ADD COLUMN IF NOT EXISTS payment_recorded_at TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_finance_invoice_community
+                  ON finance_invoice (community_id);
+
+              CREATE INDEX IF NOT EXISTS idx_finance_invoice_community_status
+                  ON finance_invoice (community_id, status);
+
+              COMMENT ON COLUMN finance_invoice.community_id IS
+                  'Owning community (tenant). NULL on rows created before V502 — not back-fillable.';
+              COMMENT ON COLUMN finance_invoice.payment_recorded_at IS
+                  'Set once, on the first transition to Paid; guards against re-publishing the payment event.';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_finance_invoice_community;
+              DROP INDEX IF EXISTS idx_finance_invoice_community_status;
+              ALTER TABLE finance_invoice DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_invoice DROP COLUMN IF EXISTS payment_recorded_at;
+
+  - changeSet:
+      id: "202612230411-015-v504__ledger_idempotency"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V504__ledger_idempotency.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ───────────────────────────────────────────────────────────────────────────────
+              -- General ledger idempotency + reference widening.
+              --
+              -- 1. reference_id was declared BIGINT in V159, but GeneralLedgerEntry maps it as a
+              --    String and the PAYMENT posting passes the invoice CODE ("INV/001"), so every
+              --    payment posting was destined to fail on a Postgres database. Widen it to
+              --    VARCHAR(100), which also removes the need for the 30-character truncation in
+              --    GeneralLedgerEntryService that could make distinct references collide.
+              --
+              -- 2. postDoubleEntry blindly wrote two rows per call, so toggling an invoice
+              --    Paid -> Pending -> Paid produced two DR Cash / CR AR pairs for one payment and
+              --    overstated cash. A unique index on
+              --    (community_id, reference_type, reference_id, account_code) makes a repeat pair
+              --    impossible at the database level, independent of the application-level check.
+              --
+              --    Pre-existing duplicate rows would make CREATE UNIQUE INDEX IF NOT EXISTS fail and therefore
+              --    break startup, so the statement is attempted inside an exception handler: if
+              --    legacy duplicates exist the migration falls back to a plain (non-unique) index
+              --    and RAISEs a WARNING naming the follow-up. The application-level check in
+              --    GeneralLedgerEntryService holds either way. No ledger rows are ever deleted
+              --    here — de-duplicating books is an accounting decision, not a migration.
+              -- ───────────────────────────────────────────────────────────────────────────────
+
+              -- 1. Widen reference_id (idempotent; tolerates the column already being VARCHAR).
+              DO $$
+              DECLARE
+                  v_type text;
+                  v_len  int;
+              BEGIN
+                  SELECT data_type, character_maximum_length
+                    INTO v_type, v_len
+                    FROM information_schema.columns
+                   WHERE table_schema = current_schema()
+                     AND table_name   = 'general_ledger_entry'
+                     AND column_name  = 'reference_id';
+
+                  IF v_type IS NULL THEN
+                      RAISE NOTICE 'general_ledger_entry.reference_id not found - skipping widen';
+                  ELSIF v_type <> 'character varying' OR v_len IS NULL OR v_len < 100 THEN
+                      EXECUTE 'ALTER TABLE general_ledger_entry '
+                           || 'ALTER COLUMN reference_id TYPE VARCHAR(100) USING reference_id::VARCHAR';
+                  END IF;
+              END $$;
+
+              COMMENT ON COLUMN general_ledger_entry.reference_id IS
+                  'Source document identifier (invoice id or invoice code). VARCHAR so codes like INV/001 fit.';
+
+              -- 2. Idempotency index: unique where possible, plain index as a safe fallback.
+              DO $$
+              BEGIN
+                  CREATE UNIQUE INDEX IF NOT EXISTS ux_gle_reference_account
+                      ON general_ledger_entry (community_id, reference_type, reference_id, account_code)
+                      WHERE reference_type IS NOT NULL AND reference_id IS NOT NULL;
+              EXCEPTION
+                  WHEN unique_violation THEN
+                      RAISE WARNING 'general_ledger_entry already contains duplicate '
+                                    '(community_id, reference_type, reference_id, account_code) rows; '
+                                    'created a NON-UNIQUE index instead. De-duplicate the ledger and then '
+                                    'create ux_gle_reference_account manually.';
+                      CREATE INDEX IF NOT EXISTS idx_gle_reference_account
+                          ON general_ledger_entry (community_id, reference_type, reference_id, account_code);
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS ux_gle_reference_account;
+              DROP INDEX IF EXISTS idx_gle_reference_account;
+
+  - changeSet:
+      id: "202612230411-016-v508__backfill_finance_invoice_community_id"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V508__backfill_finance_invoice_community_id.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ─────────────────────────────────────────────────────────────────────────────
+              -- V508: One-time SQL backfill for pre-V502 finance_invoice records where community_id IS NULL.
+              --
+              -- V502 added community_id to finance_invoice, but left pre-existing rows as NULL.
+              -- This migration attributes pre-existing records:
+              -- 1. Derive community_id from app_user via customer_id where matched.
+              -- 2. Fall back to default community (1) for any remaining NULL records.
+              -- ─────────────────────────────────────────────────────────────────────────────
+
+              UPDATE finance_invoice fi
+                 SET community_id = COALESCE(
+                     (SELECT au.community_id FROM manacommunity.app_user au WHERE au.id = fi.customer_id AND au.community_id IS NOT NULL),
+                     1
+                 )
+               WHERE fi.community_id IS NULL;
+
+              -- Keep envers audit table in sync if present
+              DO $$
+              BEGIN
+                  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'finance_invoice_aud' AND column_name = 'community_id') THEN
+                      UPDATE finance_invoice_aud fia
+                         SET community_id = COALESCE(
+                             (SELECT fi.community_id FROM finance_invoice fi WHERE fi.id = fia.id),
+                             1
+                         )
+                       WHERE fia.community_id IS NULL;
+                  END IF;
+              END $$;
+
+              DO $$
+              DECLARE
+                  total_count BIGINT;
+                  null_count  BIGINT;
+              BEGIN
+                  SELECT count(*) INTO total_count FROM finance_invoice;
+                  SELECT count(*) INTO null_count FROM finance_invoice WHERE community_id IS NULL;
+                  RAISE NOTICE 'V508: finance_invoice backfill complete. Total=%, Remaining NULL=%', total_count, null_count;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230411-017-v509__business_revenue_and_module_finance"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V509__business_revenue_and_module_finance.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ─────────────────────────────────────────────────────────────────────────────
+              -- V509: Create business_module_finance_daily and community_saas_subscription.
+              --
+              -- V100 and V101 were previously defined with version numbers < 115, but databases
+              -- baselined at V115 skip migrations <= 115. This migration ensures both tables are
+              -- created on all existing environments.
+              -- ─────────────────────────────────────────────────────────────────────────────
+
+              CREATE TABLE IF NOT EXISTS community_saas_subscription (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES community(id),
+                  external_reference VARCHAR(120) UNIQUE,
+                  plan_code VARCHAR(60) NOT NULL,
+                  plan_name VARCHAR(120) NOT NULL,
+                  recurring_amount NUMERIC(14,2) NOT NULL CHECK (recurring_amount >= 0),
+                  billing_period_months INTEGER NOT NULL CHECK (billing_period_months IN (1, 3, 6, 12)),
+                  status VARCHAR(20) NOT NULL CHECK (status IN ('ACTIVE','TRIALING','PAST_DUE','PAUSED','CANCELLED','EXPIRED')),
+                  current_period_start DATE NOT NULL,
+                  current_period_end DATE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CHECK (current_period_end IS NULL OR current_period_end >= current_period_start)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_community_saas_subscription_status_period
+                  ON community_saas_subscription(status, current_period_end);
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_community_saas_subscription_active_community
+                  ON community_saas_subscription(community_id)
+                  WHERE status IN ('ACTIVE','TRIALING','PAST_DUE');
+
+              CREATE TABLE IF NOT EXISTS business_module_finance_daily (
+                  id BIGSERIAL PRIMARY KEY,
+                  module_code VARCHAR(60) NOT NULL,
+                  report_date DATE NOT NULL,
+                  commission_revenue NUMERIC(14,2) NOT NULL,
+                  direct_cost NUMERIC(14,2) NOT NULL,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_business_module_finance_daily UNIQUE (module_code, report_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_business_module_finance_daily_date
+                  ON business_module_finance_daily(report_date);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS business_module_finance_daily CASCADE;
+              DROP TABLE IF EXISTS community_saas_subscription CASCADE;
+
+  - changeSet:
+      id: "202612230411-018-v511__finance_invoice_aud_community_id"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V511__finance_invoice_aud_community_id.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- V511__finance_invoice_aud_community_id.sql
+              -- Align Hibernate Envers audit table finance_invoice_aud with FinanceInvoice:
+              -- Adds community_id and payment_recorded_at (introduced to base table in V502).
+              -- =============================================================================
+
+              ALTER TABLE IF EXISTS finance_invoice_aud
+                  ADD COLUMN IF NOT EXISTS community_id        BIGINT,
+                  ADD COLUMN IF NOT EXISTS payment_recorded_at TIMESTAMP;
+
+              CREATE INDEX IF NOT EXISTS idx_finance_invoice_aud_community
+                  ON finance_invoice_aud (community_id);
+
+              -- Backfill community_id in finance_invoice_aud from finance_invoice where matched
+              UPDATE finance_invoice_aud fia
+                 SET community_id = COALESCE(
+                     (SELECT fi.community_id FROM finance_invoice fi WHERE fi.id = fia.id),
+                     1
+                 )
+               WHERE fia.community_id IS NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_finance_invoice_aud_community;
+              ALTER TABLE finance_invoice_aud DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE finance_invoice_aud DROP COLUMN IF EXISTS payment_recorded_at;
+
+  - changeSet:
+      id: "202612230411-019-v549__billing_run_idempotency"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V549__billing_run_idempotency.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V549: Idempotency key for billing runs — prevents duplicate charges on restart.
+              -- Key = scheduleId_periodStart_runType (or noscheduled_periodStart_runType).
+
+              ALTER TABLE cfbos_billing_run
+                  ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(100);
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_billing_run_idempotency
+                  ON cfbos_billing_run (idempotency_key)
+                  WHERE idempotency_key IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_billing_run_idempotency;
+              ALTER TABLE cfbos_billing_run DROP COLUMN IF EXISTS idempotency_key;
+
+  - changeSet:
+      id: "202612230411-020-v550__journal_entry_idempotency"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V550__journal_entry_idempotency.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V550: Partial unique index on journal entries so a retry of the same source document
+              -- cannot create a second posted entry. Only applies when all three source fields are set.
+
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_journal_entry_source
+                  ON cfbos_journal_entry (source_module, source_document_type, source_document_id)
+                  WHERE source_module IS NOT NULL
+                    AND source_document_type IS NOT NULL
+                    AND source_document_id IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_journal_entry_source;
+
+  - changeSet:
+      id: "202612230411-021-v552__cfbos_community_scoping"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V552__cfbos_community_scoping.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V552: Add community_id to CFBOS fiscal years, accounts, and cost centres so each
+              -- community can maintain its own chart of accounts and fiscal calendar independently.
+              -- Existing rows get community_id = NULL (treated as "unscoped / global" by the app).
+
+              -- fiscal year
+              ALTER TABLE cfbos_fiscal_year ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE cfbos_fiscal_year DROP CONSTRAINT IF EXISTS cfbos_fiscal_year_name_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_fiscal_year_community_name
+                  ON cfbos_fiscal_year (community_id, name)
+                  WHERE community_id IS NOT NULL;
+
+              -- account
+              ALTER TABLE cfbos_account ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE cfbos_account DROP CONSTRAINT IF EXISTS cfbos_account_code_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_account_community_code
+                  ON cfbos_account (community_id, code)
+                  WHERE community_id IS NOT NULL;
+              -- keep a separate unique index for legacy global (NULL community) accounts
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_account_global_code
+                  ON cfbos_account (code)
+                  WHERE community_id IS NULL;
+
+              -- cost centre
+              ALTER TABLE cfbos_cost_center ADD COLUMN IF NOT EXISTS community_id BIGINT;
+              ALTER TABLE cfbos_cost_center DROP CONSTRAINT IF EXISTS cfbos_cost_center_code_key;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_cost_center_community_code
+                  ON cfbos_cost_center (community_id, code)
+                  WHERE community_id IS NOT NULL;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_cost_center_global_code
+                  ON cfbos_cost_center (code)
+                  WHERE community_id IS NULL;
+
+              -- indexes for filtering by community
+              CREATE INDEX IF NOT EXISTS idx_fiscal_year_community   ON cfbos_fiscal_year (community_id);
+              CREATE INDEX IF NOT EXISTS idx_account_community       ON cfbos_account     (community_id);
+              CREATE INDEX IF NOT EXISTS idx_cost_center_community   ON cfbos_cost_center (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS uq_fiscal_year_community_name;
+              DROP INDEX IF EXISTS uq_account_community_code;
+              DROP INDEX IF EXISTS uq_account_global_code;
+              DROP INDEX IF EXISTS uq_cost_center_community_code;
+              DROP INDEX IF EXISTS uq_cost_center_global_code;
+              DROP INDEX IF EXISTS idx_fiscal_year_community;
+              DROP INDEX IF EXISTS idx_account_community;
+              DROP INDEX IF EXISTS idx_cost_center_community;
+              ALTER TABLE cfbos_fiscal_year DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE cfbos_account DROP COLUMN IF EXISTS community_id;
+              ALTER TABLE cfbos_cost_center DROP COLUMN IF EXISTS community_id;
+
+  - changeSet:
+      id: "202612230411-022-v559__cfbos_account_cost_center_flag"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V559__cfbos_account_cost_center_flag.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Adds a flag to enforce cost-centre tagging on specific accounts.
+              ALTER TABLE cfbos_account
+                  ADD COLUMN IF NOT EXISTS requires_cost_center BOOLEAN NOT NULL DEFAULT FALSE;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE cfbos_account DROP COLUMN IF EXISTS requires_cost_center;
+
+  - changeSet:
+      id: "202612230411-023-v560__cfbos_invoice_payment_allocation"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V560__cfbos_invoice_payment_allocation.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: cfbos_invoice_payment_allocation
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Maps portions of a payment to individual invoices for partial-payment support.
+              CREATE TABLE IF NOT EXISTS cfbos_invoice_payment_allocation (
+                  id               BIGSERIAL PRIMARY KEY,
+                  payment_id       BIGINT         NOT NULL,
+                  invoice_id       BIGINT         NOT NULL,
+                  allocated_amount DECIMAL(18, 2) NOT NULL,
+                  allocation_date  DATE           NOT NULL,
+                  notes            VARCHAR(500),
+                  created_by       BIGINT,
+                  created_at       TIMESTAMP      NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ipa_payment ON cfbos_invoice_payment_allocation (payment_id);
+              CREATE INDEX IF NOT EXISTS idx_ipa_invoice ON cfbos_invoice_payment_allocation (invoice_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cfbos_invoice_payment_allocation CASCADE;
+
+  - changeSet:
+      id: "202612230411-024-v561__cfbos_bank_reconciliation"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V561__cfbos_bank_reconciliation.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Bank reconciliation header and statement lines.
+              CREATE TABLE IF NOT EXISTS cfbos_bank_reconciliation (
+                  id                        BIGSERIAL PRIMARY KEY,
+                  bank_account_id           BIGINT         NOT NULL,
+                  community_id              BIGINT,
+                  period_start              DATE           NOT NULL,
+                  period_end                DATE           NOT NULL,
+                  opening_balance           DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                  closing_balance_per_bank  DECIMAL(18, 2) NOT NULL DEFAULT 0,
+                  closing_balance_per_books DECIMAL(18, 2),
+                  unreconciled_difference   DECIMAL(18, 2) DEFAULT 0,
+                  status                    VARCHAR(20)    NOT NULL DEFAULT 'DRAFT',
+                  completed_by              BIGINT,
+                  completed_at              TIMESTAMP,
+                  created_by                BIGINT,
+                  created_at                TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at                TIMESTAMP      NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_br_account_period UNIQUE (bank_account_id, period_start, period_end)
+              );
+
+              CREATE TABLE IF NOT EXISTS cfbos_bank_reconciliation_line (
+                  id                       BIGSERIAL PRIMARY KEY,
+                  reconciliation_id        BIGINT         NOT NULL,
+                  transaction_ref          VARCHAR(100),
+                  transaction_date         DATE           NOT NULL,
+                  amount                   DECIMAL(18, 2) NOT NULL,
+                  description              VARCHAR(500),
+                  matched_journal_entry_id BIGINT,
+                  status                   VARCHAR(20)    NOT NULL DEFAULT 'UNMATCHED',
+                  exception_note           VARCHAR(500),
+                  created_at               TIMESTAMP      NOT NULL DEFAULT NOW(),
+                  updated_at               TIMESTAMP      NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT fk_brl_reconciliation FOREIGN KEY (reconciliation_id) REFERENCES cfbos_bank_reconciliation (id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_brl_reconciliation ON cfbos_bank_reconciliation_line (reconciliation_id);
+              CREATE INDEX IF NOT EXISTS idx_brl_journal_entry  ON cfbos_bank_reconciliation_line (matched_journal_entry_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS cfbos_bank_reconciliation_line CASCADE;
+              DROP TABLE IF EXISTS cfbos_bank_reconciliation CASCADE;
+
+  - changeSet:
+      id: "202612230411-025-v580__personal_finance_receipts_and_bill_parity"
+      author: "mana-community-dev"
+      labels: "finance,erp,wallet,v2.1"
+      context: "default"
+      comment: "Sync from service V580__personal_finance_receipts_and_bill_parity.sql"
+      logicalFilePath: "db/changelog/domains/finance/tables/202612230411-finance-erp-personal-wallet.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: personal_finance_receipts
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Personal Finance Receipts & Bill Parity Hardening
+
+              CREATE TABLE IF NOT EXISTS personal_finance_receipts (
+                  id VARCHAR(64) PRIMARY KEY,
+                  user_id BIGINT NOT NULL,
+                  transaction_id VARCHAR(64),
+                  name VARCHAR(255) NOT NULL,
+                  image_url VARCHAR(1000) NOT NULL,
+                  amount NUMERIC(15, 2),
+                  receipt_date DATE,
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pf_receipts_user ON personal_finance_receipts(user_id);
+              CREATE INDEX IF NOT EXISTS idx_pf_receipts_tx ON personal_finance_receipts(transaction_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS personal_finance_receipts CASCADE;

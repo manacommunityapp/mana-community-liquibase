@@ -1,0 +1,531 @@
+databaseChangeLog:
+  # HRM Contractors, Geofence Biometrics, Attendance Selfies, Statutory Payroll & Reminders (V516-V745)
+
+  - changeSet:
+      id: "202612230370-001-v516__cwms_and_timeguard_truein_parity"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V516__cwms_and_timeguard_truein_parity.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V516: Truein Parity: Contractor Workforce Management (CWMS) & AI TimeGuard
+              -- ============================================================================
+
+              -- 1. Contractor Agencies Table
+              CREATE TABLE IF NOT EXISTS hr_contractor_agency (
+                  id BIGSERIAL PRIMARY KEY,
+                  organization_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  agency_name VARCHAR(150) NOT NULL,
+                  agency_code VARCHAR(50) UNIQUE NOT NULL,
+                  contact_person VARCHAR(100) NOT NULL,
+                  phone VARCHAR(20) NOT NULL,
+                  email VARCHAR(100),
+                  gst_number VARCHAR(30),
+                  billing_rate_per_hour NUMERIC(10, 2) DEFAULT 180.00,
+                  max_headcount_quota INT DEFAULT 20,
+                  allocated_gates TEXT[],
+                  service_categories TEXT[],
+                  compliance_status VARCHAR(30) DEFAULT 'COMPLIANT',
+                  is_active BOOLEAN DEFAULT TRUE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hr_contractor_agency_org ON hr_contractor_agency(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_hr_contractor_agency_comm ON hr_contractor_agency(community_id);
+
+              -- 2. Contractor Workers Table
+              CREATE TABLE IF NOT EXISTS hr_contractor_worker (
+                  id BIGSERIAL PRIMARY KEY,
+                  agency_id BIGINT REFERENCES hr_contractor_agency(id) ON DELETE CASCADE,
+                  organization_id BIGINT NOT NULL,
+                  worker_code VARCHAR(50) UNIQUE NOT NULL,
+                  full_name VARCHAR(120) NOT NULL,
+                  phone VARCHAR(20),
+                  category VARCHAR(60),
+                  deployed_site VARCHAR(120),
+                  shift_name VARCHAR(60),
+                  face_embedding_hash VARCHAR(256),
+                  kyc_verified BOOLEAN DEFAULT FALSE,
+                  dpdp_consent_signed BOOLEAN DEFAULT FALSE,
+                  safety_training_passed BOOLEAN DEFAULT FALSE,
+                  status VARCHAR(30) DEFAULT 'ACTIVE',
+                  last_punch_time TIMESTAMP WITH TIME ZONE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hr_contractor_worker_agency ON hr_contractor_worker(agency_id);
+              CREATE INDEX IF NOT EXISTS idx_hr_contractor_worker_code ON hr_contractor_worker(worker_code);
+
+              -- 3. AI TimeGuard Anomalies Table
+              CREATE TABLE IF NOT EXISTS hr_timeguard_anomaly (
+                  id VARCHAR(64) PRIMARY KEY,
+                  organization_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  anomaly_type VARCHAR(50) NOT NULL,
+                  severity VARCHAR(20) NOT NULL,
+                  person_name VARCHAR(120),
+                  person_role VARCHAR(60),
+                  agency_name VARCHAR(150),
+                  gate_location VARCHAR(100) NOT NULL,
+                  confidence_score NUMERIC(5, 4),
+                  forensic_details TEXT,
+                  status VARCHAR(30) DEFAULT 'FLAGGED',
+                  action_taken TEXT,
+                  event_timestamp TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hr_timeguard_org ON hr_timeguard_anomaly(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_hr_timeguard_status ON hr_timeguard_anomaly(status);
+
+              -- 4. Turnstile Offline Punch Idempotency Cache
+              CREATE TABLE IF NOT EXISTS hr_turnstile_offline_punch (
+                  punch_uuid VARCHAR(64) PRIMARY KEY,
+                  turnstile_identifier VARCHAR(60) NOT NULL,
+                  face_embedding_hash VARCHAR(256) NOT NULL,
+                  punch_type VARCHAR(30) NOT NULL,
+                  confidence_score NUMERIC(5, 4),
+                  device_timestamp TIMESTAMP WITH TIME ZONE NOT NULL,
+                  synced_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                  decision VARCHAR(30) NOT NULL
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS hr_turnstile_offline_punch CASCADE;
+              DROP TABLE IF EXISTS hr_timeguard_anomaly CASCADE;
+              DROP TABLE IF EXISTS hr_contractor_worker CASCADE;
+              DROP TABLE IF EXISTS hr_contractor_agency CASCADE;
+
+  - changeSet:
+      id: "202612230370-002-v522__ensure_hr_offers_numeric"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V522__ensure_hr_offers_numeric.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V522: Ensure hr_offers.offered_salary remains NUMERIC(14,2)
+              -- Fixes databases where SchemaConstraintPatcher's legacy V335 block reverted
+              -- offered_salary back to DOUBLE PRECISION after V520.
+              -- ============================================================================
+
+              DO $$
+              BEGIN
+                  IF to_regclass('manacommunity.hr_offers') IS NOT NULL
+                     AND EXISTS (
+                         SELECT 1
+                         FROM information_schema.columns
+                         WHERE table_schema = 'manacommunity'
+                           AND table_name = 'hr_offers'
+                           AND column_name = 'offered_salary'
+                           AND data_type IN ('double precision', 'real')
+                     ) THEN
+                      ALTER TABLE manacommunity.hr_offers
+                          ALTER COLUMN offered_salary TYPE NUMERIC(14,2)
+                          USING ROUND(offered_salary::numeric, 2);
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230370-003-v650__attendance_selfie"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V650__attendance_selfie.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Keeps the selfie taken with an attendance punch.
+              ALTER TABLE hr_attendance_logs ADD COLUMN IF NOT EXISTS selfie_media_id VARCHAR(64);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE hr_attendance_logs DROP COLUMN IF EXISTS selfie_media_id;
+
+  - changeSet:
+      id: "202612230370-004-v671__contractor_punch"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V671__contractor_punch.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: hr_contractor_punch
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Gate entry and exit records for contractor workers.
+              CREATE TABLE IF NOT EXISTS hr_contractor_punch (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  worker_id BIGINT NOT NULL REFERENCES hr_contractor_worker(id) ON DELETE CASCADE,
+                  direction VARCHAR(3) NOT NULL,
+                  punched_at TIMESTAMP NOT NULL,
+                  punched_by BIGINT NOT NULL
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hr_contractor_punch_community ON hr_contractor_punch (community_id, punched_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS hr_contractor_punch CASCADE;
+
+  - changeSet:
+      id: "202612230370-005-v680__biometric_geofence_and_attestation"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V680__biometric_geofence_and_attestation.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- ============================================================================
+              -- V520: Multi-Site Polygon/Circle Geofencing, Kiosk Attestation & TimeGuard Stats
+              -- ============================================================================
+
+              CREATE TABLE IF NOT EXISTS hr_attendance_zone (
+                  id BIGSERIAL PRIMARY KEY,
+                  organization_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  zone_name VARCHAR(120) NOT NULL,
+                  zone_type VARCHAR(20) NOT NULL DEFAULT 'CIRCLE', -- CIRCLE | POLYGON
+                  latitude DOUBLE PRECISION,
+                  longitude DOUBLE PRECISION,
+                  radius_meters INT,
+                  polygon_vertices_json TEXT, -- JSON array of [lat, lng] pairs
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_hr_att_zone_org ON hr_attendance_zone(organization_id);
+              CREATE INDEX IF NOT EXISTS idx_hr_att_zone_comm ON hr_attendance_zone(community_id);
+
+              CREATE TABLE IF NOT EXISTS biometric_kiosk_device (
+                  id BIGSERIAL PRIMARY KEY,
+                  device_id VARCHAR(120) UNIQUE NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  turnstile_identifier VARCHAR(100) NOT NULL,
+                  device_name VARCHAR(150) NOT NULL,
+                  hmac_secret VARCHAR(128) NOT NULL,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+                  attested_by_user_id BIGINT,
+                  last_seen_at TIMESTAMP WITH TIME ZONE,
+                  created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bio_kiosk_comm ON biometric_kiosk_device(community_id);
+              CREATE INDEX IF NOT EXISTS idx_bio_kiosk_turnstile ON biometric_kiosk_device(turnstile_identifier);
+
+              ALTER TABLE hr_contractor_worker
+                  ADD COLUMN IF NOT EXISTS biometric_enrollment_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS embedding_vector_b64 TEXT;
+
+              ALTER TABLE hr_timeguard_anomaly
+                  ADD COLUMN IF NOT EXISTS estimated_loss_amount NUMERIC(10, 2) DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+
+              ALTER TABLE hr_turnstile_offline_punch
+                  ADD COLUMN IF NOT EXISTS device_id VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS device_signature VARCHAR(128),
+                  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS biometric_kiosk_device CASCADE;
+              DROP TABLE IF EXISTS hr_attendance_zone CASCADE;
+              ALTER TABLE hr_contractor_worker DROP COLUMN IF EXISTS biometric_enrollment_id;
+              ALTER TABLE hr_contractor_worker DROP COLUMN IF EXISTS embedding_vector_b64;
+              ALTER TABLE hr_timeguard_anomaly DROP COLUMN IF EXISTS estimated_loss_amount;
+              ALTER TABLE hr_timeguard_anomaly DROP COLUMN IF EXISTS latitude;
+              ALTER TABLE hr_timeguard_anomaly DROP COLUMN IF EXISTS longitude;
+              ALTER TABLE hr_turnstile_offline_punch DROP COLUMN IF EXISTS device_id;
+              ALTER TABLE hr_turnstile_offline_punch DROP COLUMN IF EXISTS device_signature;
+              ALTER TABLE hr_turnstile_offline_punch DROP COLUMN IF EXISTS latitude;
+              ALTER TABLE hr_turnstile_offline_punch DROP COLUMN IF EXISTS longitude;
+
+  - changeSet:
+      id: "202612230370-006-v744__hr_statutory_payroll"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V744__hr_statutory_payroll.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- HRM statutory payroll: employee statutory/bank profile, org payroll state, PT and income-tax tables,
+              -- tax declarations, and payslip audit columns, plus seed rates.
+              -- The seeded PT slabs and income-tax slabs are the published rates as understood in Dec 2026.
+              -- They MUST be reviewed by a chartered accountant before payroll is run on them. They are data:
+              -- correct a rate with a later migration or an admin update, never in code.
+              ALTER TABLE hr_organizations
+                  ADD COLUMN IF NOT EXISTS payroll_state_code VARCHAR(5),
+                  ADD COLUMN IF NOT EXISTS pf_restrict_to_wage_ceiling BOOLEAN NOT NULL DEFAULT TRUE;
+
+              ALTER TABLE hr_employees
+                  ADD COLUMN IF NOT EXISTS gender VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS work_state_code VARCHAR(5),
+                  ADD COLUMN IF NOT EXISTS tax_regime VARCHAR(10) NOT NULL DEFAULT 'NEW',
+                  ADD COLUMN IF NOT EXISTS pf_applicable BOOLEAN NOT NULL DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS pan_number VARCHAR(512),
+                  ADD COLUMN IF NOT EXISTS uan_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS esic_number VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS bank_account_name VARCHAR(150),
+                  ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(512),
+                  ADD COLUMN IF NOT EXISTS bank_ifsc VARCHAR(11);
+
+              ALTER TABLE hr_payslips
+                  ADD COLUMN IF NOT EXISTS pf_wage NUMERIC(14,2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS tax_regime VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS projected_annual_taxable NUMERIC(14,2),
+                  ADD COLUMN IF NOT EXISTS projected_annual_tax NUMERIC(14,2),
+                  ADD COLUMN IF NOT EXISTS tds_basis VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS pt_basis VARCHAR(10);
+
+              CREATE TABLE IF NOT EXISTS hr_professional_tax_slabs (
+                  id BIGSERIAL PRIMARY KEY,
+                  state_code VARCHAR(5) NOT NULL,
+                  gender VARCHAR(10),
+                  min_monthly_gross NUMERIC(14,2) NOT NULL,
+                  max_monthly_gross NUMERIC(14,2),
+                  monthly_tax NUMERIC(10,2) NOT NULL,
+                  february_tax NUMERIC(10,2),
+                  effective_from DATE NOT NULL,
+                  is_active BOOLEAN NOT NULL DEFAULT TRUE
+              );
+              CREATE INDEX IF NOT EXISTS idx_hr_pt_slabs_state ON hr_professional_tax_slabs(state_code, is_active);
+
+              CREATE TABLE IF NOT EXISTS hr_income_tax_slabs (
+                  id BIGSERIAL PRIMARY KEY,
+                  financial_year VARCHAR(7) NOT NULL,
+                  regime VARCHAR(10) NOT NULL,
+                  lower_limit NUMERIC(14,2) NOT NULL,
+                  upper_limit NUMERIC(14,2),
+                  rate NUMERIC(6,4) NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_hr_it_slabs_fy ON hr_income_tax_slabs(financial_year, regime);
+
+              CREATE TABLE IF NOT EXISTS hr_income_tax_rules (
+                  id BIGSERIAL PRIMARY KEY,
+                  financial_year VARCHAR(7) NOT NULL,
+                  regime VARCHAR(10) NOT NULL,
+                  standard_deduction NUMERIC(14,2) NOT NULL,
+                  rebate_income_limit NUMERIC(14,2) NOT NULL,
+                  rebate_max NUMERIC(14,2) NOT NULL,
+                  rebate_marginal_relief BOOLEAN NOT NULL DEFAULT FALSE,
+                  cess_rate NUMERIC(6,4) NOT NULL,
+                  max_80c NUMERIC(14,2),
+                  max_home_loan_interest NUMERIC(14,2),
+                  CONSTRAINT uq_hr_it_rules UNIQUE (financial_year, regime)
+              );
+
+              CREATE TABLE IF NOT EXISTS hr_tax_declarations (
+                  id BIGSERIAL PRIMARY KEY,
+                  organization_id BIGINT NOT NULL,
+                  employee_id BIGINT NOT NULL REFERENCES hr_employees(id),
+                  financial_year VARCHAR(7) NOT NULL,
+                  section_80c NUMERIC(14,2) DEFAULT 0,
+                  section_80d NUMERIC(14,2) DEFAULT 0,
+                  hra_exemption NUMERIC(14,2) DEFAULT 0,
+                  home_loan_interest NUMERIC(14,2) DEFAULT 0,
+                  other_deductions NUMERIC(14,2) DEFAULT 0,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP,
+                  CONSTRAINT uq_hr_tax_decl UNIQUE (employee_id, financial_year)
+              );
+
+              -- ---------------------------------------------------------------------------------------------
+              -- Professional tax slabs (monthly gross, both ends inclusive). Rows with NULL gender apply to
+              -- everyone without a gender-specific row. Tamil Nadu (half-yearly PT) is not supported yet.
+              -- ---------------------------------------------------------------------------------------------
+              INSERT INTO hr_professional_tax_slabs (state_code, gender, min_monthly_gross, max_monthly_gross, monthly_tax, february_tax, effective_from) VALUES
+               ('TG', NULL,     0.00, 15000.00,   0.00, NULL, DATE '2025-04-01'),
+               ('TG', NULL, 15000.01, 20000.00, 150.00, NULL, DATE '2025-04-01'),
+               ('TG', NULL, 20000.01,     NULL, 200.00, NULL, DATE '2025-04-01'),
+               ('AP', NULL,     0.00, 15000.00,   0.00, NULL, DATE '2025-04-01'),
+               ('AP', NULL, 15000.01, 20000.00, 150.00, NULL, DATE '2025-04-01'),
+               ('AP', NULL, 20000.01,     NULL, 200.00, NULL, DATE '2025-04-01'),
+               ('KA', NULL,     0.00, 24999.99,   0.00, NULL, DATE '2025-04-01'),
+               ('KA', NULL, 25000.00,     NULL, 200.00, 300.00, DATE '2025-04-01'),
+               ('MH', NULL,     0.00,  7500.00,   0.00, NULL, DATE '2025-04-01'),
+               ('MH', NULL,  7500.01, 10000.00, 175.00, NULL, DATE '2025-04-01'),
+               ('MH', NULL, 10000.01,     NULL, 200.00, 300.00, DATE '2025-04-01'),
+               ('MH', 'FEMALE',  0.00, 25000.00,   0.00, NULL, DATE '2025-04-01'),
+               ('MH', 'FEMALE', 25000.01,  NULL, 200.00, 300.00, DATE '2025-04-01'),
+               ('WB', NULL,     0.00, 10000.00,   0.00, NULL, DATE '2025-04-01'),
+               ('WB', NULL, 10000.01, 15000.00, 110.00, NULL, DATE '2025-04-01'),
+               ('WB', NULL, 15000.01, 25000.00, 130.00, NULL, DATE '2025-04-01'),
+               ('WB', NULL, 25000.01, 40000.00, 150.00, NULL, DATE '2025-04-01'),
+               ('WB', NULL, 40000.01,     NULL, 200.00, NULL, DATE '2025-04-01'),
+               ('GJ', NULL,     0.00, 11999.99,   0.00, NULL, DATE '2025-04-01'),
+               ('GJ', NULL, 12000.00,     NULL, 200.00, NULL, DATE '2025-04-01');
+
+              -- ---------------------------------------------------------------------------------------------
+              -- Income-tax slabs and rules for salaried individuals below 60. Surcharge (income above
+              -- Rs 50 lakh) is not applied by the payroll engine. Add each new financial year's rows before
+              -- its April payroll; with no rows for a year, TDS falls back to the salary structure's amount.
+              -- ---------------------------------------------------------------------------------------------
+              INSERT INTO hr_income_tax_slabs (financial_year, regime, lower_limit, upper_limit, rate)
+              SELECT fy, 'NEW', lower_limit, upper_limit, rate FROM (VALUES ('2025-26'), ('2026-27')) AS y(fy)
+              CROSS JOIN (VALUES
+                (      0.00,  400000.00, 0.0000),
+                ( 400000.00,  800000.00, 0.0500),
+                ( 800000.00, 1200000.00, 0.1000),
+                (1200000.00, 1600000.00, 0.1500),
+                (1600000.00, 2000000.00, 0.2000),
+                (2000000.00, 2400000.00, 0.2500),
+                (2400000.00,       NULL, 0.3000)) AS s(lower_limit, upper_limit, rate);
+
+              INSERT INTO hr_income_tax_slabs (financial_year, regime, lower_limit, upper_limit, rate)
+              SELECT fy, 'OLD', lower_limit, upper_limit, rate FROM (VALUES ('2025-26'), ('2026-27')) AS y(fy)
+              CROSS JOIN (VALUES
+                (      0.00,  250000.00, 0.0000),
+                ( 250000.00,  500000.00, 0.0500),
+                ( 500000.00, 1000000.00, 0.2000),
+                (1000000.00,       NULL, 0.3000)) AS s(lower_limit, upper_limit, rate);
+
+              INSERT INTO hr_income_tax_rules (financial_year, regime, standard_deduction, rebate_income_limit, rebate_max,
+                                               rebate_marginal_relief, cess_rate, max_80c, max_home_loan_interest) VALUES
+               ('2025-26', 'NEW', 75000.00, 1200000.00, 60000.00, TRUE,  0.0400, NULL, NULL),
+               ('2026-27', 'NEW', 75000.00, 1200000.00, 60000.00, TRUE,  0.0400, NULL, NULL),
+               ('2025-26', 'OLD', 50000.00,  500000.00, 12500.00, FALSE, 0.0400, 150000.00, 200000.00),
+               ('2026-27', 'OLD', 50000.00,  500000.00, 12500.00, FALSE, 0.0400, 150000.00, 200000.00);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS hr_tax_declarations CASCADE;
+              DROP TABLE IF EXISTS hr_income_tax_rules CASCADE;
+              DROP TABLE IF EXISTS hr_income_tax_slabs CASCADE;
+              DROP TABLE IF EXISTS hr_professional_tax_slabs CASCADE;
+              ALTER TABLE hr_organizations DROP COLUMN IF EXISTS payroll_state_code;
+              ALTER TABLE hr_organizations DROP COLUMN IF EXISTS pf_restrict_to_wage_ceiling;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS gender;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS work_state_code;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS tax_regime;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS pf_applicable;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS pan_number;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS uan_number;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS esic_number;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS bank_account_name;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS bank_account_number;
+              ALTER TABLE hr_employees DROP COLUMN IF EXISTS bank_ifsc;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS pf_wage;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS tax_regime;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS projected_annual_taxable;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS projected_annual_tax;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS tds_basis;
+              ALTER TABLE hr_payslips DROP COLUMN IF EXISTS pt_basis;
+
+  - changeSet:
+      id: "202612230370-007-v745__hr_notification_reminders"
+      author: "mana-community-dev"
+      labels: "hrm,payroll,biometric,v2.1"
+      context: "default"
+      comment: "Sync from service V745__hr_notification_reminders.sql"
+      logicalFilePath: "db/changelog/domains/hrm/tables/202612230370-hrm-contractors-geofence-statutory.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- HR notifications: remember which time-based reminders went out so each is sent once.
+              ALTER TABLE hr_employee_shifts
+                  ADD COLUMN IF NOT EXISTS missed_check_in_alerted_at TIMESTAMP;
+
+              ALTER TABLE hr_employee_documents
+                  ADD COLUMN IF NOT EXISTS expiry_reminder_stage INTEGER NOT NULL DEFAULT 0;
+
+              CREATE INDEX IF NOT EXISTS idx_hr_employee_shifts_date_unalerted
+                  ON hr_employee_shifts (shift_date) WHERE missed_check_in_alerted_at IS NULL;
+
+              CREATE INDEX IF NOT EXISTS idx_hr_employee_documents_expiry
+                  ON hr_employee_documents (expiry_date) WHERE expiry_date IS NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_hr_employee_shifts_date_unalerted;
+              DROP INDEX IF EXISTS idx_hr_employee_documents_expiry;
+              ALTER TABLE hr_employee_shifts DROP COLUMN IF EXISTS missed_check_in_alerted_at;
+              ALTER TABLE hr_employee_documents DROP COLUMN IF EXISTS expiry_reminder_stage;

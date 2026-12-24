@@ -1,0 +1,90 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280311-clubhouse-guest-passes"
+      author: "mana-community-dev"
+      labels: "clubhouse,tables,passes,v1.0"
+      context: "default"
+      comment: "Create facility monthly quotas, dynamic pricing rules, society holidays, and turnstile QR passes"
+      logicalFilePath: "db/changelog/domains/clubhouse/tables/202611280311-clubhouse-guest-passes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: clubhouse
+                tableName: facility_monthly_quotas
+      changes:
+        - createTable:
+            schemaName: clubhouse
+            tableName: facility_monthly_quotas
+            columns:
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: facility_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: billing_month, type: CHAR(7), constraints: { nullable: false } }
+              - column: { name: free_limit, type: SMALLINT, defaultValueNumeric: 2, constraints: { nullable: false } }
+              - column: { name: free_consumed, type: SMALLINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: free_reserved, type: SMALLINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: guest_pass_pricing_rules
+            columns:
+              - column: { name: rule_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_guest_pricing_rules } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: facility_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: day_category, type: VARCHAR(20), constraints: { nullable: false } }
+              - column: { name: unit_price_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: gst_bps, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: effective_from, type: DATE, constraints: { nullable: false } }
+              - column: { name: effective_to, type: DATE }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: society_holidays
+            columns:
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: holiday_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: holiday_name, type: VARCHAR(120), constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: guest_access_passes
+            columns:
+              - column: { name: pass_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_guest_access_passes } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: facility_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: billing_month, type: CHAR(7), constraints: { nullable: false } }
+              - column: { name: visit_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: guest_name, type: VARCHAR(140), constraints: { nullable: false } }
+              - column: { name: guest_phone, type: VARCHAR(24) }
+              - column: { name: pricing_tier, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: unit_price_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: gst_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: total_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: jti, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: qr_token, type: TEXT, constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "ACTIVE", constraints: { nullable: false } }
+              - column: { name: entry_count, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: max_entries, type: INTEGER, defaultValueNumeric: 1, constraints: { nullable: false } }
+              - column: { name: valid_from, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: valid_until, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: consumed_at, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE clubhouse.facility_monthly_quotas
+              ADD CONSTRAINT pk_facility_monthly_quotas PRIMARY KEY (society_id, facility_code, flat_id, billing_month),
+              ADD CONSTRAINT chk_facility_quota_bounds CHECK (free_consumed >= 0 AND free_reserved >= 0 AND free_consumed + free_reserved <= free_limit);
+              ALTER TABLE clubhouse.society_holidays
+              ADD CONSTRAINT pk_clubhouse_society_holidays PRIMARY KEY (society_id, holiday_date);
+      rollback:
+        - dropTable: { schemaName: clubhouse, tableName: guest_access_passes }
+        - dropTable: { schemaName: clubhouse, tableName: society_holidays }
+        - dropTable: { schemaName: clubhouse, tableName: guest_pass_pricing_rules }
+        - dropTable: { schemaName: clubhouse, tableName: facility_monthly_quotas }

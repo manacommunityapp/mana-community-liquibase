@@ -1,0 +1,133 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: trip_p2p_collect_request
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190030-create-trip-p2p-collect-request"
+      author: "mana-community-dev"
+      labels: "commute,carpooling,v2.0"
+      context: "default,dev"
+      comment: "Create trip_p2p_collect_request table for commute trip peer-to-peer fare collections"
+      logicalFilePath: "db/changelog/domains/commute/tables/202511190030-trip-p2p-collect.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: trip_p2p_collect_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_trip_p2p_collect_request
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: trip_id
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_p2p_collect_trip
+                    references: manacommunity.community_trip(id)
+              - column:
+                  name: creditor_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: debtor_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: amount
+                  type: NUMERIC(14,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: upi_vpa
+                  type: VARCHAR(100)
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "PENDING_VPA"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: razorpay_payment_id
+                  type: VARCHAR(100)
+              - column:
+                  name: razorpay_order_id
+                  type: VARCHAR(100)
+              - column:
+                  name: description
+                  type: VARCHAR(255)
+              - column:
+                  name: initiated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: settled_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - sql:
+            splitStatements: true
+            sql: |
+              ALTER TABLE manacommunity.trip_p2p_collect_request
+                ADD CONSTRAINT chk_p2p_amount_positive CHECK (amount > 0);
+        - createIndex:
+            indexName: idx_p2p_collect_trip
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            columns:
+              - column:
+                  name: trip_id
+        - createIndex:
+            indexName: idx_p2p_collect_debtor
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            columns:
+              - column:
+                  name: debtor_user_id
+        - createIndex:
+            indexName: idx_p2p_collect_creditor
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            columns:
+              - column:
+                  name: creditor_user_id
+        - createIndex:
+            indexName: idx_p2p_collect_status
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: trip_p2p_collect_request
+            cascadeConstraints: true

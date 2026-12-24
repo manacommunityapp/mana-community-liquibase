@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280001-accounting-schema"
+      author: "mana-community-dev"
+      labels: "accounting,schema,v1.0"
+      context: "default"
+      comment: "Create accounting schema for statutory GST/TDS rules, immutable audit ledger, and Tally sync"
+      logicalFilePath: "db/changelog/domains/accounting/schema/202611280001-accounting-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'accounting'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS accounting;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS accounting CASCADE;

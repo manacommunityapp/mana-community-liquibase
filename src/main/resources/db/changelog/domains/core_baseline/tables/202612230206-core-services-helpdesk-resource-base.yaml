@@ -1,0 +1,3986 @@
+databaseChangeLog:
+  # Core Baseline Entity Tables (202612230206-core-services-helpdesk-resource-base.yaml)
+
+  - changeSet:
+      id: "202612230206-asset_inspections"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.asset_inspections (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: asset_inspections
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: asset_inspections
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_asset_inspections"
+              - column:
+                  name: "asset_id"
+                  type: "BIGINT"
+              - column:
+                  name: "qr_code_scanned"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "technician_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "technician_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "inspection_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "result"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "readings_json"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "parts_replaced_json"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "photo_urls"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "remarks"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "pressure_reading"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "temperature_reading"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "voltage_reading"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "run_hours"
+                  type: "INTEGER"
+              - column:
+                  name: "tamper_detected"
+                  type: "BOOLEAN"
+              - column:
+                  name: "qr_match_verified"
+                  type: "BOOLEAN"
+              - column:
+                  name: "gps_lat"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "gps_lng"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "inspected_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "inspection_duration_sec"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: asset_inspections
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-housekeeping_tasks"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.housekeeping_tasks (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: housekeeping_tasks
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: housekeeping_tasks
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_housekeeping_tasks"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "location_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "location_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "location_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "tower_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "floor"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "qr_code"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "priority"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "assigned_staff_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "assigned_staff_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "supervisor_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "scheduled_time"
+                  type: "TIME"
+              - column:
+                  name: "started_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "completed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "duration_minutes"
+                  type: "BIGINT"
+              - column:
+                  name: "checklist_json"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "completed_items_json"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "photo_before_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "photo_after_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "resident_reported"
+                  type: "BOOLEAN"
+              - column:
+                  name: "resident_report_qr_scan"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "resident_reported_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "resident_remarks"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "escalated"
+                  type: "BOOLEAN"
+              - column:
+                  name: "escalation_reason"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "escalated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "escalation_level"
+                  type: "INTEGER"
+              - column:
+                  name: "rating_score"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "rating_remarks"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: housekeeping_tasks
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-approval_workflow"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.approval_workflow (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: approval_workflow
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: approval_workflow
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_approval_workflow"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "workflow_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "step_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "step_type"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "step_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "is_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "approver_role"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "timeout_hours"
+                  type: "INTEGER"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: approval_workflow
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-booking_analytics"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.booking_analytics (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: booking_analytics
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: booking_analytics
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_booking_analytics"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "analytics_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "total_bookings"
+                  type: "INTEGER"
+              - column:
+                  name: "confirmed_bookings"
+                  type: "INTEGER"
+              - column:
+                  name: "cancelled_bookings"
+                  type: "INTEGER"
+              - column:
+                  name: "no_shows"
+                  type: "INTEGER"
+              - column:
+                  name: "revenue"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "occupancy_percentage"
+                  type: "NUMERIC(5,2)"
+              - column:
+                  name: "average_rating"
+                  type: "NUMERIC(3,2)"
+              - column:
+                  name: "peak_hour_start"
+                  type: "TIME"
+              - column:
+                  name: "peak_hour_end"
+                  type: "TIME"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: booking_analytics
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-booking_approval"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.booking_approval (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: booking_approval
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: booking_approval
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_booking_approval"
+              - column:
+                  name: "booking_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "workflow_step_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "approved_by"
+                  type: "BIGINT"
+              - column:
+                  name: "approved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "comments"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: booking_approval
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-booking_equipment"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.booking_equipment (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: booking_equipment
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: booking_equipment
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_booking_equipment"
+              - column:
+                  name: "booking_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "quantity"
+                  type: "INTEGER"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: booking_equipment
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-business_rule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.business_rule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: business_rule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: business_rule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_business_rule"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "rule_type"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rule_key"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "rule_value"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "rule_operator"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "priority"
+                  type: "INTEGER"
+              - column:
+                  name: "valid_from"
+                  type: "DATE"
+              - column:
+                  name: "valid_to"
+                  type: "DATE"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: business_rule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-pricing_rule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.pricing_rule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: pricing_rule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: pricing_rule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_pricing_rule"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "pricing_type"
+                  type: "VARCHAR(25)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "amount"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "percentage"
+                  type: "NUMERIC(5,2)"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "valid_from"
+                  type: "DATE"
+              - column:
+                  name: "valid_to"
+                  type: "DATE"
+              - column:
+                  name: "day_of_week"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: pricing_rule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "location"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "building"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "floor"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "latitude"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "longitude"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "open_time"
+                  type: "TIME"
+              - column:
+                  name: "close_time"
+                  type: "TIME"
+              - column:
+                  name: "booking_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "minimum_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "maximum_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "buffer_time_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "cleaning_time_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "advance_booking_days"
+                  type: "INTEGER"
+              - column:
+                  name: "max_bookings_per_user"
+                  type: "INTEGER"
+              - column:
+                  name: "max_active_bookings"
+                  type: "INTEGER"
+              - column:
+                  name: "cancellation_hours"
+                  type: "INTEGER"
+              - column:
+                  name: "auto_cancel"
+                  type: "BOOLEAN"
+              - column:
+                  name: "approval_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "deposit_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "payment_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "allow_waitlist"
+                  type: "BOOLEAN"
+              - column:
+                  name: "allow_guest"
+                  type: "BOOLEAN"
+              - column:
+                  name: "qr_check_in"
+                  type: "BOOLEAN"
+              - column:
+                  name: "recurring_booking_allowed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "max_capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "booking_type"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "deleted"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_booking"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_booking (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_booking
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_booking
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_booking"
+              - column:
+                  name: "booking_number"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "booked_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "booking_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+              - column:
+                  name: "purpose"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "number_of_guests"
+                  type: "INTEGER"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "approval_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "approved_by"
+                  type: "BIGINT"
+              - column:
+                  name: "approved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "qr_code"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "checked_in_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "checked_out_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "cancellation_reason"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "cancelled_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "total_amount"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "deposit_amount"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "tax_amount"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "discount_amount"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "payment_status"
+                  type: "VARCHAR(25)"
+              - column:
+                  name: "payment_reference"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "is_recurring"
+                  type: "BOOLEAN"
+              - column:
+                  name: "recurring_pattern"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "parent_booking_id"
+                  type: "BIGINT"
+              - column:
+                  name: "rating"
+                  type: "INTEGER"
+              - column:
+                  name: "rating_comment"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "rated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "invoice_id"
+                  type: "BIGINT"
+              - column:
+                  name: "payment_note"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "payment_order_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_booking
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_category"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_category (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_category
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_category
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_category"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "color"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "image_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_category
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_document"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_document (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_document
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_document
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_document"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "document_url"
+                  type: "VARCHAR(500)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "file_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "file_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "file_size"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_document
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_holiday"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_holiday (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_holiday
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_holiday
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_holiday"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "holiday_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reason"
+                  type: "VARCHAR(300)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_holiday
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_image"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_image (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_image
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_image
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_image"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "image_url"
+                  type: "VARCHAR(500)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+              - column:
+                  name: "is_primary"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_image
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_maintenance"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_maintenance (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_maintenance
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_maintenance
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_maintenance"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_date"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reason"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "maintenance_type"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "cost"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "vendor_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "vendor_contact"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "images"
+                  type: "TEXT"
+              - column:
+                  name: "is_recurring"
+                  type: "BOOLEAN"
+              - column:
+                  name: "recurring_pattern"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_maintenance
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-resource_schedule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.resource_schedule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_schedule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_schedule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_resource_schedule"
+              - column:
+                  name: "resource_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "day_of_week"
+                  type: "VARCHAR(15)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "open_time"
+                  type: "TIME"
+              - column:
+                  name: "close_time"
+                  type: "TIME"
+              - column:
+                  name: "is_available"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: resource_schedule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-snag_items"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.snag_items (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: snag_items
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: snag_items
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_snag_items"
+              - column:
+                  name: "floor_number"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "exact_coordinates"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "photo_before_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "annotated_photo_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "photo_after_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "reported_by_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "reported_by_phone"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "reported_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "assigned_subcontractor_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "assigned_subcontractor_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "subcontractor_trade"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "assigned_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "target_resolution_date"
+                  type: "DATE"
+              - column:
+                  name: "resolved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "re_inspection_date"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "re_inspected_by_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "rework_count"
+                  type: "INTEGER"
+              - column:
+                  name: "re_inspection_count"
+                  type: "INTEGER"
+              - column:
+                  name: "buyer_acknowledged_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: snag_items
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-helpdesk_ticket"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.helpdesk_ticket (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: helpdesk_ticket
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: helpdesk_ticket
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_helpdesk_ticket"
+              - column:
+                  name: "ticket_number"
+                  type: "VARCHAR(15)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "subject"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(3000)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "priority"
+                  type: "VARCHAR(10)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "admin_remarks"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "raised_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "assigned_to"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sla_due_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "is_escalated"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "escalated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "escalation_level"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "satisfaction_rating"
+                  type: "INTEGER"
+              - column:
+                  name: "feedback_remarks"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "resident_signoff"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_signoff_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "attachments"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "resolved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "ai_classification_json"
+                  type: "TEXT"
+              - column:
+                  name: "urgency_score"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sla_status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resolution_notes"
+                  type: "TEXT"
+              - column:
+                  name: "resolution_proof_url"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "resolution_code"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "reopen_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "last_escalated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: helpdesk_ticket
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-helpdesk_ticket_comment"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.helpdesk_ticket_comment (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: helpdesk_ticket_comment
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: helpdesk_ticket_comment
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_helpdesk_ticket_comment"
+              - column:
+                  name: "message"
+                  type: "VARCHAR(2000)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "ticket_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "author_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: helpdesk_ticket_comment
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-helpdesk_sla_rule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.helpdesk_sla_rule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: helpdesk_sla_rule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: helpdesk_sla_rule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_helpdesk_sla_rule"
+              - column:
+                  name: "category"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "priority"
+                  type: "VARCHAR(10)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resolution_time_hours"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "escalation_level1_hours"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "escalation_level2_hours"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: helpdesk_sla_rule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_chat_messages"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_chat_messages (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_chat_messages
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_chat_messages
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_chat_messages"
+              - column:
+                  name: "booking_id"
+                  type: "VARCHAR(64)"
+              - column:
+                  name: "worker_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sender_type"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sender_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "message_text"
+                  type: "TEXT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_chat_messages
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_attendance_logs"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_attendance_logs (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_attendance_logs
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_attendance_logs
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_attendance_logs"
+              - column:
+                  name: "booking_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "worker_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "service_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "in_time"
+                  type: "TIME"
+              - column:
+                  name: "out_time"
+                  type: "TIME"
+              - column:
+                  name: "marked_by"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "verification_pin"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "notes"
+                  type: "TEXT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_attendance_logs
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_bookings"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_bookings (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_bookings
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_bookings
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_bookings"
+              - column:
+                  name: "community_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "flat_id"
+                  type: "VARCHAR(64)"
+              - column:
+                  name: "tower"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "worker_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "booking_type"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "pricing_model"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+              - column:
+                  name: "recurring_days"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "price"
+                  type: "NUMERIC(10,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "cancellation_reason"
+                  type: "TEXT"
+              - column:
+                  name: "notes"
+                  type: "TEXT"
+              - column:
+                  name: "completion_otp"
+                  type: "VARCHAR(6)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_bookings
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_categories"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_categories (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_categories
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_categories
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_categories"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "code"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "supports_recurring"
+                  type: "BOOLEAN"
+              - column:
+                  name: "supports_monthly"
+                  type: "BOOLEAN"
+              - column:
+                  name: "supports_daily"
+                  type: "BOOLEAN"
+              - column:
+                  name: "supports_hourly"
+                  type: "BOOLEAN"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_categories
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_packages"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_packages (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_packages
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_packages
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_packages"
+              - column:
+                  name: "community_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "category_ids"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "category_names"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "duration_months"
+                  type: "INTEGER"
+              - column:
+                  name: "original_price"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "discounted_price"
+                  type: "NUMERIC(10,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_popular"
+                  type: "BOOLEAN"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "features_included"
+                  type: "TEXT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_packages
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_reports"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_reports (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_reports
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_reports
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_reports"
+              - column:
+                  name: "community_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "worker_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "worker_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "reporter_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reporter_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "category"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "severity"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "admin_action_notes"
+                  type: "TEXT"
+              - column:
+                  name: "resolved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_reports
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_requirements"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_requirements (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_requirements
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_requirements
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_requirements"
+              - column:
+                  name: "community_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "tower"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "category_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "frequency"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "preferred_days"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+              - column:
+                  name: "preferred_start_time"
+                  type: "TIME"
+              - column:
+                  name: "preferred_end_time"
+                  type: "TIME"
+              - column:
+                  name: "budget_min"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "budget_max"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "responses_count"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_requirements
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_reviews"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_reviews (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_reviews
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_reviews
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_reviews"
+              - column:
+                  name: "booking_id"
+                  type: "VARCHAR(64)"
+              - column:
+                  name: "reviewer_user_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reviewer_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "reviewer_flat_info"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "reviewee_worker_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rating"
+                  type: "NUMERIC(3,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "work_quality"
+                  type: "INTEGER"
+              - column:
+                  name: "punctuality"
+                  type: "INTEGER"
+              - column:
+                  name: "behaviour"
+                  type: "INTEGER"
+              - column:
+                  name: "reliability"
+                  type: "INTEGER"
+              - column:
+                  name: "review_comment"
+                  type: "TEXT"
+              - column:
+                  name: "is_verified_resident"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_reviews
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-home_service_workers"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.home_service_workers (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: home_service_workers
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: home_service_workers
+            columns:
+              - column:
+                  name: "id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_home_service_workers"
+              - column:
+                  name: "community_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "VARCHAR(64)"
+              - column:
+                  name: "vms_vendor_id"
+                  type: "BIGINT"
+              - column:
+                  name: "worker_type"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "agency_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "display_name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "primary_phone"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "alternate_phone"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "profile_photo_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "id_proof_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "id_proof_number"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "id_proof_document_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "verification_status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "police_verified"
+                  type: "BOOLEAN"
+              - column:
+                  name: "community_verified"
+                  type: "BOOLEAN"
+              - column:
+                  name: "security_verified"
+                  type: "BOOLEAN"
+              - column:
+                  name: "rating"
+                  type: "NUMERIC(3,2)"
+              - column:
+                  name: "total_reviews"
+                  type: "INTEGER"
+              - column:
+                  name: "experience_years"
+                  type: "INTEGER"
+              - column:
+                  name: "languages"
+                  type: "VARCHAR(250)"
+              - column:
+                  name: "emergency_contact_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "emergency_contact_phone"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: home_service_workers
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_package"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_package (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_package
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_package
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_package"
+              - column:
+                  name: "staff_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resident_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "monthly_salary"
+                  type: "NUMERIC(19,4)"
+              - column:
+                  name: "payment_status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "last_paid_date"
+                  type: "DATE"
+              - column:
+                  name: "next_due_date"
+                  type: "DATE"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_package
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-maintenance_records"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.maintenance_records (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: maintenance_records
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: maintenance_records
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_maintenance_records"
+              - column:
+                  name: "asset_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "maintenance_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "type"
+                  type: "VARCHAR(40)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "cost"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "performed_by"
+                  type: "VARCHAR(120)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: maintenance_records
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_amc_plans"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_amc_plans (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_amc_plans
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_amc_plans
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_amc_plans"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "plan_type"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "price"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "visits_included"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "duration_months"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "terms"
+                  type: "TEXT"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_amc_plans
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_amc_subscriptions"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_amc_subscriptions (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_amc_subscriptions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_amc_subscriptions
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_amc_subscriptions"
+              - column:
+                  name: "amc_plan_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "visits_remaining"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "visits_used"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "amount_paid"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_amc_subscriptions
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_service_warranties"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_service_warranties (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_warranties
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_warranties
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_service_warranties"
+              - column:
+                  name: "work_order"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "warranty_period_days"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "terms"
+                  type: "TEXT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_warranties
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-provider_service_offering"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.provider_service_offering (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: provider_service_offering
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: provider_service_offering
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_provider_service_offering"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "base_price"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "pricing_unit"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "estimated_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "min_order_value"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "is_available"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "custom_field_values"
+                  type: "jsonb"
+              - column:
+                  name: "tags"
+                  type: "jsonb"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: provider_service_offering
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_category"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_category (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_category
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_category
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_category"
+              - column:
+                  name: "domain_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "parent_category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "slug"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "required_certifications"
+                  type: "jsonb"
+              - column:
+                  name: "custom_fields"
+                  type: "jsonb"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_category
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_domain"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_domain (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_domain
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_domain
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_domain"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "slug"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "metadata"
+                  type: "jsonb"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_domain
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_provider"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_provider (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_provider
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_provider
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_provider"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "vendor_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "provider_type"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "business_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "phone"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "email"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "bio"
+                  type: "TEXT"
+              - column:
+                  name: "profile_image_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "verification_status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "verified_credential_level"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "credentials_verified_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "avg_rating"
+                  type: "NUMERIC(3,2)"
+              - column:
+                  name: "total_jobs_completed"
+                  type: "INTEGER"
+              - column:
+                  name: "service_areas"
+                  type: "jsonb"
+              - column:
+                  name: "certifications"
+                  type: "jsonb"
+              - column:
+                  name: "portfolio"
+                  type: "jsonb"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_provider
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-service_request"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.service_request (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: service_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: service_request
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_service_request"
+              - column:
+                  name: "requester_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "preferred_date"
+                  type: "DATE"
+              - column:
+                  name: "preferred_time_slot"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "address"
+                  type: "TEXT"
+              - column:
+                  name: "urgency"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "assigned_provider_id"
+                  type: "BIGINT"
+              - column:
+                  name: "assigned_offering_id"
+                  type: "BIGINT"
+              - column:
+                  name: "estimated_cost"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "actual_cost"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "custom_field_values"
+                  type: "jsonb"
+              - column:
+                  name: "attachments"
+                  type: "jsonb"
+              - column:
+                  name: "cancellation_reason"
+                  type: "TEXT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: service_request
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-work_order"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.work_order (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: work_order
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: work_order
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_work_order"
+              - column:
+                  name: "service_request"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "scheduled_start"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "scheduled_end"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "actual_start"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "actual_end"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notes"
+                  type: "TEXT"
+              - column:
+                  name: "checklist_items"
+                  type: "jsonb"
+              - column:
+                  name: "materials_used"
+                  type: "jsonb"
+              - column:
+                  name: "before_photos"
+                  type: "jsonb"
+              - column:
+                  name: "after_photos"
+                  type: "jsonb"
+              - column:
+                  name: "resident_signoff"
+                  type: "BOOLEAN"
+              - column:
+                  name: "resident_signoff_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "provider_signoff"
+                  type: "BOOLEAN"
+              - column:
+                  name: "provider_signoff_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "invoice_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: work_order
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_service_materials"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_service_materials (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_materials
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_materials
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_service_materials"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "item_name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "item_code"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "unit_of_measure"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "unit_price"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "stock_quantity"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_materials
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_work_order_materials"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_work_order_materials (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_work_order_materials
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_work_order_materials
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_work_order_materials"
+              - column:
+                  name: "work_order_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "material_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "quantity"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "unit_price"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "total_price"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_work_order_materials
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_service_coupon"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_service_coupon (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_coupon
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_coupon
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_service_coupon"
+              - column:
+                  name: "code"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "discount_type"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "discount_value"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "min_order_value"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "max_discount_cap"
+                  type: "NUMERIC(12,2)"
+              - column:
+                  name: "valid_from"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "valid_to"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_coupon
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_pricing_rule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_pricing_rule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_pricing_rule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_pricing_rule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_pricing_rule"
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "rule_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "urgency"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "multiplier"
+                  type: "NUMERIC(5,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "flat_surcharge"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_pricing_rule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_service_quote"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_service_quote (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_quote
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_service_quote"
+              - column:
+                  name: "service_request_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "quoted_amount"
+                  type: "NUMERIC(12,2)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "estimated_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "estimated_duration_days"
+                  type: "INTEGER"
+              - column:
+                  name: "notes"
+                  type: "TEXT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_service_reviews"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_service_reviews (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_service_reviews
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_service_reviews
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_service_reviews"
+              - column:
+                  name: "work_order"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reviewer_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rating"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "quality_rating"
+                  type: "INTEGER"
+              - column:
+                  name: "punctuality_rating"
+                  type: "INTEGER"
+              - column:
+                  name: "behavior_rating"
+                  type: "INTEGER"
+              - column:
+                  name: "comment"
+                  type: "TEXT"
+              - column:
+                  name: "provider_response"
+                  type: "TEXT"
+              - column:
+                  name: "response_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "is_verified_resident"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_service_reviews
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_provider_schedule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_provider_schedule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_provider_schedule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_provider_schedule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_provider_schedule"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "day_of_week"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "slot_duration_minutes"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "buffer_time_minutes"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_parallel_jobs"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_provider_schedule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230206-sp_provider_time_off"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sp_provider_time_off (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230206-core-services-helpdesk-resource-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sp_provider_time_off
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sp_provider_time_off
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sp_provider_time_off"
+              - column:
+                  name: "provider_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reason"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "is_approved"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sp_provider_time_off
+            cascadeConstraints: true

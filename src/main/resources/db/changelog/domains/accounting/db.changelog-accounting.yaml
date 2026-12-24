@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/accounting/schema/202611280001-accounting-schema.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/accounting/tables/202611280010-tax-rule-engine.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/accounting/tables/202611280011-audit-ledger-and-tally-sync.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/accounting/indexes/202611280030-accounting-indexes.yaml
+      relativeToChangelogFile: false

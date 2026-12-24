@@ -1,0 +1,221 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Table: interior_site_visit
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190012-create-interior-site-visit"
+      author: "mana-community-dev"
+      labels: "interiors,lifecycle,v2.0"
+      context: "default,dev"
+      comment: "Create interior_site_visit table for site visit scheduling and measurements"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190012-interiors-lifecycle.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: interior_site_visit
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: interior_site_visit
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_interior_site_visit
+              - column:
+                  name: service_request_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_visit_request
+                    references: manacommunity.service_request(id)
+                    deleteCascade: true
+              - column:
+                  name: provider_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_visit_provider
+                    references: manacommunity.service_provider(id)
+                    deleteCascade: true
+              - column:
+                  name: requested_by
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_interior_visit_requested_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: scheduled_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: time_slot
+                  type: VARCHAR(40)
+              - column:
+                  name: status
+                  type: VARCHAR(24)
+                  defaultValue: "REQUESTED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: visit_notes
+                  type: TEXT
+              - column:
+                  name: measurements_summary
+                  type: TEXT
+              - column:
+                  name: confirmed_by
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_interior_visit_confirmed_by
+                    references: manacommunity.app_user(id)
+              - column:
+                  name: confirmed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: completed_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - createIndex:
+            indexName: idx_interior_site_visit_project
+            schemaName: manacommunity
+            tableName: interior_site_visit
+            columns:
+              - column:
+                  name: service_request_id
+              - column:
+                  name: scheduled_date
+              - column:
+                  name: id
+        - createIndex:
+            indexName: idx_interior_site_visit_provider
+            schemaName: manacommunity
+            tableName: interior_site_visit
+            columns:
+              - column:
+                  name: provider_id
+              - column:
+                  name: status
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: interior_site_visit
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: sp_service_quote (add revision tracking columns)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190012-alter-sp-service-quote-revisions"
+      author: "mana-community-dev"
+      labels: "interiors,lifecycle,v2.0"
+      context: "default,dev"
+      comment: "Add quote revision tracking columns to sp_service_quote"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190012-interiors-lifecycle.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sp_service_quote
+                columnName: version_number
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columns:
+              - column:
+                  name: version_number
+                  type: INTEGER
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: revision_requested
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: revision_note
+                  type: TEXT
+              - column:
+                  name: revision_requested_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: version_number
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: revision_requested
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: revision_note
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sp_service_quote
+            columnName: revision_requested_at
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Alter Table: interior_payment_milestone (link work_milestone_id)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190012-alter-interior-payment-milestone-link"
+      author: "mana-community-dev"
+      labels: "interiors,lifecycle,v2.0"
+      context: "default,dev"
+      comment: "Add work_milestone_id column to interior_payment_milestone"
+      logicalFilePath: "db/changelog/domains/interiors/tables/202511190012-interiors-lifecycle.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: interior_payment_milestone
+                columnName: work_milestone_id
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+            columns:
+              - column:
+                  name: work_milestone_id
+                  type: VARCHAR(64)
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: interior_payment_milestone
+            columnName: work_milestone_id

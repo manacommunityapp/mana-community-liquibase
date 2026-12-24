@@ -1,0 +1,131 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments & BBPS Bill Fetch Tracking
+  #  Source: V347__bbps_bill_fetch_tracking.sql
+  # ─────────────────────────────────────────────────────────────────────────
+
+  - changeSet:
+      id: "202511190023-create-bbps-bill-fetch"
+      author: "mana-community-dev"
+      labels: "payments,bbps,tables,v2.0"
+      context: "default"
+      comment: "Create bbps_bill_fetch table for Bharat Bill Payment System bill tracking"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190023-bbps-bill-tracking.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: bbps_bill_fetch
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_bbps_bill_fetch
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: biller_id
+                  type: VARCHAR(64)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: biller_name
+                  type: VARCHAR(200)
+              - column:
+                  name: consumer_id
+                  type: VARCHAR(100)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: bill_number
+                  type: VARCHAR(100)
+              - column:
+                  name: bill_amount
+                  type: NUMERIC(14,2)
+              - column:
+                  name: due_date
+                  type: DATE
+              - column:
+                  name: status
+                  type: VARCHAR(32)
+                  defaultValue: "FETCHED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payment_order_id
+                  type: BIGINT
+              - column:
+                  name: fetched_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: paid_at
+                  type: TIMESTAMPTZ
+              - column:
+                  name: created_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: bbps_bill_fetch
+            baseColumnNames: payment_order_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: payment_order
+            referencedColumnNames: id
+            constraintName: fk_bbps_bill_fetch_payment_order
+            onDelete: SET NULL
+        - createIndex:
+            indexName: idx_bbps_bill_fetch_community
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columns:
+              - column:
+                  name: community_id
+        - createIndex:
+            indexName: idx_bbps_bill_fetch_user
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columns:
+              - column:
+                  name: user_id
+        - createIndex:
+            indexName: idx_bbps_bill_fetch_payment
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columns:
+              - column:
+                  name: payment_order_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            cascadeConstraints: true

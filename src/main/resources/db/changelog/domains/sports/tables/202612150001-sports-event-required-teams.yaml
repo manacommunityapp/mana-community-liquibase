@@ -1,0 +1,37 @@
+databaseChangeLog:
+  # --------------------------------------------------------------------------
+  #  Domain: Sports - Explicit Team Targets
+  #  Adds an optional target number of teams per event so analytics can compare
+  #  registrations against a configured goal instead of only deriving it from
+  #  maxParticipants.
+  #  Schema: manacommunity
+  # --------------------------------------------------------------------------
+  - changeSet:
+      id: "202612150001-add-required-teams-to-sports-event"
+      author: "mana-community-dev"
+      labels: "sports,event,analytics,v2.1"
+      context: "default,dev"
+      comment: "Add optional required_teams target to sports_event"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612150001-sports-event-required-teams.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_event
+                columnName: required_teams
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columns:
+              - column:
+                  name: required_teams
+                  type: INTEGER
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_event
+            columnName: required_teams

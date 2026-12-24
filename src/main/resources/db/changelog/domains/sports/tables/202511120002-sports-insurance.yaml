@@ -1,0 +1,153 @@
+databaseChangeLog:
+
+  # ── Changeset 1: Seed Sandbox Insurance Partner ───────────────────────────
+  - changeSet:
+      id: "202511120002-seed-sports-insurance-partner"
+      author: "mana-community-dev"
+      labels: "sports,insurance,v2.0"
+      context: "default,dev"
+      comment: "Seed MANA_SPORTS_SANDBOX insurance partner in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120002-sports-insurance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM manacommunity.insurance_partner WHERE code = 'MANA_SPORTS_SANDBOX'"
+      changes:
+        - insert:
+            schemaName: manacommunity
+            tableName: insurance_partner
+            columns:
+              - column:
+                  name: code
+                  value: "MANA_SPORTS_SANDBOX"
+              - column:
+                  name: legal_name
+                  value: "Mana Sports Insurance (Sandbox)"
+              - column:
+                  name: partner_type
+                  value: "REFERRAL_PARTNER"
+              - column:
+                  name: status
+                  value: "ACTIVE"
+              - column:
+                  name: disclosure_text
+                  value: "Sports insurance products shown here are indicative. Final premiums, terms and cover depend on the insurer's underwriting."
+              - column:
+                  name: commercial_disclosure
+                  value: "Mana facilitates comparison only and does not underwrite or guarantee any policy."
+              - column:
+                  name: created_by
+                  valueNumeric: 1
+      rollback:
+        - delete:
+            schemaName: manacommunity
+            tableName: insurance_partner
+            where: "code = 'MANA_SPORTS_SANDBOX'"
+
+  # ── Changeset 2: Seed Sports Insurance Products ───────────────────────────
+  - changeSet:
+      id: "202511120002-seed-sports-insurance-products"
+      author: "mana-community-dev"
+      labels: "sports,insurance,v2.0"
+      context: "default,dev"
+      comment: "Seed sports insurance products for sandbox partner in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120002-sports-insurance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: insurance_product
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              INSERT INTO manacommunity.insurance_product (partner_id, category, subtype, name)
+              SELECT p.id, 'SPORTS_PA', 'INDIVIDUAL', 'Sports Personal Accident Cover'
+              FROM manacommunity.insurance_partner p WHERE p.code = 'MANA_SPORTS_SANDBOX'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product WHERE category = 'SPORTS_PA' AND partner_id = p.id);
+
+              INSERT INTO manacommunity.insurance_product (partner_id, category, subtype, name)
+              SELECT p.id, 'SPORTS_EVENT_LIABILITY', 'EVENT', 'Sports Event & Tournament Liability'
+              FROM manacommunity.insurance_partner p WHERE p.code = 'MANA_SPORTS_SANDBOX'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product WHERE category = 'SPORTS_EVENT_LIABILITY' AND partner_id = p.id);
+
+              INSERT INTO manacommunity.insurance_product (partner_id, category, subtype, name)
+              SELECT p.id, 'SPORTS_TEAM_GROUP', 'GROUP', 'Team & Club Group Sports Cover'
+              FROM manacommunity.insurance_partner p WHERE p.code = 'MANA_SPORTS_SANDBOX'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product WHERE category = 'SPORTS_TEAM_GROUP' AND partner_id = p.id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DELETE FROM manacommunity.insurance_product
+              WHERE partner_id IN (SELECT id FROM manacommunity.insurance_partner WHERE code = 'MANA_SPORTS_SANDBOX');
+
+  # ── Changeset 3: Seed Sports Insurance Product Versions ───────────────────
+  - changeSet:
+      id: "202511120002-seed-sports-insurance-product-versions"
+      author: "mana-community-dev"
+      labels: "sports,insurance,v2.0"
+      context: "default,dev"
+      comment: "Seed sports insurance product versions for sandbox partner in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120002-sports-insurance.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          tableExists:
+            schemaName: manacommunity
+            tableName: insurance_product_version
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              INSERT INTO manacommunity.insurance_product_version (product_id, version_no, data_source, verification_status, submitted_by,
+                eligibility_json, coverage_json, benefits_json, exclusions_json)
+              SELECT ip.id, 1, 'SANDBOX', 'VERIFIED', 1,
+                '{"minAge":5,"maxAge":70,"sports":"Cricket, Football, Badminton, Tennis, Kabaddi, Basketball, Swimming, Athletics"}',
+                '{"sumInsuredOptions":[100000,250000,500000,1000000],"premiumIndicative":"from INR 299/year"}',
+                '["Fracture & ligament injury cover","Physiotherapy & rehabilitation costs","Loss of income during recovery","Ambulance & emergency transport"]',
+                '["Pre-existing injuries (first 12 months)","Professional/international competitive sports","Extreme sports without add-on"]'
+              FROM manacommunity.insurance_product ip
+              JOIN manacommunity.insurance_partner p ON ip.partner_id = p.id
+              WHERE p.code = 'MANA_SPORTS_SANDBOX' AND ip.category = 'SPORTS_PA'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product_version WHERE product_id = ip.id AND version_no = 1);
+
+              INSERT INTO manacommunity.insurance_product_version (product_id, version_no, data_source, verification_status, submitted_by,
+                eligibility_json, coverage_json, benefits_json, exclusions_json)
+              SELECT ip.id, 1, 'SANDBOX', 'VERIFIED', 1,
+                '{"minParticipants":1,"maxParticipants":10000,"eventTypes":"Tournament, League, Friendly, Exhibition, Community Sports Day"}',
+                '{"sumInsuredOptions":[500000,1000000,2500000,5000000],"premiumIndicative":"from INR 1499/event"}',
+                '["Third-party bodily injury liability","Property damage during event","Legal defence costs","Medical expenses for spectators"]',
+                '["Wilful misconduct by organiser","Events without proper permits","Pre-existing structural issues at venue"]'
+              FROM manacommunity.insurance_product ip
+              JOIN manacommunity.insurance_partner p ON ip.partner_id = p.id
+              WHERE p.code = 'MANA_SPORTS_SANDBOX' AND ip.category = 'SPORTS_EVENT_LIABILITY'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product_version WHERE product_id = ip.id AND version_no = 1);
+
+              INSERT INTO manacommunity.insurance_product_version (product_id, version_no, data_source, verification_status, submitted_by,
+                eligibility_json, coverage_json, benefits_json, exclusions_json)
+              SELECT ip.id, 1, 'SANDBOX', 'VERIFIED', 1,
+                '{"minMembers":2,"maxMembers":500,"types":"Team, Academy, Club, Association"}',
+                '{"sumInsuredOptions":[250000,500000,1000000,2500000],"premiumIndicative":"from INR 199/person/year"}',
+                '["Group PA cover for entire roster","Tournament-specific add-ons","Coaching & training session cover","Equipment damage cover"]',
+                '["Members not on registered roster","Activities outside declared sport","Professional contracts with separate cover"]'
+              FROM manacommunity.insurance_product ip
+              JOIN manacommunity.insurance_partner p ON ip.partner_id = p.id
+              WHERE p.code = 'MANA_SPORTS_SANDBOX' AND ip.category = 'SPORTS_TEAM_GROUP'
+                AND NOT EXISTS (SELECT 1 FROM manacommunity.insurance_product_version WHERE product_id = ip.id AND version_no = 1);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              DELETE FROM manacommunity.insurance_product_version
+              WHERE product_id IN (
+                  SELECT ip.id FROM manacommunity.insurance_product ip
+                  JOIN manacommunity.insurance_partner p ON ip.partner_id = p.id
+                  WHERE p.code = 'MANA_SPORTS_SANDBOX'
+              );

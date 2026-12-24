@@ -1,0 +1,223 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Payments Enhancements
+  #  Source: V352, V353, V354
+  #  Covers fee breakdown, analytics indexes, and health/trip payment status
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  1. Fee breakdown, failover tracking, retry count (V352)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190024-alter-payment-order-fee-enhancements"
+      author: "mana-community-dev"
+      labels: "payments,financial-breakdown,v2.0"
+      context: "default"
+      comment: "Add fee breakdown, failover tracking, and retry count to payment_order"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190024-payment-enhancements.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: payment_order
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: base_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: convenience_fee
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: convenience_fee_tax
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: net_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: gateway_fee
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: gateway_tax
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: failover_from_gateway
+                  type: VARCHAR(50)
+              - column:
+                  name: failover_reason
+                  type: VARCHAR(500)
+              - column:
+                  name: retry_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: convenience_fee_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+              - column:
+                  name: gross_amount
+                  type: NUMERIC(14,2)
+                  defaultValueNumeric: 0
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: base_amount
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: convenience_fee
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: convenience_fee_tax
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: net_amount
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: gateway_fee
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: gateway_tax
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: failover_from_gateway
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: failover_reason
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: retry_count
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: convenience_fee_amount
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: gross_amount
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  2. Analytics composite indexes on payment_order (V353)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190024-create-payment-order-analytics-indexes"
+      author: "mana-community-dev"
+      labels: "payments,analytics,indexes,v2.0"
+      context: "default"
+      comment: "Create analytics composite indexes on payment_order for community KPIs"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190024-payment-enhancements.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - tableExists:
+            schemaName: manacommunity
+            tableName: payment_order
+      changes:
+        - createIndex:
+            indexName: idx_payment_order_community_status
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: status
+        - createIndex:
+            indexName: idx_payment_order_community_created
+            schemaName: manacommunity
+            tableName: payment_order
+            columns:
+              - column:
+                  name: community_id
+              - column:
+                  name: created_at
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: payment_order
+            indexName: idx_payment_order_community_status
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: payment_order
+            indexName: idx_payment_order_community_created
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  3. Add payment_status to health_appointment & community_trip_booking (V354)
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190024-alter-health-trip-payment-status"
+      author: "mana-community-dev"
+      labels: "payments,health,trips,v2.0"
+      context: "default"
+      comment: "Add payment_status column and indexes to health_appointment and community_trip_booking"
+      logicalFilePath: "db/changelog/domains/payments/tables/202511190024-payment-enhancements.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: health_appointment
+            columns:
+              - column:
+                  name: payment_status
+                  type: VARCHAR(30)
+        - createIndex:
+            indexName: idx_health_appt_payment_status
+            schemaName: manacommunity
+            tableName: health_appointment
+            columns:
+              - column:
+                  name: payment_status
+        - addColumn:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columns:
+              - column:
+                  name: payment_status
+                  type: VARCHAR(30)
+        - createIndex:
+            indexName: idx_trip_booking_payment_status
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columns:
+              - column:
+                  name: payment_status
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: health_appointment
+            indexName: idx_health_appt_payment_status
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: health_appointment
+            columnName: payment_status
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            indexName: idx_trip_booking_payment_status
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: community_trip_booking
+            columnName: payment_status

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<databaseChangeLog
+    xmlns="http://www.liquibase.org/xml/ns/dbchangelog"
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xsi:schemaLocation="http://www.liquibase.org/xml/ns/dbchangelog
+                        http://www.liquibase.org/xml/ns/dbchangelog/dbchangelog-4.20.xsd">
+
+    <!-- ════════════════════════════════════════════════════
+         12 — Add show_in_feed and feed_result_post_id columns
+         ════════════════════════════════════════════════════ -->
+
+    <changeSet author="community-dev" id="v1.0.0-12-01">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="sports_tournament" columnName="show_in_feed"/></not>
+        </preConditions>
+        <addColumn tableName="sports_tournament">
+            <column name="show_in_feed" type="BOOLEAN"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet author="community-dev" id="v1.0.0-12-02">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="sports_event" columnName="show_in_feed"/></not>
+        </preConditions>
+        <addColumn tableName="sports_event">
+            <column name="show_in_feed" type="BOOLEAN"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet author="community-dev" id="v1.0.0-12-03">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="sports_tournament_match" columnName="show_in_feed"/></not>
+        </preConditions>
+        <addColumn tableName="sports_tournament_match">
+            <column name="show_in_feed" type="BOOLEAN"/>
+        </addColumn>
+    </changeSet>
+
+    <changeSet author="community-dev" id="v1.0.0-12-04">
+        <preConditions onFail="MARK_RAN">
+            <not><columnExists tableName="sports_tournament_match" columnName="feed_result_post_id"/></not>
+        </preConditions>
+        <addColumn tableName="sports_tournament_match">
+            <column name="feed_result_post_id" type="BIGINT"/>
+        </addColumn>
+    </changeSet>
+
+</databaseChangeLog>

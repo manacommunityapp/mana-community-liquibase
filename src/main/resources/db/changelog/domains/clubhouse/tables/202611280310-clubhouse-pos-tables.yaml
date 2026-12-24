@@ -1,0 +1,117 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280310-clubhouse-pos-tables"
+      author: "mana-community-dev"
+      labels: "clubhouse,tables,pos,v1.0"
+      context: "default"
+      comment: "Create clubhouse flat tab accounts, POS 2FA challenges, hash-chained POS orders, and EOD batches"
+      logicalFilePath: "db/changelog/domains/clubhouse/tables/202611280310-clubhouse-pos-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: clubhouse
+                tableName: flat_tab_accounts
+      changes:
+        - createTable:
+            schemaName: clubhouse
+            tableName: flat_tab_accounts
+            columns:
+              - column: { name: account_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_flat_tab_accounts } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: credit_limit_paise, type: BIGINT, defaultValueNumeric: 1000000, constraints: { nullable: false } }
+              - column: { name: unbilled_tab_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: active_holds_paise, type: BIGINT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: offline_floor_cap_paise, type: BIGINT, defaultValueNumeric: 150000, constraints: { nullable: false } }
+              - column: { name: billing_preference, type: VARCHAR(40), defaultValue: "WALLET_WITH_TAB_OVERFLOW", constraints: { nullable: false } }
+              - column: { name: overdue_frozen, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: pin_hash, type: VARCHAR(128), constraints: { nullable: false } }
+              - column: { name: pin_failed_attempts, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: pin_locked_until, type: TIMESTAMP WITH TIME ZONE }
+              - column: { name: updated_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: pos_tab_challenges
+            columns:
+              - column: { name: challenge_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_pos_tab_challenges } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: terminal_id, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: outlet_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: client_tx_uuid, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: subtotal_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: gst_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: total_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: items_summary, type: VARCHAR(400), constraints: { nullable: false } }
+              - column: { name: auth_method, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "PENDING", constraints: { nullable: false } }
+              - column: { name: approved_by, type: VARCHAR(120) }
+              - column: { name: expires_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: pos_orders
+            columns:
+              - column: { name: order_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_pos_orders } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: unit_code, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: terminal_id, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: outlet_name, type: VARCHAR(120), constraints: { nullable: false } }
+              - column: { name: client_tx_uuid, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: challenge_id, type: UUID }
+              - column: { name: items_summary, type: VARCHAR(400), constraints: { nullable: false } }
+              - column: { name: subtotal_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: gst_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: total_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: settlement_mode, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: auth_method, type: VARCHAR(30), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(30), defaultValue: "CAPTURED", constraints: { nullable: false } }
+              - column: { name: provisional_offline, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: offline_overrun, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: prev_order_hash, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: hash_chain_digest, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: batch_id, type: UUID }
+              - column: { name: ordered_at, type: TIMESTAMP WITH TIME ZONE, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - createTable:
+            schemaName: clubhouse
+            tableName: pos_daily_batches
+            columns:
+              - column: { name: batch_id, type: UUID, constraints: { primaryKey: true, primaryKeyName: pk_clubhouse_pos_daily_batches } }
+              - column: { name: society_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: terminal_id, type: VARCHAR(60), constraints: { nullable: false } }
+              - column: { name: business_date, type: DATE, constraints: { nullable: false } }
+              - column: { name: batch_seq, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: order_count, type: INTEGER, constraints: { nullable: false } }
+              - column: { name: gross_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: gst_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: flat_tab_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: wallet_paise, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: offline_overrun_count, type: INTEGER, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: hash_chain_root, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: erp_status, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: erp_voucher_ref, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: closed_at, type: TIMESTAMP WITH TIME ZONE, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+
+        - sql:
+            sql: >
+              ALTER TABLE clubhouse.flat_tab_accounts
+              ADD CONSTRAINT uq_clubhouse_flat_tab UNIQUE (society_id, flat_id);
+              ALTER TABLE clubhouse.pos_orders
+              ADD CONSTRAINT uq_clubhouse_pos_client_tx UNIQUE (society_id, client_tx_uuid);
+              ALTER TABLE clubhouse.pos_daily_batches
+              ADD CONSTRAINT uq_clubhouse_pos_batch UNIQUE (society_id, terminal_id, business_date, batch_seq);
+      rollback:
+        - dropTable: { schemaName: clubhouse, tableName: pos_daily_batches }
+        - dropTable: { schemaName: clubhouse, tableName: pos_orders }
+        - dropTable: { schemaName: clubhouse, tableName: pos_tab_challenges }
+        - dropTable: { schemaName: clubhouse, tableName: flat_tab_accounts }

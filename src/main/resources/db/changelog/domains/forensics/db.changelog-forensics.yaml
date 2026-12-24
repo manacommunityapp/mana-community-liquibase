@@ -1,0 +1,13 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/forensics/schema/202611280401-forensics-schema.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/forensics/tables/202611280410-bitemporal-ledger-events.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/forensics/tables/202611280411-worm-admin-audit.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/forensics/indexes/202611280430-forensics-indexes.yaml
+      relativeToChangelogFile: false

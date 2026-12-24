@@ -32,3 +32,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/events/seed/202504010050-events-seed.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/events/tables/202612230310-events-pooja-cultural-auction-leads.yaml
+      relativeToChangelogFile: false

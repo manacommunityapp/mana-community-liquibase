@@ -1,0 +1,1202 @@
+databaseChangeLog:
+  # Group Buying, Jewellery Virtual Try-On & Enquiries, Community Offers (V160-V747)
+
+  - changeSet:
+      id: "202612230432-001-v160__group_buying_module"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V160__group_buying_module.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V159: Group Buying & Community Commerce Network Tables
+              -- Creates tables for Group Deals, Tiered Pricing, Orders, Community Demands, and Vendor Offers.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_deal (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  title VARCHAR(200) NOT NULL,
+                  category VARCHAR(80) NOT NULL,
+                  sub_category VARCHAR(80),
+                  description TEXT,
+                  image_url TEXT,
+                  vendor_name VARCHAR(120) NOT NULL,
+                  vendor_id VARCHAR(60),
+                  vendor_rating NUMERIC(3, 2) DEFAULT 4.8,
+                  vendor_verified BOOLEAN DEFAULT TRUE,
+                  pricing_model VARCHAR(30) NOT NULL DEFAULT 'THRESHOLD',
+                  pricing_type VARCHAR(30) NOT NULL DEFAULT 'QUANTITY',
+                  mrp NUMERIC(12, 2) NOT NULL,
+                  standard_price NUMERIC(12, 2) NOT NULL,
+                  current_price NUMERIC(12, 2) NOT NULL,
+                  current_tier_price NUMERIC(12, 2),
+                  committed_qty INTEGER NOT NULL DEFAULT 0,
+                  target_qty INTEGER NOT NULL,
+                  current_participants INTEGER NOT NULL DEFAULT 0,
+                  target_participants INTEGER,
+                  inventory_remaining INTEGER,
+                  moq_label VARCHAR(100),
+                  deal_status VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                  deal_ends_at TIMESTAMP NOT NULL,
+                  price_locked_at TIMESTAMP,
+                  pickup_point VARCHAR(150),
+                  pickup_date TIMESTAMP,
+                  fulfillment_type VARCHAR(30) DEFAULT 'BOTH',
+                  payment_type VARCHAR(30) DEFAULT 'FULL',
+                  is_trending BOOLEAN DEFAULT FALSE,
+                  is_almost_unlocked BOOLEAN DEFAULT FALSE,
+                  is_festival_deal BOOLEAN DEFAULT FALSE,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_community ON manacommunity.group_buy_deal(community_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_status ON manacommunity.group_buy_deal(deal_status);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_trending ON manacommunity.group_buy_deal(is_trending);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_almost ON manacommunity.group_buy_deal(is_almost_unlocked);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_deal_tier (
+                  id BIGSERIAL PRIMARY KEY,
+                  deal_id BIGINT NOT NULL REFERENCES manacommunity.group_buy_deal(id) ON DELETE CASCADE,
+                  min_qty INTEGER NOT NULL,
+                  max_qty INTEGER,
+                  price NUMERIC(12, 2) NOT NULL,
+                  label VARCHAR(60)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_tier_deal ON manacommunity.group_buy_deal_tier(deal_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_order (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_number VARCHAR(40) UNIQUE NOT NULL,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  deal_id BIGINT NOT NULL REFERENCES manacommunity.group_buy_deal(id) ON DELETE CASCADE,
+                  deal_title VARCHAR(200) NOT NULL,
+                  quantity INTEGER NOT NULL DEFAULT 1,
+                  unit_price NUMERIC(12, 2) NOT NULL,
+                  total_amount NUMERIC(12, 2) NOT NULL,
+                  savings_amount NUMERIC(12, 2) DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'CONFIRMED',
+                  qr_token VARCHAR(100) UNIQUE,
+                  pickup_point VARCHAR(150),
+                  pickup_date TIMESTAMP,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_user ON manacommunity.group_buy_order(user_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_deal ON manacommunity.group_buy_order(deal_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_community ON manacommunity.group_buy_order(community_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_qr ON manacommunity.group_buy_order(qr_token);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_demand (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  created_by_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  title VARCHAR(150) NOT NULL,
+                  category VARCHAR(80) NOT NULL,
+                  description TEXT,
+                  interested_residents INTEGER NOT NULL DEFAULT 1,
+                  expected_qty INTEGER DEFAULT 1,
+                  upvotes_count INTEGER NOT NULL DEFAULT 1,
+                  target_upvotes INTEGER DEFAULT 25,
+                  preferred_price_min NUMERIC(12, 2),
+                  preferred_price_max NUMERIC(12, 2),
+                  preferred_brand VARCHAR(100),
+                  preferred_pack_size VARCHAR(50),
+                  status VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_demand_community ON manacommunity.group_buy_demand(community_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_demand_status ON manacommunity.group_buy_demand(status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_demand_offer (
+                  id BIGSERIAL PRIMARY KEY,
+                  demand_id BIGINT NOT NULL REFERENCES manacommunity.group_buy_demand(id) ON DELETE CASCADE,
+                  vendor_id VARCHAR(60),
+                  vendor_name VARCHAR(120) NOT NULL,
+                  vendor_rating NUMERIC(3, 2) DEFAULT 4.9,
+                  vendor_verified BOOLEAN DEFAULT TRUE,
+                  offered_price NUMERIC(12, 2) NOT NULL,
+                  minimum_qty INTEGER NOT NULL,
+                  maximum_qty INTEGER,
+                  delivery_date DATE,
+                  is_best_value BOOLEAN DEFAULT FALSE,
+                  terms TEXT,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_demand_offer_demand ON manacommunity.group_buy_demand_offer(demand_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.group_buy_demand_offer CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_buy_demand CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_buy_order CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_buy_deal_tier CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_buy_deal CASCADE;
+
+  - changeSet:
+      id: "202612230432-002-v173__group_buying_full_lifecycle_and_settlement"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V173__group_buying_full_lifecycle_and_settlement.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V173: Group Buying Full Lifecycle, Fulfillment, Doorstep Delivery, Refunds, and Vendor Settlement
+              ALTER TABLE manacommunity.group_buy_order
+                  ADD COLUMN IF NOT EXISTS payment_status VARCHAR(30) DEFAULT 'PAID',
+                  ADD COLUMN IF NOT EXISTS payment_method VARCHAR(50) DEFAULT 'UPI',
+                  ADD COLUMN IF NOT EXISTS transaction_id VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS payment_timestamp TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS delivery_otp VARCHAR(10),
+                  ADD COLUMN IF NOT EXISTS delivery_partner_name VARCHAR(100),
+                  ADD COLUMN IF NOT EXISTS delivery_partner_phone VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS tracking_number VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS delivery_timestamp TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS refund_amount NUMERIC(12, 2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS refund_reason VARCHAR(255),
+                  ADD COLUMN IF NOT EXISTS refund_timestamp TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS tier_price_refund_amount NUMERIC(12, 2) DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS settlement_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS is_settled BOOLEAN DEFAULT FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_settlement ON manacommunity.group_buy_order(settlement_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_status ON manacommunity.group_buy_order(status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_settlement (
+                  id BIGSERIAL PRIMARY KEY,
+                  deal_id BIGINT NOT NULL REFERENCES manacommunity.group_buy_deal(id) ON DELETE CASCADE,
+                  deal_title VARCHAR(200) NOT NULL,
+                  community_id BIGINT NOT NULL REFERENCES manacommunity.community(id) ON DELETE CASCADE,
+                  vendor_id VARCHAR(80) NOT NULL,
+                  vendor_name VARCHAR(120) NOT NULL,
+                  total_orders INTEGER NOT NULL DEFAULT 0,
+                  total_quantity INTEGER NOT NULL DEFAULT 0,
+                  gross_sales_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  platform_commission_rate NUMERIC(5, 2) NOT NULL DEFAULT 3.00,
+                  platform_commission_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  community_reserve_rate NUMERIC(5, 2) NOT NULL DEFAULT 1.00,
+                  community_reserve_amount NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  tier_refunds_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  net_vendor_payout NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  settlement_status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                  payout_reference VARCHAR(100),
+                  settled_at TIMESTAMP,
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  created_by BIGINT,
+                  updated_by BIGINT
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_settlement_deal ON manacommunity.group_buy_settlement(deal_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_settlement_vendor ON manacommunity.group_buy_settlement(vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_settlement_community ON manacommunity.group_buy_settlement(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.group_buy_settlement CASCADE;
+              DROP INDEX IF EXISTS idx_group_buy_order_settlement;
+              DROP INDEX IF EXISTS idx_group_buy_order_status;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS payment_status;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS payment_method;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS transaction_id;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS payment_timestamp;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS delivery_otp;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS delivery_partner_name;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS delivery_partner_phone;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS tracking_number;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS delivery_timestamp;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS refund_amount;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS refund_reason;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS refund_timestamp;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS tier_price_refund_amount;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS settlement_id;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS is_settled;
+
+  - changeSet:
+      id: "202612230432-003-v223__create_group_buying_tables"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V223__create_group_buying_tables.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Group Buying & Deals module (our service layer tables)
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_deal (
+                  id               BIGSERIAL PRIMARY KEY,
+                  community_id     BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  created_by_id    BIGINT        NOT NULL REFERENCES manacommunity.app_user(id),
+                  title            VARCHAR(200)  NOT NULL,
+                  description      TEXT,
+                  category         VARCHAR(80)   NOT NULL,
+                  sub_category     VARCHAR(80),
+                  image_url        TEXT,
+                  mrp              NUMERIC(12,2),
+                  vendor_name      VARCHAR(150),
+                  vendor_id        BIGINT        REFERENCES manacommunity.app_user(id),
+                  vendor_rating    NUMERIC(3,1),
+                  vendor_verified  BOOLEAN       NOT NULL DEFAULT FALSE,
+                  target_participants  INT       NOT NULL DEFAULT 10,
+                  current_participants INT       NOT NULL DEFAULT 0,
+                  end_date         TIMESTAMP     NOT NULL,
+                  delivery_date    TIMESTAMP,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'ACTIVE',
+                  is_festival      BOOLEAN       NOT NULL DEFAULT FALSE,
+                  festival_name    VARCHAR(100),
+                  tags             TEXT,
+                  pickup_points    TEXT,
+                  created_at       TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_deal_tier (
+                  id          BIGSERIAL PRIMARY KEY,
+                  deal_id     BIGINT        NOT NULL REFERENCES manacommunity.group_deal(id) ON DELETE CASCADE,
+                  min_qty     INT           NOT NULL,
+                  max_qty     INT,
+                  price_per_unit NUMERIC(12,2) NOT NULL,
+                  label       VARCHAR(80),
+                  sort_order  INT           NOT NULL DEFAULT 0
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_order (
+                  id               BIGSERIAL PRIMARY KEY,
+                  deal_id          BIGINT        NOT NULL REFERENCES manacommunity.group_deal(id),
+                  user_id          BIGINT        NOT NULL REFERENCES manacommunity.app_user(id),
+                  community_id     BIGINT        NOT NULL REFERENCES manacommunity.community(id),
+                  order_number     VARCHAR(40)   NOT NULL UNIQUE,
+                  quantity         INT           NOT NULL DEFAULT 1,
+                  price_per_unit   NUMERIC(12,2) NOT NULL,
+                  total_amount     NUMERIC(12,2) NOT NULL,
+                  status           VARCHAR(20)   NOT NULL DEFAULT 'CONFIRMED',
+                  fulfillment      VARCHAR(20)   NOT NULL DEFAULT 'PICKUP',
+                  payment_method   VARCHAR(20)   NOT NULL DEFAULT 'UPI',
+                  pickup_point     VARCHAR(200),
+                  delivery_address TEXT,
+                  qr_code          VARCHAR(100),
+                  reviewed         BOOLEAN       NOT NULL DEFAULT FALSE,
+                  ordered_at       TIMESTAMP     NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMP     NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_demand_item (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT       NOT NULL REFERENCES manacommunity.community(id),
+                  requested_by_id BIGINT       NOT NULL REFERENCES manacommunity.app_user(id),
+                  title           VARCHAR(200) NOT NULL,
+                  description     TEXT,
+                  category        VARCHAR(80)  NOT NULL,
+                  upvotes         INT          NOT NULL DEFAULT 1,
+                  target_upvotes  INT          NOT NULL DEFAULT 20,
+                  status          VARCHAR(20)  NOT NULL DEFAULT 'OPEN',
+                  created_at      TIMESTAMP    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP    NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_demand_upvote (
+                  demand_id BIGINT NOT NULL REFERENCES manacommunity.group_demand_item(id) ON DELETE CASCADE,
+                  user_id   BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  PRIMARY KEY (demand_id, user_id)
+              );
+
+              -- Indexes
+              CREATE INDEX IF NOT EXISTS idx_group_deal_community    ON manacommunity.group_deal(community_id);
+              CREATE INDEX IF NOT EXISTS idx_group_deal_status       ON manacommunity.group_deal(status);
+              CREATE INDEX IF NOT EXISTS idx_group_order_user        ON manacommunity.group_order(user_id);
+              CREATE INDEX IF NOT EXISTS idx_group_order_deal        ON manacommunity.group_order(deal_id);
+              CREATE INDEX IF NOT EXISTS idx_group_demand_community  ON manacommunity.group_demand_item(community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.group_demand_upvote CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_demand_item CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_order CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_deal_tier CASCADE;
+              DROP TABLE IF EXISTS manacommunity.group_deal CASCADE;
+
+  - changeSet:
+      id: "202612230432-004-v258__group_buy_commerce_order_link"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V258__group_buy_commerce_order_link.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V258: Link Group Buy Orders to Commerce Orders, Add Quantity Reservation and Concurrency Controls
+
+              ALTER TABLE manacommunity.group_buy_deal
+                  ADD COLUMN IF NOT EXISTS reserved_qty INTEGER NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
+
+              ALTER TABLE manacommunity.group_buy_order
+                  ADD COLUMN IF NOT EXISTS commerce_order_id BIGINT REFERENCES manacommunity.commerce_order(id) ON DELETE SET NULL,
+                  ADD COLUMN IF NOT EXISTS reserved_until TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS legacy_unverified BOOLEAN NOT NULL DEFAULT FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_commerce_order ON manacommunity.group_buy_order(commerce_order_id);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_order_reserved ON manacommunity.group_buy_order(status, reserved_until);
+              CREATE INDEX IF NOT EXISTS idx_group_buy_deal_lifecycle ON manacommunity.group_buy_deal(deal_status, deal_ends_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_group_buy_order_commerce_order;
+              DROP INDEX IF EXISTS idx_group_buy_order_reserved;
+              DROP INDEX IF EXISTS idx_group_buy_deal_lifecycle;
+              ALTER TABLE manacommunity.group_buy_deal DROP COLUMN IF EXISTS reserved_qty;
+              ALTER TABLE manacommunity.group_buy_deal DROP COLUMN IF EXISTS version;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS commerce_order_id;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS reserved_until;
+              ALTER TABLE manacommunity.group_buy_order DROP COLUMN IF EXISTS legacy_unverified;
+
+  - changeSet:
+      id: "202612230432-005-v259__backfill_group_buy_commerce_orders"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V259__backfill_group_buy_commerce_orders.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V259: Backfill existing Group Buy Orders into Commerce Orders
+
+              DO $$
+              DECLARE
+                  gbo RECORD;
+                  v_commerce_order_id BIGINT;
+                  v_commerce_status VARCHAR(32);
+                  v_channel_ref VARCHAR(64);
+                  v_vendor_id VARCHAR(64);
+                  v_vendor_name VARCHAR(150);
+                  v_img_url TEXT;
+              BEGIN
+                  FOR gbo IN
+                      SELECT o.*, d.vendor_id AS deal_vendor_id, d.vendor_name AS deal_vendor_name, d.image_url AS deal_image_url
+                      FROM manacommunity.group_buy_order o
+                      LEFT JOIN manacommunity.group_buy_deal d ON o.deal_id = d.id
+                      WHERE o.commerce_order_id IS NULL
+                  LOOP
+                      -- Map status
+                      CASE gbo.status
+                          WHEN 'CONFIRMED' THEN v_commerce_status := 'CONFIRMED';
+                          WHEN 'PREPARING' THEN v_commerce_status := 'PROCESSING';
+                          WHEN 'OUT_FOR_DELIVERY' THEN v_commerce_status := 'OUT_FOR_DELIVERY';
+                          WHEN 'READY_FOR_PICKUP' THEN v_commerce_status := 'READY_FOR_PICKUP';
+                          WHEN 'DELIVERED' THEN v_commerce_status := 'COMPLETED';
+                          WHEN 'PICKED_UP' THEN v_commerce_status := 'COMPLETED';
+                          WHEN 'CANCELLED' THEN v_commerce_status := 'CANCELLED';
+                          WHEN 'REFUNDED' THEN v_commerce_status := 'REFUNDED';
+                          ELSE v_commerce_status := 'CONFIRMED';
+                      END CASE;
+
+                      v_channel_ref := CAST(gbo.deal_id AS VARCHAR(64));
+                      v_vendor_id := COALESCE(gbo.deal_vendor_id, 'VND-LOCAL');
+                      v_vendor_name := COALESCE(gbo.deal_vendor_name, 'Community Vendor');
+                      v_img_url := gbo.deal_image_url;
+
+                      -- Check if commerce_order already exists with this order_number
+                      SELECT id INTO v_commerce_order_id FROM manacommunity.commerce_order WHERE order_number = gbo.order_number;
+
+                      IF v_commerce_order_id IS NULL THEN
+                          INSERT INTO manacommunity.commerce_order (
+                              order_number,
+                              channel,
+                              buyer_id,
+                              seller_id,
+                              vendor_id,
+                              vendor_name,
+                              community_id,
+                              channel_reference_id,
+                              status,
+                              subtotal_amount,
+                              discount_amount,
+                              delivery_fee,
+                              tax_amount,
+                              total_amount,
+                              savings_amount,
+                              payment_method,
+                              payment_status,
+                              fulfillment_type,
+                              delivery_address,
+                              pickup_point,
+                              handover_otp,
+                              qr_token,
+                              is_escrow_locked,
+                              created_at,
+                              updated_at
+                          ) VALUES (
+                              gbo.order_number,
+                              'GROUP_BUY',
+                              gbo.user_id,
+                              NULL,
+                              v_vendor_id,
+                              v_vendor_name,
+                              gbo.community_id,
+                              v_channel_ref,
+                              v_commerce_status,
+                              gbo.total_amount,
+                              0,
+                              0,
+                              0,
+                              gbo.total_amount,
+                              COALESCE(gbo.savings_amount, 0),
+                              COALESCE(gbo.payment_method, 'UPI'),
+                              COALESCE(gbo.payment_status, 'PAID'),
+                              COALESCE(gbo.pickup_point, 'CLUBHOUSE_PICKUP'),
+                              gbo.delivery_address,
+                              gbo.pickup_point,
+                              SUBSTRING(COALESCE(gbo.delivery_otp, '123456') FROM 1 FOR 8),
+                              COALESCE(gbo.qr_token, 'QR-GB-' || gbo.order_number),
+                              TRUE,
+                              gbo.created_at,
+                              gbo.updated_at
+                          ) RETURNING id INTO v_commerce_order_id;
+
+                          INSERT INTO manacommunity.commerce_order_item (
+                              order_id,
+                              product_id,
+                              title,
+                              unit_price,
+                              quantity,
+                              total_price,
+                              image_url
+                          ) VALUES (
+                              v_commerce_order_id,
+                              v_channel_ref,
+                              gbo.deal_title,
+                              gbo.unit_price,
+                              gbo.quantity,
+                              gbo.total_amount,
+                              v_img_url
+                          );
+                      END IF;
+
+                      UPDATE manacommunity.group_buy_order
+                      SET commerce_order_id = v_commerce_order_id,
+                          legacy_unverified = TRUE
+                      WHERE id = gbo.id;
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230432-006-v310__jewellery_virtual_tryon"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V310__jewellery_virtual_tryon.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- Jewellery Virtual Try-On module
+              -- V241
+
+              CREATE TABLE IF NOT EXISTS jewellery_vendor_profile (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  user_id              BIGINT NOT NULL REFERENCES app_user(id),
+                  shop_name            VARCHAR(255) NOT NULL,
+                  owner_name           VARCHAR(255) NOT NULL,
+                  phone_number         VARCHAR(15) NOT NULL,
+                  email                VARCHAR(255),
+                  address              TEXT NOT NULL,
+                  service_areas        TEXT,
+                  gst_number           VARCHAR(20),
+                  pan_number           VARCHAR(12),
+                  bis_hallmark_license VARCHAR(50),
+                  specialties          TEXT,
+                  image_url            TEXT,
+                  rating               NUMERIC(3, 2) DEFAULT 0.0,
+                  review_count         INT DEFAULT 0,
+                  open_hours           VARCHAR(100),
+                  verification_status  VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  verified_at          TIMESTAMP,
+                  is_active            BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at           TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by           VARCHAR(255),
+                  updated_by           VARCHAR(255),
+                  UNIQUE (user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_product (
+                  id                BIGSERIAL PRIMARY KEY,
+                  vendor_id         BIGINT NOT NULL REFERENCES jewellery_vendor_profile(id),
+                  sku               VARCHAR(100),
+                  name              VARCHAR(255) NOT NULL,
+                  category          VARCHAR(50) NOT NULL,
+                  jewellery_type    VARCHAR(50),
+                  material          VARCHAR(50) NOT NULL,
+                  purity            VARCHAR(30),
+                  net_weight_g      NUMERIC(10, 3),
+                  description       TEXT,
+                  huid              VARCHAR(6),
+                  tags              TEXT,
+                  gold_rate_per_gram NUMERIC(12, 2),
+                  making_charges    NUMERIC(12, 2),
+                  stone_cost        NUMERIC(12, 2),
+                  total_price       NUMERIC(12, 2) NOT NULL,
+                  gst_percent       NUMERIC(5, 2) DEFAULT 3.0,
+                  stock_quantity    INT NOT NULL DEFAULT 0,
+                  stone_details     JSONB,
+                  status            VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+                  created_at        TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by        VARCHAR(255),
+                  updated_by        VARCHAR(255)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_product_asset (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  product_id          BIGINT NOT NULL REFERENCES jewellery_product(id),
+                  asset_type          VARCHAR(30) NOT NULL,
+                  asset_url           TEXT NOT NULL,
+                  body_part           VARCHAR(20),
+                  format              VARCHAR(20),
+                  asset_version       INT NOT NULL DEFAULT 1,
+                  approval_status     VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  placement_metadata  JSONB,
+                  created_at          TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by          VARCHAR(255),
+                  updated_by          VARCHAR(255)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_tryon_session (
+                  id         BIGSERIAL PRIMARY KEY,
+                  user_id    BIGINT NOT NULL REFERENCES app_user(id),
+                  product_id BIGINT REFERENCES jewellery_product(id),
+                  provider   VARCHAR(50),
+                  mode       VARCHAR(20) NOT NULL,
+                  platform   VARCHAR(20) NOT NULL,
+                  status     VARCHAR(20) NOT NULL DEFAULT 'STARTED',
+                  started_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  ended_at   TIMESTAMP,
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by VARCHAR(255),
+                  updated_by VARCHAR(255)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_photo_job (
+                  id                BIGSERIAL PRIMARY KEY,
+                  user_id           BIGINT NOT NULL REFERENCES app_user(id),
+                  product_id        BIGINT REFERENCES jewellery_product(id),
+                  status            VARCHAR(30) NOT NULL DEFAULT 'QUEUED',
+                  source_object_key TEXT NOT NULL,
+                  output_object_key TEXT,
+                  provider          VARCHAR(50),
+                  user_saved        BOOLEAN NOT NULL DEFAULT FALSE,
+                  expires_at        TIMESTAMP NOT NULL,
+                  error_code        VARCHAR(100),
+                  created_at        TIMESTAMP NOT NULL DEFAULT NOW(),
+                  completed_at      TIMESTAMP,
+                  updated_at        TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by        VARCHAR(255),
+                  updated_by        VARCHAR(255)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_wishlist (
+                  id         BIGSERIAL PRIMARY KEY,
+                  user_id    BIGINT NOT NULL REFERENCES app_user(id),
+                  product_id BIGINT NOT NULL REFERENCES jewellery_product(id),
+                  saved_at   TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by VARCHAR(255),
+                  updated_by VARCHAR(255),
+                  UNIQUE (user_id, product_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS jewellery_appointment (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  user_id             BIGINT NOT NULL REFERENCES app_user(id),
+                  vendor_id           BIGINT NOT NULL REFERENCES jewellery_vendor_profile(id),
+                  appointment_date    DATE NOT NULL,
+                  appointment_time    VARCHAR(10) NOT NULL,
+                  purpose             VARCHAR(30) NOT NULL,
+                  notes               TEXT,
+                  status              VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  cancellation_reason TEXT,
+                  created_at          TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at          TIMESTAMP NOT NULL DEFAULT NOW(),
+                  created_by          VARCHAR(255),
+                  updated_by          VARCHAR(255)
+              );
+
+              -- Indexes
+              CREATE INDEX IF NOT EXISTS idx_jvp_user         ON jewellery_vendor_profile(user_id);
+              CREATE INDEX IF NOT EXISTS idx_jvp_active       ON jewellery_vendor_profile(is_active, rating DESC);
+              CREATE INDEX IF NOT EXISTS idx_jp_vendor        ON jewellery_product(vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_jp_status        ON jewellery_product(status);
+              CREATE INDEX IF NOT EXISTS idx_jp_category      ON jewellery_product(category, status);
+              CREATE INDEX IF NOT EXISTS idx_jp_material      ON jewellery_product(material, status);
+              CREATE INDEX IF NOT EXISTS idx_jpa_product      ON jewellery_product_asset(product_id, asset_type, approval_status);
+              CREATE INDEX IF NOT EXISTS idx_jts_user         ON jewellery_tryon_session(user_id);
+              CREATE INDEX IF NOT EXISTS idx_jpj_user         ON jewellery_photo_job(user_id);
+              CREATE INDEX IF NOT EXISTS idx_jpj_expires      ON jewellery_photo_job(expires_at) WHERE status NOT IN ('DELETION_PENDING','EXPIRED');
+              CREATE INDEX IF NOT EXISTS idx_jw_user          ON jewellery_wishlist(user_id);
+              CREATE INDEX IF NOT EXISTS idx_ja_user          ON jewellery_appointment(user_id, appointment_date DESC);
+              CREATE INDEX IF NOT EXISTS idx_ja_vendor_status ON jewellery_appointment(vendor_id, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS jewellery_appointment CASCADE;
+              DROP TABLE IF EXISTS jewellery_wishlist CASCADE;
+              DROP TABLE IF EXISTS jewellery_photo_job CASCADE;
+              DROP TABLE IF EXISTS jewellery_tryon_session CASCADE;
+              DROP TABLE IF EXISTS jewellery_product_asset CASCADE;
+              DROP TABLE IF EXISTS jewellery_product CASCADE;
+              DROP TABLE IF EXISTS jewellery_vendor_profile CASCADE;
+
+  - changeSet:
+      id: "202612230432-007-v315__jewellery_fit_profiles_and_recommendations"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V315__jewellery_fit_profiles_and_recommendations.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- V244: Fit profiles and jewellery recommendation engine
+
+              CREATE TABLE IF NOT EXISTS fit_profiles (
+                  id          BIGSERIAL PRIMARY KEY,
+                  user_id     BIGINT NOT NULL UNIQUE REFERENCES app_user(id) ON DELETE CASCADE,
+                  face_shape  VARCHAR(20) NOT NULL
+                              CHECK (face_shape IN ('round','oval','square','heart','oblong','unknown')),
+                  width_ratio NUMERIC(4,3),
+                  neck_ratio  NUMERIC(4,3),
+                  confidence  NUMERIC(3,2) NOT NULL CHECK (confidence BETWEEN 0 AND 1),
+                  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE TABLE IF NOT EXISTS product_fit_attributes (
+                  product_id         BIGINT PRIMARY KEY REFERENCES jewellery_product(id) ON DELETE CASCADE,
+                  drop_length_mm     INT,
+                  size_mm            INT,
+                  necklace_length_in NUMERIC(4,1),
+                  style_tags         TEXT[] NOT NULL DEFAULT '{}'
+              );
+
+              CREATE TABLE IF NOT EXISTS recommendation_rules (
+                  id         BIGSERIAL PRIMARY KEY,
+                  category   VARCHAR(30) NOT NULL,
+                  face_shape VARCHAR(20) NOT NULL,
+                  attribute  VARCHAR(30) NOT NULL
+                             CHECK (attribute IN ('drop_length_mm','size_mm','necklace_length_in')),
+                  min_value  NUMERIC,
+                  max_value  NUMERIC,
+                  weight     NUMERIC(4,2) NOT NULL DEFAULT 1.0,
+                  active     BOOLEAN NOT NULL DEFAULT TRUE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_rules_lookup ON recommendation_rules (category, face_shape) WHERE active;
+
+              INSERT INTO recommendation_rules (category, face_shape, attribute, min_value, max_value, weight) VALUES
+                  ('EARRINGS', 'round',  'drop_length_mm', 30, 70, 1.0),
+                  ('EARRINGS', 'square', 'drop_length_mm', 15, 40, 1.0),
+                  ('EARRINGS', 'oval',   'drop_length_mm', 10, 60, 1.0),
+                  ('EARRINGS', 'heart',  'drop_length_mm', 20, 50, 1.0),
+                  ('EARRINGS', 'oblong', 'drop_length_mm', 5,  30, 1.0),
+                  ('NECKLACE', 'round',  'necklace_length_in', 18, 30, 1.0),
+                  ('NECKLACE', 'square', 'necklace_length_in', 16, 24, 1.0),
+                  ('NECKLACE', 'oval',   'necklace_length_in', 14, 28, 1.0),
+                  ('NECKLACE', 'heart',  'necklace_length_in', 14, 20, 1.0),
+                  ('NECKLACE', 'oblong', 'necklace_length_in', 14, 18, 1.0);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS recommendation_rules CASCADE;
+              DROP TABLE IF EXISTS product_fit_attributes CASCADE;
+              DROP TABLE IF EXISTS fit_profiles CASCADE;
+
+  - changeSet:
+      id: "202612230432-008-v455__group_orders"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V455__group_orders.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Resident-initiated pooled buying: residents coordinate demand, single delivery to gate
+              CREATE TABLE IF NOT EXISTS group_orders (
+                id               BIGSERIAL PRIMARY KEY,
+                community_id     BIGINT NOT NULL,
+                organizer_id     BIGINT NOT NULL,
+                title            VARCHAR(300) NOT NULL,
+                description      TEXT,
+                category         VARCHAR(50) NOT NULL,
+                source_vendor    VARCHAR(200),
+                item_name        VARCHAR(300) NOT NULL,
+                unit_price       NUMERIC(10,2),
+                unit_description VARCHAR(100),
+                min_quantity     INT NOT NULL DEFAULT 5,
+                max_quantity     INT,
+                total_committed  INT NOT NULL DEFAULT 0,
+                closes_at        TIMESTAMPTZ NOT NULL,
+                delivery_date    DATE,
+                delivery_point   VARCHAR(200),
+                status           VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                final_unit_price NUMERIC(10,2),
+                vendor_order_ref VARCHAR(200),
+                image_url        VARCHAR(500),
+                created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS group_order_contributions (
+                id                  BIGSERIAL PRIMARY KEY,
+                group_order_id      BIGINT NOT NULL REFERENCES group_orders(id),
+                resident_id         BIGINT NOT NULL,
+                quantity            INT NOT NULL DEFAULT 1,
+                unit_price_at_join  NUMERIC(10,2),
+                total_amount        NUMERIC(10,2),
+                payment_status      VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                payment_ref         VARCHAR(200),
+                collection_status   VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                joined_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                UNIQUE(group_order_id, resident_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS group_order_updates (
+                id              BIGSERIAL PRIMARY KEY,
+                group_order_id  BIGINT NOT NULL REFERENCES group_orders(id),
+                update_type     VARCHAR(50) NOT NULL,
+                message         TEXT NOT NULL,
+                posted_by       BIGINT NOT NULL,
+                posted_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_group_orders_community
+                ON group_orders(community_id, status, closes_at);
+              CREATE INDEX IF NOT EXISTS idx_group_order_contributions
+                ON group_order_contributions(group_order_id, resident_id);
+              CREATE INDEX IF NOT EXISTS idx_my_contributions
+                ON group_order_contributions(resident_id, payment_status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS group_order_updates CASCADE;
+              DROP TABLE IF EXISTS group_order_contributions CASCADE;
+              DROP TABLE IF EXISTS group_orders CASCADE;
+
+  - changeSet:
+      id: "202612230432-009-v612__group_buying_extensions"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V612__group_buying_extensions.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V590: Group Buying Extensions (Tower Group Memberships & Monthly Community Baskets)
+
+              CREATE TABLE IF NOT EXISTS buying_group_member (
+                  id BIGSERIAL PRIMARY KEY,
+                  group_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  joined_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_buying_group_member UNIQUE (group_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_bg_member_user ON buying_group_member(user_id);
+              CREATE INDEX IF NOT EXISTS idx_bg_member_community ON buying_group_member(community_id);
+
+              CREATE TABLE IF NOT EXISTS monthly_community_basket (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(200) NOT NULL,
+                  title VARCHAR(200),
+                  month_label VARCHAR(40),
+                  category VARCHAR(80),
+                  tagline VARCHAR(255),
+                  description TEXT,
+                  image_url VARCHAR(500),
+                  items_json TEXT,
+                  mrp_total NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  group_price NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  total_savings NUMERIC(12, 2) NOT NULL DEFAULT 0,
+                  target_families INTEGER NOT NULL DEFAULT 25,
+                  committed_families INTEGER NOT NULL DEFAULT 0,
+                  status VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                  delivery_date VARCHAR(40),
+                  cutoff_date VARCHAR(40),
+                  created_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMP WITHOUT TIME ZONE DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_monthly_basket_community ON monthly_community_basket(community_id);
+
+              CREATE TABLE IF NOT EXISTS monthly_basket_subscription (
+                  id BIGSERIAL PRIMARY KEY,
+                  basket_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  subscribed_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_monthly_basket_sub UNIQUE (basket_id, user_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_basket_sub_user ON monthly_basket_subscription(user_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS monthly_basket_subscription CASCADE;
+              DROP TABLE IF EXISTS monthly_community_basket CASCADE;
+              DROP TABLE IF EXISTS buying_group_member CASCADE;
+
+  - changeSet:
+      id: "202612230432-010-v687__community_offers"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V687__community_offers.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Local business deals: businesses, offers, vouchers, coupons and group buys.
+              CREATE TABLE IF NOT EXISTS co_business (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(160) NOT NULL,
+                  category_code VARCHAR(30) NOT NULL,
+                  tagline VARCHAR(200),
+                  description VARCHAR(2000),
+                  address VARCHAR(300),
+                  phone VARCHAR(20),
+                  opening_hours VARCHAR(120),
+                  society_discount VARCHAR(120),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_co_business_community ON co_business (community_id);
+
+              CREATE TABLE IF NOT EXISTS co_offer (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  business_id BIGINT NOT NULL REFERENCES co_business(id),
+                  title VARCHAR(160) NOT NULL,
+                  tagline VARCHAR(200),
+                  description VARCHAR(2000),
+                  deal_type VARCHAR(30) NOT NULL,
+                  discount_percentage NUMERIC(5, 2),
+                  original_price NUMERIC(12, 2),
+                  community_price NUMERIC(12, 2),
+                  valid_until DATE NOT NULL,
+                  max_claims INT,
+                  terms VARCHAR(2000),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_co_offer_community ON co_offer (community_id);
+
+              CREATE TABLE IF NOT EXISTS co_claim (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  offer_id BIGINT NOT NULL REFERENCES co_offer(id),
+                  user_id BIGINT NOT NULL,
+                  voucher_code VARCHAR(20) NOT NULL UNIQUE,
+                  counter_pin VARCHAR(6) NOT NULL,
+                  claimed_at TIMESTAMP NOT NULL,
+                  redeemed_at TIMESTAMP,
+                  redeemed_by BIGINT,
+                  CONSTRAINT uq_co_claim_offer_user UNIQUE (offer_id, user_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_co_claim_user ON co_claim (user_id, community_id);
+
+              CREATE TABLE IF NOT EXISTS co_coupon (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  business_id BIGINT REFERENCES co_business(id),
+                  code VARCHAR(30) NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  discount_type VARCHAR(20) NOT NULL,
+                  discount_value NUMERIC(12, 2) NOT NULL,
+                  min_order NUMERIC(12, 2),
+                  max_discount NUMERIC(12, 2),
+                  valid_until DATE NOT NULL,
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  CONSTRAINT uq_co_coupon_code UNIQUE (community_id, code)
+              );
+
+              CREATE TABLE IF NOT EXISTS co_demand_pool (
+                  id BIGSERIAL PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  category VARCHAR(40),
+                  target_product VARCHAR(200) NOT NULL,
+                  description VARCHAR(1000),
+                  regular_price NUMERIC(12, 2) NOT NULL,
+                  discounted_price NUMERIC(12, 2) NOT NULL,
+                  target_count INT NOT NULL,
+                  deadline DATE NOT NULL,
+                  created_by BIGINT NOT NULL,
+                  created_at TIMESTAMP NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS idx_co_demand_pool_community ON co_demand_pool (community_id);
+
+              CREATE TABLE IF NOT EXISTS co_demand_supporter (
+                  id BIGSERIAL PRIMARY KEY,
+                  pool_id BIGINT NOT NULL REFERENCES co_demand_pool(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL,
+                  CONSTRAINT uq_co_demand_supporter UNIQUE (pool_id, user_id)
+              );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS co_demand_supporter CASCADE;
+              DROP TABLE IF EXISTS co_demand_pool CASCADE;
+              DROP TABLE IF EXISTS co_coupon CASCADE;
+              DROP TABLE IF EXISTS co_claim CASCADE;
+              DROP TABLE IF EXISTS co_offer CASCADE;
+              DROP TABLE IF EXISTS co_business CASCADE;
+
+  - changeSet:
+      id: "202612230432-011-v709__jewellery_enquiries_and_pricing_modes"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V709__jewellery_enquiries_and_pricing_modes.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V709: Customer product enquiries and indicative/enquiry pricing modes for Mana Jewellery Hub
+
+              ALTER TABLE IF EXISTS jewellery_product
+                  ADD COLUMN IF NOT EXISTS price_type VARCHAR(20) NOT NULL DEFAULT 'FIXED',
+                  ADD COLUMN IF NOT EXISTS occasion   VARCHAR(40);
+
+              CREATE TABLE IF NOT EXISTS jewellery_enquiry (
+                  id                BIGSERIAL PRIMARY KEY,
+                  enquiry_ref       VARCHAR(40) NOT NULL UNIQUE,
+                  user_id           BIGINT REFERENCES app_user(id) ON DELETE SET NULL,
+                  product_id        BIGINT NOT NULL REFERENCES jewellery_product(id) ON DELETE CASCADE,
+                  vendor_id         BIGINT NOT NULL REFERENCES jewellery_vendor_profile(id) ON DELETE CASCADE,
+                  customer_name     VARCHAR(150) NOT NULL,
+                  customer_phone    VARCHAR(25),
+                  message           TEXT,
+                  preferred_channel VARCHAR(20) NOT NULL DEFAULT 'WHATSAPP',
+                  status            VARCHAR(20) NOT NULL DEFAULT 'OPEN',
+                  created_at        TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at        TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_je_vendor_created ON jewellery_enquiry (vendor_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_je_user_created   ON jewellery_enquiry (user_id, created_at DESC);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS jewellery_enquiry CASCADE;
+              ALTER TABLE jewellery_product DROP COLUMN IF EXISTS price_type;
+              ALTER TABLE jewellery_product DROP COLUMN IF EXISTS occasion;
+
+  - changeSet:
+      id: "202612230432-012-v710__jewellery_dynamic_filter_dimensions"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V710__jewellery_dynamic_filter_dimensions.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V710: Separate style/finish dimension & made-to-order flag for dynamic jewellery catalogue filters
+
+              ALTER TABLE IF EXISTS jewellery_product
+                  ADD COLUMN IF NOT EXISTS style         VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS made_to_order BOOLEAN NOT NULL DEFAULT FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_jp_style ON jewellery_product (style, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_jp_style;
+              ALTER TABLE jewellery_product DROP COLUMN IF EXISTS style;
+              ALTER TABLE jewellery_product DROP COLUMN IF EXISTS made_to_order;
+
+  - changeSet:
+      id: "202612230432-013-v747__group_buy_demand_vote_uniqueness"
+      author: "mana-community-dev"
+      labels: "commerce,groupbuy,jewellery,offers,v2.1"
+      context: "default"
+      comment: "Sync from service V747__group_buy_demand_vote_uniqueness.sql"
+      logicalFilePath: "db/changelog/domains/commerce/tables/202612230432-commerce-groupbuy-jewellery-offers.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Old anonymous votes cannot be attributed retroactively. Retain their totals
+              -- separately and record only the creator whose initial interest is known.
+              ALTER TABLE manacommunity.group_buy_demand
+                  ADD COLUMN IF NOT EXISTS legacy_upvotes_count integer NOT NULL DEFAULT 0
+                  CHECK (legacy_upvotes_count >= 0);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.group_buy_demand_votes (
+                  demand_id bigint NOT NULL REFERENCES manacommunity.group_buy_demand(id) ON DELETE CASCADE,
+                  user_id bigint NOT NULL REFERENCES manacommunity.app_user(id),
+                  voted_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  PRIMARY KEY (demand_id, user_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_group_buy_demand_votes_user ON manacommunity.group_buy_demand_votes(user_id);
+
+              INSERT INTO manacommunity.group_buy_demand_votes(demand_id, user_id)
+              SELECT id, created_by_user_id FROM manacommunity.group_buy_demand;
+
+              UPDATE manacommunity.group_buy_demand
+              SET legacy_upvotes_count = GREATEST(upvotes_count - 1, 0),
+                  upvotes_count = GREATEST(upvotes_count, 1),
+                  interested_residents = GREATEST(interested_residents, 1);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.group_buy_demand_votes CASCADE;
+              ALTER TABLE manacommunity.group_buy_demand DROP COLUMN IF EXISTS legacy_upvotes_count;

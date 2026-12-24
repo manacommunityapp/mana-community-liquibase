@@ -1,0 +1,11 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Commute (Carpooling, Daily Commute, P2P Fare Collections)
+  #  Schema: manacommunity (coexists with Flyway migrations)
+  # ─────────────────────────────────────────────────────────────────────────
+  - include:
+      file: db/changelog/domains/commute/tables/202511190030-trip-p2p-collect.yaml
+      relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/commute/tables/202612230350-commute-mobility-parking-vehicle-care.yaml
+      relativeToChangelogFile: false

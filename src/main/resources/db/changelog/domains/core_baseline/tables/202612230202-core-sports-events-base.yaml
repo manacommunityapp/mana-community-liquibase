@@ -1,0 +1,5121 @@
+databaseChangeLog:
+  # Core Baseline Entity Tables (202612230202-core-sports-events-base.yaml)
+
+  - changeSet:
+      id: "202612230202-event_activity_registrations"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_activity_registrations (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_activity_registrations
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_activity_registrations
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_activity_registrations"
+              - column:
+                  name: "program_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "head_count"
+                  type: "INTEGER"
+              - column:
+                  name: "registration_type"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "primary_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "primary_email"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "primary_phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "gotram"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "participant_data"
+                  type: "TEXT"
+              - column:
+                  name: "custom_data"
+                  type: "TEXT"
+              - column:
+                  name: "idempotency_key"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "waitlist_position"
+                  type: "INTEGER"
+              - column:
+                  name: "decision_reason"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "approved_by"
+                  type: "BIGINT"
+              - column:
+                  name: "approved_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "registered_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_activity_registrations
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_booking_registrations"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_booking_registrations (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_booking_registrations
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_booking_registrations"
+              - column:
+                  name: "reg_code"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "activity_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "main_event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "activity_title"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "pass_type"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "participant_name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "gotram"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "attending_devotees"
+                  type: "TEXT"
+              - column:
+                  name: "members_json"
+                  type: "TEXT"
+              - column:
+                  name: "devotee_count"
+                  type: "INTEGER"
+              - column:
+                  name: "event_date"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "event_time"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "booking_fee"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "payment_status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "payment_receipt_url"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "transaction_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "payment_method"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "payment_order_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "qr_code_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "registration_source"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "registered_by"
+                  type: "BIGINT"
+              - column:
+                  name: "override_used"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "override_reason"
+                  type: "TEXT"
+              - column:
+                  name: "phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "email"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "ticket_type"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "notes"
+                  type: "TEXT"
+              - column:
+                  name: "agreed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "checked_in"
+                  type: "BOOLEAN"
+              - column:
+                  name: "checked_in_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "cancellation_reason"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "cancelled_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_booking_registrations
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_community"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_community (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_community
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_community
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_community"
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(3000)"
+              - column:
+                  name: "type"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+              - column:
+                  name: "location_type"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "location"
+                  type: "VARCHAR(300)"
+              - column:
+                  name: "price_type"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "price"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "image_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "image_media_external_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "organizer_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "organizer_contact"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "venue_id"
+                  type: "BIGINT"
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "city"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "category"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "payment_modes"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "upi_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "scanner_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "scanner_media_external_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(3000)"
+              - column:
+                  name: "contacts_json"
+                  type: "VARCHAR(3000)"
+              - column:
+                  name: "payment_instructions"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "ticket_types_json"
+                  type: "TEXT"
+              - column:
+                  name: "max_attendees"
+                  type: "INTEGER"
+              - column:
+                  name: "registration_deadline"
+                  type: "DATE"
+              - column:
+                  name: "draft_step"
+                  type: "INTEGER"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_community
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_competitions"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_competitions (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_competitions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_competitions
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_competitions"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "main_event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "age_group"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "date"
+                  type: "DATE"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "reg_deadline"
+                  type: "DATE"
+              - column:
+                  name: "fee"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "is_free"
+                  type: "BOOLEAN"
+              - column:
+                  name: "max_participants"
+                  type: "INTEGER"
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "rules"
+                  type: "VARCHAR(1500)"
+              - column:
+                  name: "is_team_event"
+                  type: "BOOLEAN"
+              - column:
+                  name: "team_size"
+                  type: "INTEGER"
+              - column:
+                  name: "needs_registration"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_competitions
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_competition_age_groups"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_competition_age_groups (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_competition_age_groups
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_competition_age_groups
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_competition_age_groups"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_competition_age_groups
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_competition_categories"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_competition_categories (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_competition_categories
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_competition_categories
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_competition_categories"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_competition_categories
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_cultural_categories"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_cultural_categories (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_cultural_categories
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_cultural_categories
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_cultural_categories"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_cultural_categories
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_cultural_events"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_cultural_events (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_cultural_events
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_cultural_events
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_cultural_events"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "main_event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "perf_type"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "age_group"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "date"
+                  type: "DATE"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "duration"
+                  type: "INTEGER"
+              - column:
+                  name: "stage"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "requirements"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "has_backtrack"
+                  type: "BOOLEAN"
+              - column:
+                  name: "has_live_music"
+                  type: "BOOLEAN"
+              - column:
+                  name: "needs_registration"
+                  type: "BOOLEAN"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "reg_deadline"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_cultural_events
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_cultural_performance_types"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_cultural_performance_types (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_cultural_performance_types
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_cultural_performance_types
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_cultural_performance_types"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_cultural_performance_types
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_donation"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_donation (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_donation
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_donation
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_donation"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "donor_name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "donor_email"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "donor_phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "amount"
+                  type: "DOUBLE PRECISION"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "payment_method"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "transaction_ref"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "note"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "anonymous"
+                  type: "BOOLEAN"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "recorded_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_donation
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_expense"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_expense (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_expense
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_expense
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_expense"
+              - column:
+                  name: "event"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "amount"
+                  type: "DOUBLE PRECISION"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "vendor_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "receipt_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "expense_date"
+                  type: "DATE"
+              - column:
+                  name: "expense_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "created_by_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_by_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_expense
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_family_members"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_family_members (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_family_members
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_family_members
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_family_members"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "relation"
+                  type: "VARCHAR(60)"
+              - column:
+                  name: "age"
+                  type: "INTEGER"
+              - column:
+                  name: "gender"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "avatar"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "gothram"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "nakshatram"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "rasi"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_family_members
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_gallery_item"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_gallery_item (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_gallery_item
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_gallery_item
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_gallery_item"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "url"
+                  type: "VARCHAR(500)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "media_external_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "thumbnail_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "media_type"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "album_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "day_tag"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "category"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "caption"
+                  type: "VARCHAR(300)"
+              - column:
+                  name: "featured"
+                  type: "BOOLEAN"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "uploaded_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_gallery_item
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_lunch_dinners"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_lunch_dinners (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_lunch_dinners
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_lunch_dinners
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_lunch_dinners"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "main_event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "meal_type"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "date"
+                  type: "DATE"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "target_plates"
+                  type: "INTEGER"
+              - column:
+                  name: "caterer"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "diet_type"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "fee"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "is_free"
+                  type: "BOOLEAN"
+              - column:
+                  name: "needs_registration"
+                  type: "BOOLEAN"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_lunch_dinners
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_meal_registrations"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_meal_registrations (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_meal_registrations
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_meal_registrations
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_meal_registrations"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "lunch_dinner_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "meal_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "meal_type"
+                  type: "VARCHAR(10)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "head_count"
+                  type: "INTEGER"
+              - column:
+                  name: "dietary_pref"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "allergies"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_meal_registrations
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_pooja_schedule"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_pooja_schedule (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_pooja_schedule
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_pooja_schedule
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_pooja_schedule"
+              - column:
+                  name: "pooja_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "schedule_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+              - column:
+                  name: "family_capacity"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "devotee_capacity"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "time_slot_config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "next_token_seq"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_pooja_schedule
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_pooja_sevas"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_pooja_sevas (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_pooja_sevas
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_pooja_sevas
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_pooja_sevas"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "main_event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "pooja_type_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "type"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "date"
+                  type: "DATE"
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+              - column:
+                  name: "multi_day"
+                  type: "BOOLEAN"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "end_time"
+                  type: "TIME"
+              - column:
+                  name: "duration"
+                  type: "INTEGER"
+              - column:
+                  name: "mandap"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "pandit"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "slots"
+                  type: "INTEGER"
+              - column:
+                  name: "fee"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "is_free"
+                  type: "BOOLEAN"
+              - column:
+                  name: "needs_registration"
+                  type: "BOOLEAN"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "booking_open"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "booking_close"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "max_devotees_per_booking"
+                  type: "INTEGER"
+              - column:
+                  name: "prasadam_available"
+                  type: "BOOLEAN"
+              - column:
+                  name: "sankalpam_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "approval_required"
+                  type: "BOOLEAN"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_pooja_sevas
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_pooja_slot_reservation"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_pooja_slot_reservation (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_pooja_slot_reservation
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_pooja_slot_reservation
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_pooja_slot_reservation"
+              - column:
+                  name: "schedule_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "registration_id"
+                  type: "BIGINT"
+              - column:
+                  name: "reserved_family_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reserved_devotee_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "expires_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "idempotency_key"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "token_number"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_pooja_slot_reservation
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_program"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_program (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_program
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_program
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_program"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "day_label"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "day_date"
+                  type: "DATE"
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "program_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "start_time"
+                  type: "TIME"
+              - column:
+                  name: "duration"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "performer"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "judge"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "requires_registration"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "requires_approval"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "allow_waitlist"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_per_registration"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_program
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_scheduled_notification"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_scheduled_notification (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_scheduled_notification
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_scheduled_notification
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_scheduled_notification"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "type"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "channels"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "send_now"
+                  type: "BOOLEAN"
+              - column:
+                  name: "scheduled_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "repeat_mode"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "custom_repeat_days"
+                  type: "INTEGER"
+              - column:
+                  name: "send_to_all"
+                  type: "BOOLEAN"
+              - column:
+                  name: "recipient_ids_json"
+                  type: "TEXT"
+              - column:
+                  name: "custom_message"
+                  type: "TEXT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "recipients_count"
+                  type: "INTEGER"
+              - column:
+                  name: "sent_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_scheduled_notification
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_sponsor"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_sponsor (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_sponsor
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_sponsor
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_sponsor"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sponsor_tier"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "tier"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "amount_pledged"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "amount_received"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "logo_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "contact_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "contact_phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "sponsor_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_sponsor
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_task"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_task (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_task
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_task
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_task"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(300)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "priority"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "phase"
+                  type: "VARCHAR(80)"
+              - column:
+                  name: "assignee_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "assignee_id"
+                  type: "BIGINT"
+              - column:
+                  name: "due_date"
+                  type: "DATE"
+              - column:
+                  name: "done"
+                  type: "BOOLEAN"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_task
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_ticket_categories"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_ticket_categories (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_ticket_categories
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_ticket_categories
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_ticket_categories"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "ticket_code"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "price"
+                  type: "DOUBLE PRECISION"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "seats"
+                  type: "INTEGER"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_ticket_categories
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_ticket_category_names"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_ticket_category_names (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_ticket_category_names
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_ticket_category_names
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_ticket_category_names"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_ticket_category_names
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_venues"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_venues (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_venues
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_venues
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_venues"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "code"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "address"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "city"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "state"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "postal_code"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "amenities"
+                  type: "TEXT"
+              - column:
+                  name: "gate_info"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "map_coordinates"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_person"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "contact_phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_venues
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_volunteer"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_volunteer (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_volunteer
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_volunteer
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_volunteer"
+              - column:
+                  name: "event"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_event"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "user_name"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "role"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "zone"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "volunteer_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "shift"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "check_in_time"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "check_out_time"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_volunteer
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-dining_event"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.dining_event (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: dining_event
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: dining_event
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_dining_event"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "time"
+                  type: "TIME"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "venue"
+                  type: "VARCHAR(300)"
+              - column:
+                  name: "max_capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "current_rsvps"
+                  type: "INTEGER"
+              - column:
+                  name: "price_per_person"
+                  type: "NUMERIC(10,2)"
+              - column:
+                  name: "menu_description"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "host_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: dining_event
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-dining_rsvp"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.dining_rsvp (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: dining_rsvp
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: dining_rsvp
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_dining_rsvp"
+              - column:
+                  name: "dining_event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "guest_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "special_requests"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: dining_rsvp
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-event_prospectus_config"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.event_prospectus_config (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: event_prospectus_config
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: event_prospectus_config
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_event_prospectus_config"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_title"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "bank_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "account_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "account_number"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "ifsc_code"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "upi_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "qr_code_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "helplines_json"
+                  type: "TEXT"
+              - column:
+                  name: "contacts_json"
+                  type: "TEXT"
+              - column:
+                  name: "packages_json"
+                  type: "TEXT"
+              - column:
+                  name: "donations_json"
+                  type: "TEXT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: event_prospectus_config
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-group_membership"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.group_membership (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: group_membership
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: group_membership
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_group_membership"
+              - column:
+                  name: "group_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "role"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notifications_enabled"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "joined_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: group_membership
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_bid"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_bid (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_bid
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_bid
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_bid"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "bid_amount"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "increment_used"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_rtm"
+                  type: "BOOLEAN"
+              - column:
+                  name: "bid_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "bid_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_bid
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_config"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_config (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_config
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_config
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_config"
+              - column:
+                  name: "sport_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "season_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "auction_format"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "total_teams"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "total_players"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "budget_per_team"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "base_price"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "bid_increment_default"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "bid_increment_threshold"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "bid_increment_above"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "bid_timer_seconds"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rtm_enabled"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "unsold_rule"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "version"
+                  type: "BIGINT"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_config
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_config_category"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_config_category (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_config_category
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_config_category
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_config_category"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_config_category
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_dispute_committee"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_dispute_committee (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_dispute_committee
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_dispute_committee
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_dispute_committee"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "member_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "role"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "added_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_dispute_committee
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_player"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_player (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_player
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_player
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_player"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "player_name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "player_role"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "age"
+                  type: "INTEGER"
+              - column:
+                  name: "base_price"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "stats_json"
+                  type: "jsonb"
+              - column:
+                  name: "queue_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rating"
+                  type: "INTEGER"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "version"
+                  type: "BIGINT"
+              - column:
+                  name: "assigned_team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "sold_price"
+                  type: "BIGINT"
+              - column:
+                  name: "rtm_used"
+                  type: "BOOLEAN"
+              - column:
+                  name: "sold_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "uploaded_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "innings"
+                  type: "INTEGER"
+              - column:
+                  name: "best_bowling"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "cricheroes_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "cricheroes_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "verified_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_player
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_session_log"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_session_log (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_session_log
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_session_log
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_session_log"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "action"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "amount"
+                  type: "BIGINT"
+              - column:
+                  name: "performed_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "logged_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_session_log
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_auction_team"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_auction_team (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_auction_team
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_auction_team
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_auction_team"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "team_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "owner_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "owner_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "captain_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "color_hex"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "total_budget"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "remaining_budget"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reserved_budget"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "spent"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "version"
+                  type: "BIGINT"
+              - column:
+                  name: "captain_nomination"
+                  type: "BOOLEAN"
+              - column:
+                  name: "captain_confirmation"
+                  type: "BOOLEAN"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_auction_team
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_court"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_court (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_court
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_court
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_court"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "color"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "opening_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "closing_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "sport_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "surface_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "is_indoor"
+                  type: "BOOLEAN"
+              - column:
+                  name: "has_lighting"
+                  type: "BOOLEAN"
+              - column:
+                  name: "base_hourly_price"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "resident_discount_percent"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "pricing_rules"
+                  type: "TEXT"
+              - column:
+                  name: "rules"
+                  type: "TEXT"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "venue_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_court
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_event"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_event (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_event
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_event
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_event"
+              - column:
+                  name: "uuid"
+                  type: "UUID"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "min_age"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_age"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "min_players"
+                  type: "INTEGER"
+              - column:
+                  name: "max_players"
+                  type: "INTEGER"
+              - column:
+                  name: "gender"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "players_born"
+                  type: "DATE"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "admin_approval_required"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "mandatory_mixed_doubles"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "allow_higher_age_category"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "allow_multiple_categories"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "sport_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_date_start"
+                  type: "DATE"
+              - column:
+                  name: "event_date_end"
+                  type: "DATE"
+              - column:
+                  name: "registration_date_start"
+                  type: "DATE"
+              - column:
+                  name: "registration_date_end"
+                  type: "DATE"
+              - column:
+                  name: "venue_id"
+                  type: "BIGINT"
+              - column:
+                  name: "max_participants"
+                  type: "INTEGER"
+              - column:
+                  name: "start_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "due_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "auction_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "tournament_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "contact_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_number"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "other_contacts"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "auction_enabled"
+                  type: "BOOLEAN"
+              - column:
+                  name: "show_in_feed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "feed_post_policy"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "feed_post_stages"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "captain_nomination_open"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "banner_image"
+                  type: "TEXT"
+              - column:
+                  name: "tournament_level"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_event
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_event_registration"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_event_registration (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_event_registration
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_event_registration
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_event_registration"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "family_member_id"
+                  type: "BIGINT"
+              - column:
+                  name: "reviewed_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "reviewed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "category_id"
+                  type: "BIGINT"
+              - column:
+                  name: "match_type"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "format_id"
+                  type: "BIGINT"
+              - column:
+                  name: "partner_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "partner_family_member_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "player_name"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "email"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "relation"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "age"
+                  type: "INTEGER"
+              - column:
+                  name: "role"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "reject_reason"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "partner_confirmation_status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "partner_confirmed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "partner_decline_reason"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "captain_nomination"
+                  type: "BOOLEAN"
+              - column:
+                  name: "captain_confirmation"
+                  type: "BOOLEAN"
+              - column:
+                  name: "proposed_team_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "seed"
+                  type: "INTEGER"
+              - column:
+                  name: "cricheroes_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "cricheroes_id"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "verified_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "registration_source"
+                  type: "VARCHAR(32)"
+              - column:
+                  name: "phone"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "external_response_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "external_form_id"
+                  type: "BIGINT"
+              - column:
+                  name: "is_external_guest"
+                  type: "BOOLEAN"
+              - column:
+                  name: "registered_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_event_registration
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_event_sponsor"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_event_sponsor (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_event_sponsor
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_event_sponsor
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_event_sponsor"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+              - column:
+                  name: "category"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_event_sponsor
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_event_venue_config"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_event_venue_config (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_event_venue_config
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_event_venue_config
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_event_venue_config"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "venue_name"
+                  type: "VARCHAR(160)"
+              - column:
+                  name: "zones_json"
+                  type: "TEXT"
+              - column:
+                  name: "facilities_json"
+                  type: "TEXT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_event_venue_config
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_meta"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_meta (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_meta
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_meta
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_meta"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "TEXT"
+              - column:
+                  name: "icon_url"
+                  type: "TEXT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_meta
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_notification_scheduler"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_notification_scheduler (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_notification_scheduler
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_notification_scheduler
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_notification_scheduler"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+              - column:
+                  name: "trigger_key"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "label"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "offset_minutes"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "enabled"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "body"
+                  type: "TEXT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "recipients"
+                  type: "VARCHAR(500)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "channels"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "priority"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_custom"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sent"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notify_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_notification_scheduler
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_player_category"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_player_category (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_player_category
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_player_category
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_player_category"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category_type"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "min_age"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_age"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "gender"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "type"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_player_category
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_participants"
+                  type: "INTEGER"
+              - column:
+                  name: "description"
+                  type: "VARCHAR(2000)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_date_start"
+                  type: "DATE"
+              - column:
+                  name: "event_date_end"
+                  type: "DATE"
+              - column:
+                  name: "registration_date_start"
+                  type: "DATE"
+              - column:
+                  name: "registration_date_end"
+                  type: "DATE"
+              - column:
+                  name: "start_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "due_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "banner_image"
+                  type: "TEXT"
+              - column:
+                  name: "contact_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_number"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "other_contacts"
+                  type: "VARCHAR(5000)"
+              - column:
+                  name: "allow_admin_chat"
+                  type: "BOOLEAN"
+              - column:
+                  name: "show_in_feed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "feed_post_policy"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "feed_post_stages"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "registration_status"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "created_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_announcement"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_announcement (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_announcement
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_announcement
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_announcement"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "content"
+                  type: "VARCHAR(2000)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_announcement
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_gallery_image"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_gallery_image (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_gallery_image
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_gallery_image
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_gallery_image"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "image_url"
+                  type: "TEXT"
+              - column:
+                  name: "bg_color"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_gallery_image
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_timeline_entry"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_timeline_entry (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_timeline_entry
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_timeline_entry
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_timeline_entry"
+              - column:
+                  name: "tournament_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "entry_date"
+                  type: "DATE"
+              - column:
+                  name: "date_label"
+                  type: "VARCHAR(60)"
+              - column:
+                  name: "title"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "description"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_timeline_entry
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_venue"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_venue (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_venue
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_venue
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_venue"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(150)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "address"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "city"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "area"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "pin_code"
+                  type: "VARCHAR(10)"
+              - column:
+                  name: "map_link"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "capacity"
+                  type: "INTEGER"
+              - column:
+                  name: "venue_type"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "venue_category"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "opening_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "closing_time"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "contact_name"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_number"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(150)"
+              - column:
+                  name: "contact_title"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "sports"
+                  type: "TEXT"
+              - column:
+                  name: "amenities"
+                  type: "TEXT"
+              - column:
+                  name: "images"
+                  type: "TEXT"
+              - column:
+                  name: "is_federated"
+                  type: "BOOLEAN"
+              - column:
+                  name: "partner_communities"
+                  type: "TEXT"
+              - column:
+                  name: "rating"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "review_count"
+                  type: "INTEGER"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "vendor_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_venue
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_batting_performance"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_batting_performance (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_batting_performance
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_batting_performance
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_batting_performance"
+              - column:
+                  name: "innings_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "player_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "dismissal_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "dismissed_by_id"
+                  type: "BIGINT"
+              - column:
+                  name: "fielder_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_batting_performance
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_bowling_performance"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_bowling_performance (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_bowling_performance
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_bowling_performance
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_bowling_performance"
+              - column:
+                  name: "innings_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "player_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_bowling_performance
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_group_team_standing"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_group_team_standing (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_group_team_standing
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_group_team_standing
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_group_team_standing"
+              - column:
+                  name: "group_id"
+                  type: "BIGINT"
+              - column:
+                  name: "team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "seed_rank"
+                  type: "INTEGER"
+              - column:
+                  name: "runs_for"
+                  type: "INTEGER"
+              - column:
+                  name: "runs_against"
+                  type: "INTEGER"
+              - column:
+                  name: "overs_for"
+                  type: "INTEGER"
+              - column:
+                  name: "overs_against"
+                  type: "INTEGER"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_group_team_standing
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_match_ball_event"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_match_ball_event (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_match_ball_event
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_match_ball_event
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_match_ball_event"
+              - column:
+                  name: "match_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "extras_type"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "dismissal_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "dismissed_player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "fielder_id"
+                  type: "BIGINT"
+              - column:
+                  name: "batsman_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "non_striker_id"
+                  type: "BIGINT"
+              - column:
+                  name: "bowler_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "commentary"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "command_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_match_ball_event
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_match_innings"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_match_innings (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_match_innings
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_match_innings
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_match_innings"
+              - column:
+                  name: "match_result_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "innings_number"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "batting_team_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "bowling_team_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "extras_detail"
+                  type: "JSON"
+              - column:
+                  name: "target"
+                  type: "INTEGER"
+              - column:
+                  name: "run_rate"
+                  type: "NUMERIC(19,4)"
+              - column:
+                  name: "fall_of_wickets"
+                  type: "JSON"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_match_innings
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_match_result"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_match_result (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_match_result
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_match_result
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_match_result"
+              - column:
+                  name: "match"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "result_type"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "win_margin"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "toss_winner_team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "toss_decision"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "man_of_match_player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "best_batter_player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "best_bowler_player_id"
+                  type: "BIGINT"
+              - column:
+                  name: "match_summary"
+                  type: "TEXT"
+              - column:
+                  name: "umpires"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_match_result
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_player_tournament_stats"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_player_tournament_stats (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_player_tournament_stats
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_player_tournament_stats
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_player_tournament_stats"
+              - column:
+                  name: "tournament_config_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "player_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "best_bowling"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_player_tournament_stats
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_schedule_generation_log"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_schedule_generation_log (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_schedule_generation_log
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_schedule_generation_log
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_schedule_generation_log"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "generated_by"
+                  type: "BIGINT"
+              - column:
+                  name: "action"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "status"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "tournament_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "total_teams"
+                  type: "INTEGER"
+              - column:
+                  name: "total_matches"
+                  type: "INTEGER"
+              - column:
+                  name: "total_groups"
+                  type: "INTEGER"
+              - column:
+                  name: "venues_used"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "duration_ms"
+                  type: "BIGINT"
+              - column:
+                  name: "error_message"
+                  type: "TEXT"
+              - column:
+                  name: "request_snapshot"
+                  type: "TEXT"
+              - column:
+                  name: "response_snapshot"
+                  type: "TEXT"
+              - column:
+                  name: "ip_address"
+                  type: "VARCHAR(45)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_schedule_generation_log
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_config"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_config (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_config
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_config"
+              - column:
+                  name: "tournament_name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sport_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "event_id"
+                  type: "BIGINT"
+              - column:
+                  name: "tournament_type"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "total_teams"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "number_of_groups"
+                  type: "INTEGER"
+              - column:
+                  name: "teams_per_group"
+                  type: "INTEGER"
+              - column:
+                  name: "teams_advancing_per_group"
+                  type: "INTEGER"
+              - column:
+                  name: "third_place_match"
+                  type: "BOOLEAN"
+              - column:
+                  name: "has_seeding"
+                  type: "BOOLEAN"
+              - column:
+                  name: "seeding_order"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "byes_first_round_only"
+                  type: "BOOLEAN"
+              - column:
+                  name: "show_byes_in_bracket"
+                  type: "BOOLEAN"
+              - column:
+                  name: "limit_matches_per_day"
+                  type: "BOOLEAN"
+              - column:
+                  name: "max_matches_per_day"
+                  type: "INTEGER"
+              - column:
+                  name: "use_playoff_days"
+                  type: "BOOLEAN"
+              - column:
+                  name: "playoff_days"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "venue_assign_type"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "playoff_round_timings_json"
+                  type: "TEXT"
+              - column:
+                  name: "swiss_rounds"
+                  type: "INTEGER"
+              - column:
+                  name: "start_date"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "end_date"
+                  type: "DATE"
+              - column:
+                  name: "match_duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "break_between_matches_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "venue_id"
+                  type: "BIGINT"
+              - column:
+                  name: "points_for_win"
+                  type: "INTEGER"
+              - column:
+                  name: "points_for_draw"
+                  type: "INTEGER"
+              - column:
+                  name: "points_for_loss"
+                  type: "INTEGER"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_config
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_group"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_group (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_group
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_group
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_group"
+              - column:
+                  name: "config_id"
+                  type: "BIGINT"
+              - column:
+                  name: "group_name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "group_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_group
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230202-sports_tournament_match"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.sports_tournament_match (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230202-core-sports-events-base.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_tournament_match
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_sports_tournament_match"
+              - column:
+                  name: "version"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "config"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "group_id"
+                  type: "BIGINT"
+              - column:
+                  name: "round"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "round_number"
+                  type: "INTEGER"
+              - column:
+                  name: "match_number"
+                  type: "INTEGER"
+              - column:
+                  name: "bracket_slot"
+                  type: "INTEGER"
+              - column:
+                  name: "team_a_id"
+                  type: "BIGINT"
+              - column:
+                  name: "team_b_id"
+                  type: "BIGINT"
+              - column:
+                  name: "placeholder_team_a"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "placeholder_team_b"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "winner_feed_from_match_a"
+                  type: "BIGINT"
+              - column:
+                  name: "winner_feed_from_match_b"
+                  type: "BIGINT"
+              - column:
+                  name: "winner_advances_to_match_id"
+                  type: "BIGINT"
+              - column:
+                  name: "loser_sent_to_match_id"
+                  type: "BIGINT"
+              - column:
+                  name: "stage_id"
+                  type: "BIGINT"
+              - column:
+                  name: "schedule_version_id"
+                  type: "BIGINT"
+              - column:
+                  name: "is_reserve_day_match"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "postponed_from_match_id"
+                  type: "BIGINT"
+              - column:
+                  name: "scheduled_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "duration_minutes"
+                  type: "INTEGER"
+              - column:
+                  name: "venue_id"
+                  type: "BIGINT"
+              - column:
+                  name: "court_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "score_team_a"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "score_team_b"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "winner_team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "winner_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "winner_side"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "result_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "win_margin"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "toss_winner_team_id"
+                  type: "BIGINT"
+              - column:
+                  name: "toss_decision"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "man_of_match_id"
+                  type: "BIGINT"
+              - column:
+                  name: "match_summary"
+                  type: "TEXT"
+              - column:
+                  name: "umpires"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "started_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "completed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "match_notes"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "match_config_override_json"
+                  type: "TEXT"
+              - column:
+                  name: "show_in_feed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "post_to_feed"
+                  type: "BOOLEAN"
+              - column:
+                  name: "feed_result_post_id"
+                  type: "BIGINT"
+              - column:
+                  name: "swiss_round_number"
+                  type: "INTEGER"
+              - column:
+                  name: "reminder_sent"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "reminder_sent_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "scorer_user_id"
+                  type: "BIGINT"
+              - column:
+                  name: "scorer_fencing_token"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "scorer_lease_expires_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_tournament_match
+            cascadeConstraints: true

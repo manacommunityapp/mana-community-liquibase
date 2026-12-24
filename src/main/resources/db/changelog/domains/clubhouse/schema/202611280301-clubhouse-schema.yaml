@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280301-clubhouse-schema"
+      author: "mana-community-dev"
+      labels: "clubhouse,schema,v1.0"
+      context: "default"
+      comment: "Create clubhouse schema for Café POS flat tabs, EOD ERP reconciliation, and pool guest passes"
+      logicalFilePath: "db/changelog/domains/clubhouse/schema/202611280301-clubhouse-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'clubhouse'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS clubhouse;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS clubhouse CASCADE;

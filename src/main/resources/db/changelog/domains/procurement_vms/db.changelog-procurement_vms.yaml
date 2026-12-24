@@ -1,0 +1,4 @@
+databaseChangeLog:
+  - include:
+      file: db/changelog/domains/procurement_vms/tables/202612230421-procurement-suppliers-rfq-gst.yaml
+      relativeToChangelogFile: false

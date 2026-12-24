@@ -1,0 +1,41 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Sports — Tournament Prize Pool & Breakdown
+  #  Schema: manacommunity
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202612140002-add-tournament-prize-columns"
+      author: "mana-community-dev"
+      labels: "sports,tournaments,prizes,v2.1"
+      context: "default,dev"
+      comment: "Add total_prize_pool and prize_breakdown_json to sports_tournament"
+      logicalFilePath: "db/changelog/domains/sports/tables/202612140002-sports-tournament-prizes.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - columnExists:
+                schemaName: manacommunity
+                tableName: sports_tournament
+                columnName: prize_breakdown_json
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columns:
+              - column:
+                  name: total_prize_pool
+                  type: NUMERIC(12,2)
+              - column:
+                  name: prize_breakdown_json
+                  type: TEXT
+      rollback:
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columnName: prize_breakdown_json
+        - dropColumn:
+            schemaName: manacommunity
+            tableName: sports_tournament
+            columnName: total_prize_pool

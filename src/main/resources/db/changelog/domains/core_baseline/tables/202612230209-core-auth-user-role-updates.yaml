@@ -1,0 +1,398 @@
+databaseChangeLog:
+  # Auth & User/Role Updates in manacommunity schema (V48, V50, V51, V52, V133, V137, V290, V695, V703)
+
+  - changeSet:
+      id: "202612230209-001-v48__user_role_tracking"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V48__user_role_tracking.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V48__user_role_tracking.sql
+              -- Migration: Default role for new users is now 'USER' (instead of 'MEMBER').
+              -- Adds role change audit columns to the app_user table.
+              --
+              -- Impact on existing data:
+              --   - Existing users with role = 'MEMBER' are UNCHANGED (no backfill).
+              --   - The role column default is updated to 'USER' for any future INSERT
+              --     that does not explicitly supply a role value.
+              --   - role_changed_at / role_changed_by track every admin role-upgrade event.
+              -- ────────────────────────────────────────────────────────────────────────────
+
+              -- 1. Change column default from MEMBER to USER
+              ALTER TABLE IF EXISTS manacommunity.app_user
+                  ALTER COLUMN role SET DEFAULT 'USER';
+
+              ALTER TABLE IF EXISTS app_user
+                  ALTER COLUMN role SET DEFAULT 'USER';
+
+              -- 2. Add audit columns for role change tracking
+              ALTER TABLE IF EXISTS manacommunity.app_user
+                  ADD COLUMN IF NOT EXISTS role_changed_at  TIMESTAMP WITHOUT TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS role_changed_by  BIGINT;
+
+              ALTER TABLE IF EXISTS app_user
+                  ADD COLUMN IF NOT EXISTS role_changed_at  TIMESTAMP WITHOUT TIME ZONE,
+                  ADD COLUMN IF NOT EXISTS role_changed_by  BIGINT;
+
+              -- 3. Optional soft FK comment (constraint intentionally not added to
+              --    avoid blocking user deletes or circular dependency issues)
+              COMMENT ON COLUMN app_user.role_changed_by IS
+                  'References app_user.id of the admin who last changed this user''s role. Not enforced as FK.';
+
+              COMMENT ON COLUMN app_user.role_changed_at IS
+                  'Timestamp of the last role change made by an admin.';
+
+              COMMENT ON COLUMN app_user.role IS
+                  'Current role of the user. Defaults to USER on registration. '
+                  'Can be upgraded to MEMBER, STAFF, CASHIER, VENDOR, SPORTS_ADMIN, ADMIN, COMMUNITY_ADMIN '
+                  'by an admin via PUT /api/users/{id}/role.';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.app_user DROP COLUMN IF EXISTS role_changed_at;
+              ALTER TABLE manacommunity.app_user DROP COLUMN IF EXISTS role_changed_by;
+              ALTER TABLE app_user DROP COLUMN IF EXISTS role_changed_at;
+              ALTER TABLE app_user DROP COLUMN IF EXISTS role_changed_by;
+
+  - changeSet:
+      id: "202612230209-002-v50__widen_user_role_column"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V50__widen_user_role_column.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Widen the role column to support comma-separated multi-role assignments.
+              -- The previous VARCHAR(20) silently truncated or rejected values like
+              -- "COMMUNITY_ADMIN, SPORTS_ADMIN" (29 chars), preventing multi-role saves.
+              ALTER TABLE app_user ALTER COLUMN role TYPE VARCHAR(255);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230209-003-v51__app_user_roles_join_table"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V51__app_user_roles_join_table.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V51__app_user_roles_join_table.sql
+              -- Introduces a proper many-to-many join table between app_user and roles.
+              -- The existing comma-separated app_user.role column is kept as a
+              -- convenience denormalised column (read-only mirror, maintained by the app).
+              --
+              -- Migration strategy (backward-safe):
+              --   1. Create app_user_roles.
+              --   2. Back-fill from the existing app_user.role string — for each user we
+              --      split the comma-separated value and resolve each role name against the
+              --      roles table (or insert a community-scoped row if not yet present).
+              --   3. The original app_user.role column is kept and kept in sync by the app.
+              -- ─────────────────────────────────────────────────────────────────────────────
+
+              -- 1. Create the join table.
+              CREATE TABLE IF NOT EXISTS app_user_roles (
+                  user_id BIGINT       NOT NULL,
+                  role_id BIGINT       NOT NULL,
+                  assigned_at TIMESTAMP WITHOUT TIME ZONE NOT NULL DEFAULT NOW(),
+                  CONSTRAINT pk_app_user_roles PRIMARY KEY (user_id, role_id),
+                  CONSTRAINT fk_aur_user FOREIGN KEY (user_id) REFERENCES app_user (id) ON DELETE CASCADE,
+                  CONSTRAINT fk_aur_role FOREIGN KEY (role_id) REFERENCES roles (id)       ON DELETE CASCADE
+              );
+
+              -- Index for reverse lookup: "find all users that have role X"
+              CREATE INDEX IF NOT EXISTS idx_app_user_roles_role_id ON app_user_roles (role_id);
+
+              -- 2. Back-fill from app_user.role (comma-separated string).
+              --    For each non-null role segment, resolve or create the role row, then
+              --    insert into app_user_roles (IGNORE duplicate PK to make the script idempotent).
+              DO $$
+              DECLARE
+                  rec         RECORD;
+                  role_segment TEXT;
+                  role_parts   TEXT[];
+                  resolved_id  BIGINT;
+              BEGIN
+                  FOR rec IN
+                      SELECT u.id AS user_id,
+                             u.role AS role_str,
+                             COALESCE(u.community_id, NULL) AS community_id
+                      FROM   app_user u
+                      WHERE  u.role IS NOT NULL AND u.role <> ''
+                  LOOP
+                      -- Split the comma-separated role string.
+                      role_parts := string_to_array(rec.role_str, ',');
+
+                      FOREACH role_segment IN ARRAY role_parts LOOP
+                          role_segment := upper(trim(role_segment));
+                          CONTINUE WHEN role_segment = '';
+
+                          -- Resolve: community-scoped first, then global.
+                          SELECT id INTO resolved_id
+                          FROM   roles
+                          WHERE  upper(name) = role_segment
+                            AND  (community_id = rec.community_id
+                                  OR (rec.community_id IS NULL AND community_id IS NULL))
+                          ORDER  BY (community_id IS NOT NULL) DESC   -- prefer community-scoped
+                          LIMIT  1;
+
+                          -- If no matching role exists yet, create a global one.
+                          IF resolved_id IS NULL THEN
+                              INSERT INTO roles (name, community_id)
+                              VALUES (role_segment, rec.community_id)
+                              ON CONFLICT DO NOTHING
+                              RETURNING id INTO resolved_id;
+
+                              -- If ON CONFLICT suppressed the insert, fetch the existing id.
+                              IF resolved_id IS NULL THEN
+                                  SELECT id INTO resolved_id
+                                  FROM   roles
+                                  WHERE  upper(name) = role_segment
+                                    AND  (community_id = rec.community_id
+                                          OR (rec.community_id IS NULL AND community_id IS NULL))
+                                  LIMIT  1;
+                              END IF;
+                          END IF;
+
+                          -- Insert the join row (skip if already present — idempotent).
+                          IF resolved_id IS NOT NULL THEN
+                              INSERT INTO app_user_roles (user_id, role_id)
+                              VALUES (rec.user_id, resolved_id)
+                              ON CONFLICT (user_id, role_id) DO NOTHING;
+                          END IF;
+
+                      END LOOP;
+                  END LOOP;
+              END;
+              $$;
+
+              COMMENT ON TABLE app_user_roles IS
+                  'Many-to-many join: one user may hold multiple roles. '
+                  'Kept in sync with app_user.role (comma string) by the application layer.';
+              COMMENT ON COLUMN app_user_roles.assigned_at IS
+                  'Timestamp when the role was assigned to the user.';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS app_user_roles CASCADE;
+
+  - changeSet:
+      id: "202612230209-004-v52__drop_orphaned_role_permission_table"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V52__drop_orphaned_role_permission_table.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Drop the orphaned 'role_permission' (singular) table if it exists.
+              -- The application uses 'role_permissions' (plural) exclusively via the RolePermission entity.
+              DROP TABLE IF EXISTS manacommunity.role_permission;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230209-005-v133__make_user_date_of_birth_nullable"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V133__make_user_date_of_birth_nullable.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              ﻿-- Make date_of_birth column nullable in app_user
+              ALTER TABLE manacommunity.app_user ALTER COLUMN date_of_birth DROP NOT NULL;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230209-006-v137__add_token_invalidated_before"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V137__add_token_invalidated_before.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V137: Add token_invalidated_before column to app_user.
+              -- When set, any JWT issued before this timestamp is rejected on the server side.
+              -- Used to invalidate all sessions on password change/reset (OWASP ASVS 3.3.1).
+              ALTER TABLE app_user ADD COLUMN IF NOT EXISTS token_invalidated_before TIMESTAMP;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE app_user DROP COLUMN IF EXISTS token_invalidated_before;
+
+  - changeSet:
+      id: "202612230209-007-v290__add_occupancy_and_resident_type_to_app_user"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V290__add_occupancy_and_resident_type_to_app_user.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V90__add_occupancy_and_resident_type_to_app_user.sql
+              -- Ensure occupancy_status and resident_type columns exist on app_user table
+              ALTER TABLE manacommunity.app_user
+                  ADD COLUMN IF NOT EXISTS occupancy_status VARCHAR(30),
+                  ADD COLUMN IF NOT EXISTS resident_type VARCHAR(30);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.app_user DROP COLUMN IF EXISTS occupancy_status;
+              ALTER TABLE manacommunity.app_user DROP COLUMN IF EXISTS resident_type;
+
+  - changeSet:
+      id: "202612230209-008-v695__app_user_role_community"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V695__app_user_role_community.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Switching society rewrites app_user.community_id, which used to move the account's roles (ADMIN and so on)
+              -- along with it. This records the society those roles are held in, from the first switch onwards.
+              -- Left empty, the roles belong to the account's current society.
+              --
+              -- Accounts that switched before this column existed have already had community_id rewritten, and nothing here
+              -- can tell which society they started in. Find them in the audit history:
+              --   SELECT id FROM manacommunity.app_user_aud GROUP BY id HAVING COUNT(DISTINCT community_id) > 1;
+              ALTER TABLE manacommunity.app_user
+                  ADD COLUMN IF NOT EXISTS role_community_id BIGINT;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.app_user DROP COLUMN IF EXISTS role_community_id;
+
+  - changeSet:
+      id: "202612230209-009-v703__ensure_family_member_avatar_text"
+      author: "mana-community-dev"
+      labels: "auth,core,v2.1"
+      context: "default"
+      comment: "Sync from service V703__ensure_family_member_avatar_text.sql"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230209-core-auth-user-role-updates.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V703: Ensure family_members.avatar is TEXT (prevents SQLSTATE 22001 VALUE_TOO_LONG if V82_1 was skipped)
+              DO $$
+              BEGIN
+                IF to_regclass('manacommunity.family_members') IS NOT NULL THEN
+                  IF EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = 'manacommunity'
+                      AND table_name = 'family_members'
+                      AND column_name = 'avatar'
+                      AND data_type = 'character varying'
+                  ) THEN
+                    ALTER TABLE manacommunity.family_members
+                      ALTER COLUMN avatar TYPE TEXT;
+                  END IF;
+                END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;

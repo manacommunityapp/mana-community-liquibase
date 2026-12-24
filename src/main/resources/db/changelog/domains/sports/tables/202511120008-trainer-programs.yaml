@@ -1,0 +1,493 @@
+databaseChangeLog:
+
+  # ── Table: trainer_program ────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120008-create-trainer-program"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create trainer_program table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: trainer_program
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: trainer_program
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_trainer_program
+              - column:
+                  name: title
+                  type: VARCHAR(120)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: difficulty
+                  type: VARCHAR(20)
+                  defaultValue: "BEGINNER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: target_goal
+                  type: VARCHAR(40)
+              - column:
+                  name: duration_weeks
+                  type: INTEGER
+                  defaultValueNumeric: 4
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_public
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by_user_id
+                  type: BIGINT
+              - column:
+                  name: thumbnail_url
+                  type: VARCHAR(255)
+              - column:
+                  name: created_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: trainer_program
+
+  - changeSet:
+      id: "202511120008-idx-trainer-program-public"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create index idx_trainer_program_public"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_trainer_program_public
+      changes:
+        - createIndex:
+            indexName: idx_trainer_program_public
+            schemaName: manacommunity
+            tableName: trainer_program
+            columns:
+              - column:
+                  name: is_public
+              - column:
+                  name: difficulty
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: trainer_program
+            indexName: idx_trainer_program_public
+
+  # ── Table: trainer_program_day ────────────────────────────────────────────
+  - changeSet:
+      id: "202511120008-create-trainer-program-day"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create trainer_program_day table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: trainer_program_day
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: trainer_program_day
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_trainer_program_day
+              - column:
+                  name: program_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_program_day_program
+                    references: manacommunity.trainer_program(id)
+                    deleteCascade: true
+              - column:
+                  name: week_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: day_number
+                  type: INTEGER
+                  constraints:
+                    nullable: false
+              - column:
+                  name: day_name
+                  type: VARCHAR(80)
+              - column:
+                  name: is_rest_day
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+                  constraints:
+                    nullable: false
+              - column:
+                  name: focus
+                  type: VARCHAR(80)
+              - column:
+                  name: exercises
+                  type: TEXT
+              - column:
+                  name: total_duration_min
+                  type: INTEGER
+              - column:
+                  name: notes
+                  type: TEXT
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: trainer_program_day
+            columnNames: program_id, week_number, day_number
+            constraintName: uq_program_week_day
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: trainer_program_day
+
+  - changeSet:
+      id: "202511120008-idx-program-day-program"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create index idx_program_day_program"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_program_day_program
+      changes:
+        - createIndex:
+            indexName: idx_program_day_program
+            schemaName: manacommunity
+            tableName: trainer_program_day
+            columns:
+              - column:
+                  name: program_id
+              - column:
+                  name: week_number
+              - column:
+                  name: day_number
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: trainer_program_day
+            indexName: idx_program_day_program
+
+  # ── Table: user_program_enrollment ────────────────────────────────────────
+  - changeSet:
+      id: "202511120008-create-user-program-enrollment"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create user_program_enrollment table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: user_program_enrollment
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: user_program_enrollment
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_user_program_enrollment
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: program_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_user_program_program
+                    references: manacommunity.trainer_program(id)
+              - column:
+                  name: start_date
+                  type: DATE
+                  defaultValueComputed: CURRENT_DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_week
+                  type: INTEGER
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_day
+                  type: INTEGER
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: enrolled_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: completed_at
+                  type: TIMESTAMPTZ
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: user_program_enrollment
+            columnNames: user_id, program_id
+            constraintName: uq_user_program
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: user_program_enrollment
+
+  - changeSet:
+      id: "202511120008-idx-enrollment-user"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create index idx_enrollment_user"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_enrollment_user
+      changes:
+        - createIndex:
+            indexName: idx_enrollment_user
+            schemaName: manacommunity
+            tableName: user_program_enrollment
+            columns:
+              - column:
+                  name: user_id
+              - column:
+                  name: status
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: user_program_enrollment
+            indexName: idx_enrollment_user
+
+  # ── Table: sports_workout_link ────────────────────────────────────────────
+  - changeSet:
+      id: "202511120008-create-sports-workout-link"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create sports_workout_link table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_workout_link
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_workout_link
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_workout_link
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: booking_id
+                  type: BIGINT
+              - column:
+                  name: workout_log_id
+                  type: BIGINT
+              - column:
+                  name: sport_type
+                  type: VARCHAR(60)
+              - column:
+                  name: created_at
+                  type: TIMESTAMPTZ
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_workout_link
+
+  - changeSet:
+      id: "202511120008-idx-sports-link-user"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default"
+      comment: "Create index idx_sports_link_user"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_sports_link_user
+      changes:
+        - createIndex:
+            indexName: idx_sports_link_user
+            schemaName: manacommunity
+            tableName: sports_workout_link
+            columns:
+              - column:
+                  name: user_id
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_workout_link
+            indexName: idx_sports_link_user
+
+  # ── Seed Data: Starter Trainer Programs ───────────────────────────────────
+  - changeSet:
+      id: "202511120008-seed-starter-trainer-programs"
+      author: "mana-community-dev"
+      labels: "sports,trainer-programs,fitness,v2.0"
+      context: "default,dev"
+      comment: "Seed starter fitness programs into trainer_program"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120008-trainer-programs.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          sqlCheck:
+            expectedResult: 0
+            sql: "SELECT COUNT(*) FROM manacommunity.trainer_program WHERE title = '7-Day Beginner Strength'"
+      changes:
+        - insert:
+            schemaName: manacommunity
+            tableName: trainer_program
+            columns:
+              - column:
+                  name: title
+                  value: "7-Day Beginner Strength"
+              - column:
+                  name: difficulty
+                  value: "BEGINNER"
+              - column:
+                  name: target_goal
+                  value: "STRENGTH"
+              - column:
+                  name: duration_weeks
+                  valueNumeric: 1
+              - column:
+                  name: is_public
+                  valueBoolean: true
+        - insert:
+            schemaName: manacommunity
+            tableName: trainer_program
+            columns:
+              - column:
+                  name: title
+                  value: "21-Day Fat Burn"
+              - column:
+                  name: difficulty
+                  value: "INTERMEDIATE"
+              - column:
+                  name: target_goal
+                  value: "WEIGHT_LOSS"
+              - column:
+                  name: duration_weeks
+                  valueNumeric: 3
+              - column:
+                  name: is_public
+                  valueBoolean: true
+        - insert:
+            schemaName: manacommunity
+            tableName: trainer_program
+            columns:
+              - column:
+                  name: title
+                  value: "Yoga & Flexibility"
+              - column:
+                  name: difficulty
+                  value: "BEGINNER"
+              - column:
+                  name: target_goal
+                  value: "FLEXIBILITY"
+              - column:
+                  name: duration_weeks
+                  valueNumeric: 4
+              - column:
+                  name: is_public
+                  valueBoolean: true
+      rollback:
+        - delete:
+            schemaName: manacommunity
+            tableName: trainer_program
+            where: "title IN ('7-Day Beginner Strength', '21-Day Fat Burn', 'Yoga & Flexibility')"

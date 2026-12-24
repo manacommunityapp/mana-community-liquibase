@@ -1,0 +1,1417 @@
+databaseChangeLog:
+  # Delivery Slots, Recurring Baskets, Cold Chain Batching, Refunds, Morning Subs & Architecture Completion (V370-V750)
+
+  - changeSet:
+      id: "202612230442-001-v370__delivery_slots"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V370__delivery_slots.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE slot_status AS ENUM ('OPEN', 'FULL', 'CUTOFF_PASSED', 'CANCELLED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS delivery_slot_template (
+                  id              BIGSERIAL PRIMARY KEY,
+                  vendor_id       BIGINT NOT NULL,
+                  community_id    BIGINT NOT NULL,
+                  day_of_week     INT NOT NULL,
+                  slot_start      TIME NOT NULL,
+                  slot_end        TIME NOT NULL,
+                  capacity        INT NOT NULL DEFAULT 50,
+                  cutoff_hours    INT NOT NULL DEFAULT 2,
+                  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS delivery_slot (
+                  id              BIGSERIAL PRIMARY KEY,
+                  template_id     BIGINT REFERENCES delivery_slot_template(id),
+                  vendor_id       BIGINT NOT NULL,
+                  community_id    BIGINT NOT NULL,
+                  slot_date       DATE NOT NULL,
+                  slot_start      TIMESTAMP NOT NULL,
+                  slot_end        TIMESTAMP NOT NULL,
+                  cutoff_at       TIMESTAMP NOT NULL,
+                  capacity        INT NOT NULL,
+                  booked_count    INT NOT NULL DEFAULT 0,
+                  status          slot_status NOT NULL DEFAULT 'OPEN',
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE(vendor_id, community_id, slot_date, slot_start)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_ds_vendor_date ON delivery_slot(vendor_id, community_id, slot_date, status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS delivery_slot CASCADE;
+              DROP TABLE IF EXISTS delivery_slot_template CASCADE;
+              DROP TYPE IF EXISTS slot_status;
+
+  - changeSet:
+      id: "202612230442-002-v371__product_stock_substitutes"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V371__product_stock_substitutes.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS product_stock_status (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  vendor_id       BIGINT NOT NULL,
+                  product_id      BIGINT NOT NULL,
+                  product_type    VARCHAR(30) NOT NULL,
+                  is_in_stock     BOOLEAN NOT NULL DEFAULT TRUE,
+                  restock_date    DATE,
+                  updated_by      BIGINT,
+                  updated_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  UNIQUE(vendor_id, product_id, product_type)
+              );
+
+              CREATE TABLE IF NOT EXISTS product_substitute (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  vendor_id       BIGINT NOT NULL,
+                  original_product_id   BIGINT NOT NULL,
+                  original_product_type VARCHAR(30) NOT NULL,
+                  substitute_product_id BIGINT NOT NULL,
+                  substitute_product_type VARCHAR(30) NOT NULL,
+                  priority        INT NOT NULL DEFAULT 1,
+                  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_pss_vendor ON product_stock_status(vendor_id, is_in_stock);
+              CREATE INDEX IF NOT EXISTS idx_psub_orig  ON product_substitute(vendor_id, original_product_id, original_product_type);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS product_substitute CASCADE;
+              DROP TABLE IF EXISTS product_stock_status CASCADE;
+
+  - changeSet:
+      id: "202612230442-003-v372__recurring_baskets"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V372__recurring_baskets.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE basket_frequency AS ENUM ('DAILY', 'WEEKLY', 'FORTNIGHTLY', 'MONTHLY');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE basket_status AS ENUM ('ACTIVE', 'PAUSED', 'CANCELLED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS recurring_basket (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  vendor_id       BIGINT NOT NULL,
+                  name            VARCHAR(255) NOT NULL,
+                  frequency       basket_frequency NOT NULL,
+                  next_order_date DATE NOT NULL,
+                  slot_template_id BIGINT REFERENCES delivery_slot_template(id),
+                  status          basket_status NOT NULL DEFAULT 'ACTIVE',
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS recurring_basket_item (
+                  id              BIGSERIAL PRIMARY KEY,
+                  basket_id       BIGINT NOT NULL REFERENCES recurring_basket(id) ON DELETE CASCADE,
+                  product_id      BIGINT NOT NULL,
+                  product_type    VARCHAR(30) NOT NULL,
+                  product_name    VARCHAR(255) NOT NULL,
+                  quantity        INT NOT NULL DEFAULT 1,
+                  unit_price      NUMERIC(12,2) NOT NULL,
+                  accept_substitutes BOOLEAN NOT NULL DEFAULT TRUE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_rb_user ON recurring_basket(user_id, status);
+              CREATE INDEX IF NOT EXISTS idx_rb_next ON recurring_basket(next_order_date, status) WHERE status = 'ACTIVE';
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS recurring_basket_item CASCADE;
+              DROP TABLE IF EXISTS recurring_basket CASCADE;
+              DROP TYPE IF EXISTS basket_status;
+              DROP TYPE IF EXISTS basket_frequency;
+
+  - changeSet:
+      id: "202612230442-004-v373__delivery_batching_cold_chain"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V373__delivery_batching_cold_chain.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE cold_chain_type AS ENUM ('AMBIENT', 'CHILLED', 'FROZEN');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS delivery_batch (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  vendor_id       BIGINT NOT NULL,
+                  slot_id         BIGINT NOT NULL REFERENCES delivery_slot(id),
+                  tower_block     VARCHAR(50),
+                  batch_sequence  INT NOT NULL DEFAULT 1,
+                  order_count     INT NOT NULL DEFAULT 0,
+                  assigned_to     BIGINT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS delivery_batch_order (
+                  id              BIGSERIAL PRIMARY KEY,
+                  batch_id        BIGINT NOT NULL REFERENCES delivery_batch(id),
+                  order_id        BIGINT NOT NULL,
+                  order_type      VARCHAR(30) NOT NULL,
+                  flat_number     VARCHAR(20) NOT NULL,
+                  cold_chain_type cold_chain_type NOT NULL DEFAULT 'AMBIENT',
+                  delivered_at    TIMESTAMP,
+                  delivery_notes  TEXT
+              );
+
+              CREATE TABLE IF NOT EXISTS product_cold_chain (
+                  id              BIGSERIAL PRIMARY KEY,
+                  vendor_id       BIGINT NOT NULL,
+                  product_id      BIGINT NOT NULL,
+                  product_type    VARCHAR(30) NOT NULL,
+                  cold_chain_type cold_chain_type NOT NULL DEFAULT 'CHILLED',
+                  UNIQUE(vendor_id, product_id, product_type)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_db_slot   ON delivery_batch(slot_id, tower_block);
+              CREATE INDEX IF NOT EXISTS idx_dbo_batch ON delivery_batch_order(batch_id);
+              CREATE INDEX IF NOT EXISTS idx_dbo_order ON delivery_batch_order(order_id, order_type);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS product_cold_chain CASCADE;
+              DROP TABLE IF EXISTS delivery_batch_order CASCADE;
+              DROP TABLE IF EXISTS delivery_batch CASCADE;
+              DROP TYPE IF EXISTS cold_chain_type;
+
+  - changeSet:
+      id: "202612230442-005-v374__refund_automation_analytics"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V374__refund_automation_analytics.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              DO $$ BEGIN
+                CREATE TYPE refund_trigger AS ENUM ('OUT_OF_STOCK', 'SUBSTITUTION_REJECTED', 'LATE_DELIVERY', 'QUALITY_ISSUE', 'WRONG_ITEM', 'CANCELLED_BY_VENDOR', 'MANUAL');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+              DO $$ BEGIN
+                CREATE TYPE refund_status AS ENUM ('INITIATED', 'APPROVED', 'PROCESSED', 'REJECTED');
+              EXCEPTION WHEN duplicate_object THEN NULL;
+              END $$;
+
+              CREATE TABLE IF NOT EXISTS order_refund (
+                  id              BIGSERIAL PRIMARY KEY,
+                  community_id    BIGINT NOT NULL,
+                  order_id        BIGINT NOT NULL,
+                  order_type      VARCHAR(30) NOT NULL,
+                  user_id         BIGINT NOT NULL,
+                  trigger_type    refund_trigger NOT NULL,
+                  amount          NUMERIC(12,2) NOT NULL,
+                  item_details    TEXT,
+                  status          refund_status NOT NULL DEFAULT 'INITIATED',
+                  auto_approved   BOOLEAN NOT NULL DEFAULT FALSE,
+                  reviewed_by     BIGINT,
+                  reviewed_at     TIMESTAMP,
+                  processed_at    TIMESTAMP,
+                  notes           TEXT,
+                  created_at      TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS vendor_prep_analytics (
+                  id              BIGSERIAL PRIMARY KEY,
+                  vendor_id       BIGINT NOT NULL,
+                  community_id    BIGINT NOT NULL,
+                  order_id        BIGINT NOT NULL,
+                  order_type      VARCHAR(30) NOT NULL,
+                  order_placed_at TIMESTAMP NOT NULL,
+                  prep_started_at TIMESTAMP,
+                  prep_completed_at TIMESTAMP,
+                  slot_id         BIGINT,
+                  was_on_time     BOOLEAN,
+                  recorded_at     TIMESTAMP NOT NULL DEFAULT NOW()
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_refund_comm  ON order_refund(community_id, status);
+              CREATE INDEX IF NOT EXISTS idx_refund_order ON order_refund(order_id, order_type);
+              CREATE INDEX IF NOT EXISTS idx_vpa_vendor   ON vendor_prep_analytics(vendor_id, order_placed_at);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS vendor_prep_analytics CASCADE;
+              DROP TABLE IF EXISTS order_refund CASCADE;
+              DROP TYPE IF EXISTS refund_status;
+              DROP TYPE IF EXISTS refund_trigger;
+
+  - changeSet:
+      id: "202612230442-006-v517__align_slot_and_payment_order_enum_columns"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V517__align_slot_and_payment_order_enum_columns.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Align PostgreSQL enum columns on delivery_slot and payment_order with JPA @Enumerated(EnumType.STRING)
+              -- so Hibernate 6 parameterized queries never fail with "operator does not exist: <enum> = character varying".
+
+              DO $$
+              BEGIN
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity' AND table_name = 'delivery_slot'
+                        AND column_name = 'status' AND data_type = 'USER-DEFINED'
+                  ) THEN
+                      ALTER TABLE manacommunity.delivery_slot ALTER COLUMN status DROP DEFAULT;
+                      ALTER TABLE manacommunity.delivery_slot ALTER COLUMN status TYPE VARCHAR(30) USING status::text;
+                      ALTER TABLE manacommunity.delivery_slot ALTER COLUMN status SET DEFAULT 'OPEN';
+                  END IF;
+
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity' AND table_name = 'payment_order'
+                        AND column_name = 'gateway' AND data_type = 'USER-DEFINED'
+                  ) THEN
+                      ALTER TABLE manacommunity.payment_order ALTER COLUMN gateway TYPE VARCHAR(20) USING gateway::text;
+                  END IF;
+
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity' AND table_name = 'payment_order'
+                        AND column_name = 'reference_type' AND data_type = 'USER-DEFINED'
+                  ) THEN
+                      ALTER TABLE manacommunity.payment_order ALTER COLUMN reference_type TYPE VARCHAR(30) USING reference_type::text;
+                  END IF;
+
+                  IF EXISTS (
+                      SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = 'manacommunity' AND table_name = 'payment_order'
+                        AND column_name = 'status' AND data_type = 'USER-DEFINED'
+                  ) THEN
+                      ALTER TABLE manacommunity.payment_order ALTER COLUMN status DROP DEFAULT;
+                      ALTER TABLE manacommunity.payment_order ALTER COLUMN status TYPE VARCHAR(25) USING status::text;
+                      ALTER TABLE manacommunity.payment_order ALTER COLUMN status SET DEFAULT 'INITIATED';
+                  END IF;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              SELECT 1;
+
+  - changeSet:
+      id: "202612230442-007-v532__morning_subscriptions_slot_pricing_split_ledger"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V532__morning_subscriptions_slot_pricing_split_ledger.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Early-Morning Subscriptions (Cutoff + Manifest + Auto-Refund), Slot Contention & Multi-Tender Split Ledger
+
+              ALTER TABLE hs_recurring_plan
+                  ADD COLUMN IF NOT EXISTS sku_code VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS vendor_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS tower_block VARCHAR(32),
+                  ADD COLUMN IF NOT EXISTS floor_number INT DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS flat_number VARCHAR(32),
+                  ADD COLUMN IF NOT EXISTS default_qty INT NOT NULL DEFAULT 1,
+                  ADD COLUMN IF NOT EXISTS unit_price NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS vacation_from DATE,
+                  ADD COLUMN IF NOT EXISTS vacation_until DATE;
+
+              CREATE TABLE IF NOT EXISTS morning_sub_overrides (
+                  id BIGSERIAL PRIMARY KEY,
+                  plan_id BIGINT NOT NULL,
+                  delivery_date DATE NOT NULL,
+                  override_qty INT NOT NULL DEFAULT 1,
+                  paused BOOLEAN NOT NULL DEFAULT FALSE,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  CONSTRAINT uq_morning_override_plan_date UNIQUE (plan_id, delivery_date)
+              );
+
+              CREATE TABLE IF NOT EXISTS morning_delivery_instances (
+                  id BIGSERIAL PRIMARY KEY,
+                  plan_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  vendor_id BIGINT,
+                  user_id BIGINT NOT NULL,
+                  sku_code VARCHAR(64) NOT NULL,
+                  tower_block VARCHAR(32),
+                  floor_number INT NOT NULL DEFAULT 0,
+                  flat_number VARCHAR(32) NOT NULL,
+                  delivery_date DATE NOT NULL,
+                  qty INT NOT NULL DEFAULT 1,
+                  amount NUMERIC(10, 2) NOT NULL,
+                  wallet_hold_ref VARCHAR(128),
+                  wallet_status VARCHAR(32) NOT NULL DEFAULT 'RESERVED',
+                  delivery_status VARCHAR(32) NOT NULL DEFAULT 'FROZEN_FOR_DISPATCH',
+                  failure_reason VARCHAR(255),
+                  frozen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  settled_at TIMESTAMP,
+                  CONSTRAINT uq_morning_instance_plan_date UNIQUE (plan_id, delivery_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_morning_instance_vendor_date
+                  ON morning_delivery_instances (vendor_id, delivery_date, delivery_status);
+
+              ALTER TABLE hs_worker_availability
+                  ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS hold_token VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS hold_expires_at TIMESTAMP,
+                  ADD COLUMN IF NOT EXISTS travel_buffer_minutes INT NOT NULL DEFAULT 15;
+
+              CREATE TABLE IF NOT EXISTS multi_tender_settlements (
+                  id BIGSERIAL PRIMARY KEY,
+                  order_ref VARCHAR(64) NOT NULL UNIQUE,
+                  booking_id BIGINT,
+                  community_id BIGINT NOT NULL,
+                  vendor_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  gross_amount NUMERIC(12, 2) NOT NULL,
+                  points_used NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                  coupon_code VARCHAR(64),
+                  coupon_discount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                  upi_amount NUMERIC(12, 2) NOT NULL DEFAULT 0.00,
+                  platform_commission NUMERIC(12, 2) NOT NULL,
+                  commission_gst NUMERIC(12, 2) NOT NULL,
+                  vendor_net_payout NUMERIC(12, 2) NOT NULL,
+                  state VARCHAR(32) NOT NULL DEFAULT 'INITIATED',
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE TABLE IF NOT EXISTS settlement_ledger_entries (
+                  id BIGSERIAL PRIMARY KEY,
+                  settlement_id BIGINT NOT NULL,
+                  account_code VARCHAR(64) NOT NULL,
+                  entry_type VARCHAR(16) NOT NULL,
+                  amount NUMERIC(12, 2) NOT NULL,
+                  description VARCHAR(255),
+                  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_settlement_ledger_sid
+                  ON settlement_ledger_entries (settlement_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS settlement_ledger_entries CASCADE;
+              DROP TABLE IF EXISTS multi_tender_settlements CASCADE;
+              DROP TABLE IF EXISTS morning_delivery_instances CASCADE;
+              DROP TABLE IF EXISTS morning_sub_overrides CASCADE;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS sku_code;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS vendor_id;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS tower_block;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS floor_number;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS flat_number;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS default_qty;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS unit_price;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS vacation_from;
+              ALTER TABLE hs_recurring_plan DROP COLUMN IF EXISTS vacation_until;
+              ALTER TABLE hs_worker_availability DROP COLUMN IF EXISTS version;
+              ALTER TABLE hs_worker_availability DROP COLUMN IF EXISTS hold_token;
+              ALTER TABLE hs_worker_availability DROP COLUMN IF EXISTS hold_expires_at;
+              ALTER TABLE hs_worker_availability DROP COLUMN IF EXISTS travel_buffer_minutes;
+
+  - changeSet:
+      id: "202612230442-008-v553__fresh_product_stock_snapshot"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V553__fresh_product_stock_snapshot.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: fresh_product_stock
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V553: Add FreshProductStock snapshot for overselling prevention.
+              -- One row per (vendor_product, fulfilment_location); row-level locking via
+              -- SELECT ... FOR UPDATE protects the reserve/release path from concurrent over-commit.
+
+              CREATE TABLE IF NOT EXISTS fresh_product_stock (
+                  id                     BIGSERIAL PRIMARY KEY,
+                  vendor_product_id      BIGINT        NOT NULL,
+                  fulfilment_location_id BIGINT,
+                  on_hand_qty            NUMERIC(12,3) NOT NULL DEFAULT 0,
+                  reserved_qty           NUMERIC(12,3) NOT NULL DEFAULT 0,
+                  unit_of_measure        VARCHAR(20)   NOT NULL DEFAULT 'KG',
+                  updated_at             TIMESTAMPTZ   NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_fps_product_location
+                      UNIQUE (vendor_product_id, fulfilment_location_id),
+                  CONSTRAINT chk_fps_on_hand_qty    CHECK (on_hand_qty   >= 0),
+                  CONSTRAINT chk_fps_reserved_qty   CHECK (reserved_qty  >= 0),
+                  CONSTRAINT chk_fps_reserved_lte   CHECK (reserved_qty  <= on_hand_qty)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fps_product   ON fresh_product_stock (vendor_product_id);
+              CREATE INDEX IF NOT EXISTS idx_fps_location  ON fresh_product_stock (fulfilment_location_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_product_stock CASCADE;
+
+  - changeSet:
+      id: "202612230442-009-v554__fresh_subscription"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V554__fresh_subscription.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V554: Subscription and vacation-pause infrastructure for MANA Fresh.
+
+              CREATE TABLE IF NOT EXISTS fresh_subscription (
+                  id                   BIGSERIAL   PRIMARY KEY,
+                  community_id         BIGINT      NOT NULL,
+                  resident_id          BIGINT      NOT NULL,
+                  vendor_id            BIGINT,
+                  status               VARCHAR(20) NOT NULL DEFAULT 'ACTIVE',
+                  start_date           DATE        NOT NULL,
+                  end_date             DATE,
+                  delivery_days_mask   INT         NOT NULL DEFAULT 0,
+                  delivery_slot        VARCHAR(100),
+                  delivery_address     TEXT,
+                  daily_total_amount   NUMERIC(10,2),
+                  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT chk_fsub_status CHECK (status IN ('ACTIVE','PAUSED','CANCELLED')),
+                  CONSTRAINT chk_fsub_dates  CHECK (end_date IS NULL OR end_date >= start_date)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fsub_resident  ON fresh_subscription (resident_id);
+              CREATE INDEX IF NOT EXISTS idx_fsub_community ON fresh_subscription (community_id);
+              CREATE INDEX IF NOT EXISTS idx_fsub_vendor    ON fresh_subscription (vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_fsub_status    ON fresh_subscription (status);
+
+              -- ---- items ----
+              CREATE TABLE IF NOT EXISTS fresh_subscription_item (
+                  id                 BIGSERIAL      PRIMARY KEY,
+                  subscription_id    BIGINT         NOT NULL REFERENCES fresh_subscription(id),
+                  vendor_product_id  BIGINT         NOT NULL,
+                  quantity           NUMERIC(10,3)  NOT NULL,
+                  unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'KG',
+                  unit_price         NUMERIC(10,2)  NOT NULL,
+
+                  CONSTRAINT chk_fsubi_qty CHECK (quantity > 0)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fsubi_sub ON fresh_subscription_item (subscription_id);
+
+              -- ---- vacation pauses ----
+              CREATE TABLE IF NOT EXISTS fresh_subscription_pause (
+                  id               BIGSERIAL    PRIMARY KEY,
+                  subscription_id  BIGINT       NOT NULL REFERENCES fresh_subscription(id),
+                  pause_from       DATE         NOT NULL,
+                  pause_to         DATE         NOT NULL,
+                  reason           VARCHAR(500),
+                  created_at       TIMESTAMPTZ  NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT chk_fsubp_dates CHECK (pause_to >= pause_from)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fsub_pause_sub    ON fresh_subscription_pause (subscription_id);
+              CREATE INDEX IF NOT EXISTS idx_fsub_pause_dates  ON fresh_subscription_pause (pause_from, pause_to);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_subscription_pause CASCADE;
+              DROP TABLE IF EXISTS fresh_subscription_item CASCADE;
+              DROP TABLE IF EXISTS fresh_subscription CASCADE;
+
+  - changeSet:
+      id: "202612230442-010-v555__fresh_order_partial_refund"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V555__fresh_order_partial_refund.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V555: Partial delivery status and order-refund entity for MANA Fresh.
+
+              -- Extend the status check constraint to allow PARTIAL_DELIVERED.
+              -- fresh_order uses a VARCHAR column so we can safely add the new value
+              -- without an enum migration. If a CHECK constraint exists, drop and recreate it.
+              DO $$
+              BEGIN
+                  IF EXISTS (
+                      SELECT 1 FROM pg_constraint
+                      WHERE conname = 'fresh_order_status_check'
+                  ) THEN
+                      ALTER TABLE fresh_order DROP CONSTRAINT fresh_order_status_check;
+                  END IF;
+              END $$;
+
+              ALTER TABLE fresh_order
+                  ADD CONSTRAINT fresh_order_status_check
+                  CHECK (status IN ('PENDING','CONFIRMED','OUT_FOR_DELIVERY','DELIVERED','PARTIAL_DELIVERED','CANCELLED'));
+
+              -- Refund records for partial fulfilment
+              CREATE TABLE IF NOT EXISTS fresh_order_refund (
+                  id              BIGSERIAL      PRIMARY KEY,
+                  order_id        BIGINT         NOT NULL REFERENCES fresh_order(id),
+                  order_item_id   BIGINT         REFERENCES fresh_order_item(id),
+                  reason          VARCHAR(30)    NOT NULL DEFAULT 'OTHER',
+                  ordered_qty     NUMERIC(10,3)  NOT NULL,
+                  delivered_qty   NUMERIC(10,3)  NOT NULL,
+                  refund_amount   NUMERIC(10,2)  NOT NULL,
+                  status          VARCHAR(20)    NOT NULL DEFAULT 'PENDING',
+                  notes           TEXT,
+                  processed_at    TIMESTAMPTZ,
+                  created_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+                  updated_at      TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT chk_forr_reason    CHECK (reason IN ('ITEM_UNAVAILABLE','PARTIAL_QUANTITY','QUALITY_ISSUE','WRONG_ITEM','OTHER')),
+                  CONSTRAINT chk_forr_status    CHECK (status IN ('PENDING','APPROVED','PROCESSED','REJECTED')),
+                  CONSTRAINT chk_forr_qty       CHECK (delivered_qty >= 0 AND delivered_qty <= ordered_qty),
+                  CONSTRAINT chk_forr_amount    CHECK (refund_amount >= 0)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_for_order  ON fresh_order_refund (order_id);
+              CREATE INDEX IF NOT EXISTS idx_for_item   ON fresh_order_refund (order_item_id);
+              CREATE INDEX IF NOT EXISTS idx_for_status ON fresh_order_refund (status);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_order_refund CASCADE;
+
+  - changeSet:
+      id: "202612230442-011-v556__fresh_commission_structure"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V556__fresh_commission_structure.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: fresh_commission_structure
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V556: Vendor commission structure for MANA Fresh.
+              -- One row per (vendor, categoryTag); NULL categoryTag is the vendor-level default.
+
+              CREATE TABLE IF NOT EXISTS fresh_commission_structure (
+                  id               BIGSERIAL      PRIMARY KEY,
+                  vms_vendor_id    BIGINT         NOT NULL,
+                  category_tag     VARCHAR(100),
+                  commission_rate  NUMERIC(5,2)   NOT NULL,
+                  contract_start   DATE           NOT NULL,
+                  contract_end     DATE,
+                  is_active        BOOLEAN        NOT NULL DEFAULT TRUE,
+                  created_at       TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+                  updated_at       TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_fcs_vendor_category UNIQUE (vms_vendor_id, category_tag),
+                  CONSTRAINT chk_fcs_rate           CHECK  (commission_rate >= 0 AND commission_rate <= 100),
+                  CONSTRAINT chk_fcs_dates          CHECK  (contract_end IS NULL OR contract_end >= contract_start)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fcs_vendor   ON fresh_commission_structure (vms_vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_fcs_category ON fresh_commission_structure (category_tag);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_commission_structure CASCADE;
+
+  - changeSet:
+      id: "202612230442-012-v557__fresh_substitution_rule"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V557__fresh_substitution_rule.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: fresh_substitution_rule
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V557: Product substitution rules for MANA Fresh.
+              -- NULL community_id = platform-wide; non-null = community-specific override.
+
+              CREATE TABLE IF NOT EXISTS fresh_substitution_rule (
+                  id                    BIGSERIAL   PRIMARY KEY,
+                  original_product_id   BIGINT      NOT NULL,
+                  substitute_product_id BIGINT      NOT NULL,
+                  priority              INT         NOT NULL DEFAULT 1,
+                  community_id          BIGINT,
+                  is_active             BOOLEAN     NOT NULL DEFAULT TRUE,
+                  created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_fsr_original_substitute_community
+                      UNIQUE (original_product_id, substitute_product_id, community_id),
+                  CONSTRAINT chk_fsr_priority CHECK (priority >= 1),
+                  CONSTRAINT chk_fsr_different CHECK (original_product_id != substitute_product_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fsr_original  ON fresh_substitution_rule (original_product_id);
+              CREATE INDEX IF NOT EXISTS idx_fsr_community ON fresh_substitution_rule (community_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_substitution_rule CASCADE;
+
+  - changeSet:
+      id: "202612230442-013-v558__fresh_manifests"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V558__fresh_manifests.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- V558: Vendor picklist and delivery route manifests for MANA Fresh.
+
+              -- Vendor picklist: daily pack list per vendor × location × date
+              CREATE TABLE IF NOT EXISTS fresh_vendor_picklist (
+                  id                     BIGSERIAL   PRIMARY KEY,
+                  vendor_id              BIGINT      NOT NULL,
+                  fulfilment_location_id BIGINT,
+                  delivery_date          DATE        NOT NULL,
+                  status                 VARCHAR(20) NOT NULL DEFAULT 'DRAFT',
+                  released_at            TIMESTAMPTZ,
+                  acknowledged_at        TIMESTAMPTZ,
+                  created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT uq_fvpl_vendor_location_date UNIQUE (vendor_id, fulfilment_location_id, delivery_date),
+                  CONSTRAINT chk_fvpl_status CHECK (status IN ('DRAFT','RELEASED','ACKNOWLEDGED'))
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fvpl_vendor   ON fresh_vendor_picklist (vendor_id);
+              CREATE INDEX IF NOT EXISTS idx_fvpl_date     ON fresh_vendor_picklist (delivery_date);
+              CREATE INDEX IF NOT EXISTS idx_fvpl_location ON fresh_vendor_picklist (fulfilment_location_id);
+
+              -- Picklist items
+              CREATE TABLE IF NOT EXISTS fresh_picklist_item (
+                  id                 BIGSERIAL      PRIMARY KEY,
+                  picklist_id        BIGINT         NOT NULL REFERENCES fresh_vendor_picklist(id),
+                  vendor_product_id  BIGINT         NOT NULL,
+                  required_qty       NUMERIC(10,3)  NOT NULL,
+                  packed_qty         NUMERIC(10,3)  NOT NULL DEFAULT 0,
+                  unit_of_measure    VARCHAR(20)    NOT NULL DEFAULT 'KG',
+
+                  CONSTRAINT chk_fpli_qty CHECK (required_qty > 0 AND packed_qty >= 0)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fpli_picklist ON fresh_picklist_item (picklist_id);
+
+              -- Delivery agent route / run sheet
+              CREATE TABLE IF NOT EXISTS fresh_delivery_route (
+                  id                     BIGSERIAL   PRIMARY KEY,
+                  fulfilment_location_id BIGINT,
+                  delivery_date          DATE        NOT NULL,
+                  agent_user_id          BIGINT      NOT NULL,
+                  estimated_stops        INT,
+                  completed_stops        INT         NOT NULL DEFAULT 0,
+                  status                 VARCHAR(20) NOT NULL DEFAULT 'PENDING',
+                  started_at             TIMESTAMPTZ,
+                  completed_at           TIMESTAMPTZ,
+                  notes                  TEXT,
+                  created_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at             TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+                  CONSTRAINT chk_fdr_status CHECK (status IN ('PENDING','IN_PROGRESS','COMPLETED','CANCELLED'))
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_fdr_date     ON fresh_delivery_route (delivery_date);
+              CREATE INDEX IF NOT EXISTS idx_fdr_agent    ON fresh_delivery_route (agent_user_id);
+              CREATE INDEX IF NOT EXISTS idx_fdr_location ON fresh_delivery_route (fulfilment_location_id);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS fresh_delivery_route CASCADE;
+              DROP TABLE IF EXISTS fresh_picklist_item CASCADE;
+              DROP TABLE IF EXISTS fresh_vendor_picklist CASCADE;
+
+  - changeSet:
+      id: "202612230442-014-v577__mana_fresh_architecture_completion"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V577__mana_fresh_architecture_completion.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- =============================================================================
+              -- Migration: V550__mana_fresh_architecture_completion.sql
+              -- Description: Completes MANA Fresh hyperlocal grocery & commerce architecture:
+              --   - Vendor bank details & service zone mappings
+              --   - Typed Fresh category attributes, pricing modes & auto-delist expiry
+              --   - Multi-warehouse ProductStock, StockReservation (10m expiry), StockTransfer,
+              --     and 7-day Replenishment suggestions
+              --   - Subscription templates ("Weekly Essentials"), SubscriptionPause & skip-next
+              --   - Daily VendorPicklist & TSP DeliveryRoute manifests
+              --   - Substitution rules/offers (15-min push approval), photo-evidence refunds,
+              --     and delivery attempt SLA logs
+              --   - City -> Zone -> Sector -> Community hierarchy, polygons & zone fee rules
+              --   - Weekly vendor settlement 1P/3P/Hybrid & penalty/returns breakdown
+              -- =============================================================================
+
+              -- 1. Vendor bank details & service zone mapping
+              ALTER TABLE vms_vendor_commerce_profile
+                  ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(64),
+                  ADD COLUMN IF NOT EXISTS bank_ifsc VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS bank_account_holder VARCHAR(150),
+                  ADD COLUMN IF NOT EXISTS bank_name VARCHAR(120);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_vendor_service_zone (
+                  id              BIGSERIAL PRIMARY KEY,
+                  vms_vendor_id   BIGINT NOT NULL REFERENCES manacommunity.vms_vendors(id) ON DELETE CASCADE,
+                  service_zone_id BIGINT NOT NULL REFERENCES manacommunity.fresh_service_zone(id) ON DELETE CASCADE,
+                  is_active       BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uk_fresh_vendor_service_zone UNIQUE (vms_vendor_id, service_zone_id)
+              );
+
+              -- 2. Typed Fresh category & pricing metadata + expiry auto-delist
+              ALTER TABLE manacommunity.fresh_product_catalog_profile
+                  ADD COLUMN IF NOT EXISTS fresh_category VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS pricing_mode VARCHAR(40) NOT NULL DEFAULT 'PER_KG',
+                  ADD COLUMN IF NOT EXISTS expiry_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS auto_delisted BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS cut_type VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS weight_variance_grams INT,
+                  ADD COLUMN IF NOT EXISTS slaughter_date DATE,
+                  ADD COLUMN IF NOT EXISTS is_fresh_never_frozen BOOLEAN DEFAULT TRUE,
+                  ADD COLUMN IF NOT EXISTS grade_type VARCHAR(20),
+                  ADD COLUMN IF NOT EXISTS sourcing VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS cut_style VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS prepared_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS use_by_hours INT,
+                  ADD COLUMN IF NOT EXISTS fermentation_hours INT,
+                  ADD COLUMN IF NOT EXISTS best_before_hours INT;
+
+              ALTER TABLE fresh_product
+                  ADD COLUMN IF NOT EXISTS fresh_category VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS pricing_mode VARCHAR(40) NOT NULL DEFAULT 'PER_KG',
+                  ADD COLUMN IF NOT EXISTS expiry_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS auto_delisted BOOLEAN NOT NULL DEFAULT FALSE;
+
+              CREATE INDEX IF NOT EXISTS idx_fresh_profile_expiry
+                  ON manacommunity.fresh_product_catalog_profile(expiry_at, auto_delisted);
+
+              -- 3. Multi-city, Sector tier, Polygon & Zone Delivery Config + Coordinates
+              ALTER TABLE manacommunity.fresh_city
+                  ADD COLUMN IF NOT EXISTS operating_hours VARCHAR(60) NOT NULL DEFAULT '06:00-23:00',
+                  ADD COLUMN IF NOT EXISTS default_cutoff_time TIME NOT NULL DEFAULT '22:00:00',
+                  ADD COLUMN IF NOT EXISTS allowed_payment_methods VARCHAR(255) NOT NULL DEFAULT 'WALLET,UPI,CARD,COD';
+
+              ALTER TABLE manacommunity.fresh_service_zone
+                  ADD COLUMN IF NOT EXISTS polygon TEXT,
+                  ADD COLUMN IF NOT EXISTS min_order_amount NUMERIC(10,2) NOT NULL DEFAULT 99.00,
+                  ADD COLUMN IF NOT EXISTS delivery_fee NUMERIC(10,2) NOT NULL DEFAULT 25.00,
+                  ADD COLUMN IF NOT EXISTS free_delivery_above NUMERIC(10,2) NOT NULL DEFAULT 499.00,
+                  ADD COLUMN IF NOT EXISTS estimated_delivery_minutes INT NOT NULL DEFAULT 45;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_sector (
+                  id          BIGSERIAL PRIMARY KEY,
+                  city_id     BIGINT NOT NULL REFERENCES manacommunity.fresh_city(id) ON DELETE CASCADE,
+                  zone_id     BIGINT NOT NULL REFERENCES manacommunity.fresh_service_zone(id) ON DELETE CASCADE,
+                  name        VARCHAR(120) NOT NULL,
+                  code        VARCHAR(60) NOT NULL,
+                  is_active   BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uk_fresh_sector_zone_code UNIQUE (zone_id, code)
+              );
+              CREATE INDEX IF NOT EXISTS idx_fresh_sector_zone ON manacommunity.fresh_sector(zone_id);
+
+              ALTER TABLE manacommunity.community
+                  ADD COLUMN IF NOT EXISTS sector_id BIGINT REFERENCES manacommunity.fresh_sector(id) ON DELETE SET NULL,
+                  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+
+              ALTER TABLE manacommunity.fresh_fulfilment_location
+                  ADD COLUMN IF NOT EXISTS latitude DOUBLE PRECISION,
+                  ADD COLUMN IF NOT EXISTS longitude DOUBLE PRECISION;
+
+              -- 4. Multi-warehouse ProductStock, StockReservation (10m timeout), StockTransfer & Replenishment
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_product_stock (
+                  id                BIGSERIAL PRIMARY KEY,
+                  sku_id            VARCHAR(80) NOT NULL,
+                  vendor_product_id BIGINT REFERENCES manacommunity.vendor_product(id) ON DELETE CASCADE,
+                  location_id       BIGINT NOT NULL REFERENCES manacommunity.fresh_fulfilment_location(id) ON DELETE CASCADE,
+                  available_qty     NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  reserved_qty      NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  damaged_qty       NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  expiry_at         TIMESTAMPTZ,
+                  version           BIGINT NOT NULL DEFAULT 0,
+                  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uk_fresh_product_stock_sku_loc UNIQUE (sku_id, location_id)
+              );
+
+              ALTER TABLE manacommunity.fresh_product_stock
+                  ADD COLUMN IF NOT EXISTS sku_id VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS location_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS available_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  ADD COLUMN IF NOT EXISTS reserved_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  ADD COLUMN IF NOT EXISTS damaged_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  ADD COLUMN IF NOT EXISTS expiry_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS version BIGINT NOT NULL DEFAULT 0;
+
+              CREATE INDEX IF NOT EXISTS idx_fps_sku ON manacommunity.fresh_product_stock(sku_id);
+              CREATE INDEX IF NOT EXISTS idx_fps_loc ON manacommunity.fresh_product_stock(location_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_stock_reservation (
+                  id                BIGSERIAL PRIMARY KEY,
+                  reservation_token VARCHAR(80) NOT NULL UNIQUE,
+                  order_id          BIGINT,
+                  user_id           BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  sku_id            VARCHAR(80) NOT NULL,
+                  location_id       BIGINT NOT NULL REFERENCES manacommunity.fresh_fulfilment_location(id),
+                  quantity          NUMERIC(12,3) NOT NULL,
+                  status            VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+                  expires_at        TIMESTAMPTZ NOT NULL,
+                  released_at       TIMESTAMPTZ,
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+              CREATE INDEX IF NOT EXISTS idx_fsr_status_expiry ON manacommunity.fresh_stock_reservation(status, expires_at);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_stock_transfer (
+                  id                      BIGSERIAL PRIMARY KEY,
+                  transfer_ref            VARCHAR(60) NOT NULL UNIQUE,
+                  sku_id                  VARCHAR(80) NOT NULL,
+                  vendor_product_id       BIGINT REFERENCES manacommunity.vendor_product(id),
+                  source_location_id      BIGINT NOT NULL REFERENCES manacommunity.fresh_fulfilment_location(id),
+                  destination_location_id BIGINT NOT NULL REFERENCES manacommunity.fresh_fulfilment_location(id),
+                  quantity                NUMERIC(12,3) NOT NULL,
+                  status                  VARCHAR(30) NOT NULL DEFAULT 'REQUESTED',
+                  requested_by            BIGINT,
+                  notes                   TEXT,
+                  completed_at            TIMESTAMPTZ,
+                  created_at              TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_replenishment_suggestion (
+                  id                BIGSERIAL PRIMARY KEY,
+                  community_id      BIGINT REFERENCES manacommunity.community(id),
+                  location_id       BIGINT REFERENCES manacommunity.fresh_fulfilment_location(id),
+                  sku_id            VARCHAR(80) NOT NULL,
+                  vendor_product_id BIGINT REFERENCES manacommunity.vendor_product(id),
+                  trailing_7d_qty   NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  reorder_point_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  current_stock_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  suggested_order_qty NUMERIC(12,3) NOT NULL DEFAULT 0.000,
+                  status            VARCHAR(30) NOT NULL DEFAULT 'OPEN',
+                  calculated_for_date DATE NOT NULL,
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              -- 5. Subscription Templates, Pause Log & DailyBasket Extensions
+              CREATE TABLE IF NOT EXISTS fresh_subscription_template (
+                  id            BIGSERIAL PRIMARY KEY,
+                  template_code VARCHAR(60) NOT NULL UNIQUE,
+                  title         VARCHAR(150) NOT NULL,
+                  description   TEXT,
+                  price         NUMERIC(10,2) NOT NULL,
+                  frequency     VARCHAR(30) NOT NULL DEFAULT 'WEEKLY',
+                  items_json    TEXT NOT NULL,
+                  community_id  BIGINT,
+                  is_active     BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              INSERT INTO fresh_subscription_template (template_code, title, description, price, frequency, items_json, is_active)
+              VALUES
+                  ('WEEKLY-ESSENTIALS-499', 'Weekly Essentials ₹499', 'Curated weekly staples: Onions 1kg, Tomatoes 500g, Potatoes 1kg, Coriander & Curry Leaves', 499.00, 'WEEKLY', '[{"sku":"VEG-ONION-1KG","name":"Red Onions","qty":1,"unit":"kg"},{"sku":"VEG-TOMATO-500G","name":"Fresh Tomatoes","qty":0.5,"unit":"kg"},{"sku":"VEG-POTATO-1KG","name":"Farm Potatoes","qty":1,"unit":"kg"}]', TRUE),
+                  ('PROTEIN-FRESH-899', 'Fresh Cut & Batter Pack ₹899', 'Weekly high-protein fresh cuts and stone-ground idli/dosa batter', 899.00, 'WEEKLY', '[{"sku":"BAT-IDLI-1L","name":"Traditional Idli/Dosa Batter","qty":2,"unit":"L"},{"sku":"CUT-SALAD-300G","name":"Ready Cut Salad Bowl","qty":2,"unit":"pack"}]', TRUE)
+              ON CONFLICT (template_code) DO NOTHING;
+
+              ALTER TABLE daily_basket
+                  ADD COLUMN IF NOT EXISTS skip_next_date DATE,
+                  ADD COLUMN IF NOT EXISTS prepaid_end_date DATE,
+                  ADD COLUMN IF NOT EXISTS paused_credit_days INT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS subscription_template_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS frequency VARCHAR(30) NOT NULL DEFAULT 'DAILY';
+
+              CREATE TABLE IF NOT EXISTS fresh_subscription_pause (
+                  id            BIGSERIAL PRIMARY KEY,
+                  basket_id     BIGINT NOT NULL REFERENCES daily_basket(id) ON DELETE CASCADE,
+                  user_id       BIGINT NOT NULL,
+                  pause_from    DATE NOT NULL,
+                  pause_until   DATE NOT NULL,
+                  reason        VARCHAR(255),
+                  extended_days INT NOT NULL DEFAULT 0,
+                  status        VARCHAR(30) NOT NULL DEFAULT 'ACTIVE',
+                  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              ALTER TABLE fresh_subscription_pause
+                  ADD COLUMN IF NOT EXISTS basket_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS pause_until DATE,
+                  ADD COLUMN IF NOT EXISTS extended_days INT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE';
+
+              CREATE INDEX IF NOT EXISTS idx_fsp_basket_dates ON fresh_subscription_pause(basket_id, pause_from, pause_until);
+
+              -- 6. Daily Manifests (VendorPicklist & DeliveryRoute)
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_vendor_picklist (
+                  id                BIGSERIAL PRIMARY KEY,
+                  picklist_ref      VARCHAR(80) NOT NULL UNIQUE,
+                  vendor_id         BIGINT NOT NULL REFERENCES manacommunity.vms_vendors(id),
+                  manifest_date     DATE NOT NULL,
+                  total_orders      INT NOT NULL DEFAULT 0,
+                  total_items       INT NOT NULL DEFAULT 0,
+                  items_json        TEXT NOT NULL,
+                  whatsapp_payload  TEXT,
+                  whatsapp_sent_at  TIMESTAMPTZ,
+                  pdf_content       TEXT,
+                  status            VARCHAR(30) NOT NULL DEFAULT 'GENERATED',
+                  ops_editable_until TIMESTAMPTZ,
+                  created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  CONSTRAINT uk_fresh_picklist_vendor_date UNIQUE (vendor_id, manifest_date)
+              );
+
+              ALTER TABLE manacommunity.fresh_vendor_picklist
+                  ADD COLUMN IF NOT EXISTS picklist_ref VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS manifest_date DATE,
+                  ADD COLUMN IF NOT EXISTS total_orders INT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS total_items INT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS items_json TEXT,
+                  ADD COLUMN IF NOT EXISTS whatsapp_payload TEXT,
+                  ADD COLUMN IF NOT EXISTS whatsapp_sent_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS pdf_content TEXT,
+                  ADD COLUMN IF NOT EXISTS ops_editable_until TIMESTAMPTZ;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_delivery_route (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  route_ref           VARCHAR(80) NOT NULL UNIQUE,
+                  community_id        BIGINT REFERENCES manacommunity.community(id),
+                  runner_user_id      BIGINT REFERENCES manacommunity.app_user(id),
+                  runner_name         VARCHAR(120),
+                  manifest_date       DATE NOT NULL,
+                  slot_label          VARCHAR(80),
+                  total_stops         INT NOT NULL DEFAULT 0,
+                  cod_cash_to_collect NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                  route_stops_json    TEXT NOT NULL,
+                  status              VARCHAR(30) NOT NULL DEFAULT 'GENERATED',
+                  ops_editable_until  TIMESTAMPTZ,
+                  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              ALTER TABLE manacommunity.fresh_delivery_route
+                  ADD COLUMN IF NOT EXISTS route_ref VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS community_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS runner_user_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS runner_name VARCHAR(120),
+                  ADD COLUMN IF NOT EXISTS manifest_date DATE,
+                  ADD COLUMN IF NOT EXISTS slot_label VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS total_stops INT NOT NULL DEFAULT 0,
+                  ADD COLUMN IF NOT EXISTS cod_cash_to_collect NUMERIC(12,2) NOT NULL DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS route_stops_json TEXT,
+                  ADD COLUMN IF NOT EXISTS ops_editable_until TIMESTAMPTZ;
+
+              -- 7. Product Substitution Rules & Live Customer Approval Offers + Delivery Attempts + Photo Refunds
+              ALTER TABLE product_substitute
+                  ADD COLUMN IF NOT EXISTS original_sku VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS substitute_sku VARCHAR(80),
+                  ADD COLUMN IF NOT EXISTS price_adjustment NUMERIC(10,2) DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS auto_approve BOOLEAN NOT NULL DEFAULT FALSE,
+                  ADD COLUMN IF NOT EXISTS category VARCHAR(80);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_substitution_offer (
+                  id                  BIGSERIAL PRIMARY KEY,
+                  offer_ref           VARCHAR(80) NOT NULL UNIQUE,
+                  order_id            BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  fulfilment_item_id  BIGINT REFERENCES manacommunity.fresh_fulfilment_item(id),
+                  resident_user_id    BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  original_sku        VARCHAR(80) NOT NULL,
+                  original_name       VARCHAR(200),
+                  substitute_sku      VARCHAR(80) NOT NULL,
+                  substitute_name     VARCHAR(200),
+                  price_adjustment    NUMERIC(10,2) NOT NULL DEFAULT 0.00,
+                  status              VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+                  notification_message TEXT,
+                  expires_at          TIMESTAMPTZ NOT NULL,
+                  responded_at        TIMESTAMPTZ,
+                  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+              CREATE INDEX IF NOT EXISTS idx_fso_status_expiry ON manacommunity.fresh_substitution_offer(status, expires_at);
+
+              ALTER TABLE order_refund
+                  ADD COLUMN IF NOT EXISTS photo_evidence_url VARCHAR(500),
+                  ADD COLUMN IF NOT EXISTS refund_channel VARCHAR(40),
+                  ADD COLUMN IF NOT EXISTS sla_days INT;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.fresh_delivery_attempt_log (
+                  id                   BIGSERIAL PRIMARY KEY,
+                  order_id             BIGINT NOT NULL REFERENCES manacommunity.commerce_order(id) ON DELETE CASCADE,
+                  fulfilment_group_id  BIGINT REFERENCES manacommunity.fresh_fulfilment_group(id),
+                  is_perishable        BOOLEAN NOT NULL DEFAULT FALSE,
+                  call_attempts        INT NOT NULL DEFAULT 0,
+                  door_wait_minutes    INT NOT NULL DEFAULT 0,
+                  status               VARCHAR(40) NOT NULL DEFAULT 'IN_PROGRESS',
+                  failure_reason       VARCHAR(255),
+                  failed_at            TIMESTAMPTZ,
+                  next_retry_at        TIMESTAMPTZ,
+                  auto_refund_triggered BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+                  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+              );
+
+              -- 8. Settlement model alignment (1P/3P/Hybrid, Returns & Penalties)
+              ALTER TABLE manacommunity.fresh_vendor_settlement
+                  ADD COLUMN IF NOT EXISTS business_model VARCHAR(40) DEFAULT 'MARKETPLACE',
+                  ADD COLUMN IF NOT EXISTS returns_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS penalties_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00,
+                  ADD COLUMN IF NOT EXISTS one_p_margin_amount NUMERIC(14,2) NOT NULL DEFAULT 0.00;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.fresh_delivery_attempt_log CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_substitution_offer CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_delivery_route CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_vendor_picklist CASCADE;
+              DROP TABLE IF EXISTS fresh_subscription_pause CASCADE;
+              DROP TABLE IF EXISTS fresh_subscription_template CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_replenishment_suggestion CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_stock_transfer CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_stock_reservation CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_product_stock CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_sector CASCADE;
+              DROP TABLE IF EXISTS manacommunity.fresh_vendor_service_zone CASCADE;
+              DROP INDEX IF EXISTS idx_fresh_profile_expiry;
+              ALTER TABLE vms_vendor_commerce_profile DROP COLUMN IF EXISTS bank_account_number;
+              ALTER TABLE vms_vendor_commerce_profile DROP COLUMN IF EXISTS bank_ifsc;
+              ALTER TABLE vms_vendor_commerce_profile DROP COLUMN IF EXISTS bank_account_holder;
+              ALTER TABLE vms_vendor_commerce_profile DROP COLUMN IF EXISTS bank_name;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS fresh_category;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS pricing_mode;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS expiry_at;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS auto_delisted;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS cut_type;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS weight_variance_grams;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS slaughter_date;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS is_fresh_never_frozen;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS grade_type;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS sourcing;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS cut_style;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS prepared_at;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS use_by_hours;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS fermentation_hours;
+              ALTER TABLE manacommunity.fresh_product_catalog_profile DROP COLUMN IF EXISTS best_before_hours;
+              ALTER TABLE fresh_product DROP COLUMN IF EXISTS fresh_category;
+              ALTER TABLE fresh_product DROP COLUMN IF EXISTS pricing_mode;
+              ALTER TABLE fresh_product DROP COLUMN IF EXISTS expiry_at;
+              ALTER TABLE fresh_product DROP COLUMN IF EXISTS auto_delisted;
+              ALTER TABLE manacommunity.fresh_city DROP COLUMN IF EXISTS operating_hours;
+              ALTER TABLE manacommunity.fresh_city DROP COLUMN IF EXISTS default_cutoff_time;
+              ALTER TABLE manacommunity.fresh_city DROP COLUMN IF EXISTS allowed_payment_methods;
+              ALTER TABLE manacommunity.fresh_service_zone DROP COLUMN IF EXISTS polygon;
+              ALTER TABLE manacommunity.fresh_service_zone DROP COLUMN IF EXISTS min_order_amount;
+              ALTER TABLE manacommunity.fresh_service_zone DROP COLUMN IF EXISTS delivery_fee;
+              ALTER TABLE manacommunity.fresh_service_zone DROP COLUMN IF EXISTS free_delivery_above;
+              ALTER TABLE manacommunity.fresh_service_zone DROP COLUMN IF EXISTS estimated_delivery_minutes;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS sector_id;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS latitude;
+              ALTER TABLE manacommunity.community DROP COLUMN IF EXISTS longitude;
+              ALTER TABLE manacommunity.fresh_fulfilment_location DROP COLUMN IF EXISTS latitude;
+              ALTER TABLE manacommunity.fresh_fulfilment_location DROP COLUMN IF EXISTS longitude;
+              ALTER TABLE daily_basket DROP COLUMN IF EXISTS skip_next_date;
+              ALTER TABLE daily_basket DROP COLUMN IF EXISTS prepaid_end_date;
+              ALTER TABLE daily_basket DROP COLUMN IF EXISTS paused_credit_days;
+              ALTER TABLE daily_basket DROP COLUMN IF EXISTS subscription_template_id;
+              ALTER TABLE daily_basket DROP COLUMN IF EXISTS frequency;
+              ALTER TABLE product_substitute DROP COLUMN IF EXISTS original_sku;
+              ALTER TABLE product_substitute DROP COLUMN IF EXISTS substitute_sku;
+              ALTER TABLE product_substitute DROP COLUMN IF EXISTS price_adjustment;
+              ALTER TABLE product_substitute DROP COLUMN IF EXISTS auto_approve;
+              ALTER TABLE product_substitute DROP COLUMN IF EXISTS category;
+              ALTER TABLE order_refund DROP COLUMN IF EXISTS photo_evidence_url;
+              ALTER TABLE order_refund DROP COLUMN IF EXISTS refund_channel;
+              ALTER TABLE order_refund DROP COLUMN IF EXISTS sla_days;
+              ALTER TABLE manacommunity.fresh_vendor_settlement DROP COLUMN IF EXISTS business_model;
+              ALTER TABLE manacommunity.fresh_vendor_settlement DROP COLUMN IF EXISTS returns_amount;
+              ALTER TABLE manacommunity.fresh_vendor_settlement DROP COLUMN IF EXISTS penalties_amount;
+              ALTER TABLE manacommunity.fresh_vendor_settlement DROP COLUMN IF EXISTS one_p_margin_amount;
+
+  - changeSet:
+      id: "202612230442-015-v726__fresh_handover_lock_ends"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V726__fresh_handover_lock_ends.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Five wrong delivery codes used to lock a Fresh delivery until an admin closed
+              -- it. The lock now ends by itself after 15 minutes; this records when.
+              ALTER TABLE IF EXISTS manacommunity.fresh_fulfilment_group
+                  ADD COLUMN IF NOT EXISTS handover_locked_until TIMESTAMPTZ;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE manacommunity.fresh_fulfilment_group DROP COLUMN IF EXISTS handover_locked_until;
+
+  - changeSet:
+      id: "202612230442-016-v728__fresh_kitchen_vendor_link"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V728__fresh_kitchen_vendor_link.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Tie Fresh kitchen production capacities and batches to real Fresh vendors (vms_vendors)
+              -- and backfill any legacy free-text vendor_id / vendor_name rows that match a vendor.
+              ALTER TABLE IF EXISTS manacommunity.vendor_production_capacity
+                  ADD COLUMN IF NOT EXISTS vms_vendor_id BIGINT REFERENCES manacommunity.vms_vendors(id);
+
+              ALTER TABLE IF EXISTS manacommunity.food_production_batch
+                  ADD COLUMN IF NOT EXISTS vms_vendor_id BIGINT REFERENCES manacommunity.vms_vendors(id);
+
+              CREATE INDEX IF NOT EXISTS idx_vendor_cap_vms_vendor_date
+                  ON manacommunity.vendor_production_capacity(vms_vendor_id, production_date);
+
+              CREATE INDEX IF NOT EXISTS idx_batch_vms_vendor_date
+                  ON manacommunity.food_production_batch(vms_vendor_id, production_date);
+
+              UPDATE manacommunity.vendor_production_capacity c
+              SET vms_vendor_id = v.id
+              FROM manacommunity.vms_vendors v
+              WHERE c.vms_vendor_id IS NULL
+                AND (
+                    TRIM(c.vendor_id) = CAST(v.id AS VARCHAR(64))
+                    OR (v.slug IS NOT NULL AND LOWER(TRIM(c.vendor_id)) = LOWER(TRIM(v.slug)))
+                    OR (c.vendor_name IS NOT NULL AND LOWER(TRIM(c.vendor_name)) = LOWER(TRIM(v.business_name)))
+                );
+
+              UPDATE manacommunity.food_production_batch b
+              SET vms_vendor_id = v.id
+              FROM manacommunity.vms_vendors v
+              WHERE b.vms_vendor_id IS NULL
+                AND (
+                    TRIM(b.vendor_id) = CAST(v.id AS VARCHAR(64))
+                    OR (v.slug IS NOT NULL AND LOWER(TRIM(b.vendor_id)) = LOWER(TRIM(v.slug)))
+                );
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP INDEX IF EXISTS idx_vendor_cap_vms_vendor_date;
+              DROP INDEX IF EXISTS idx_batch_vms_vendor_date;
+              ALTER TABLE manacommunity.vendor_production_capacity DROP COLUMN IF EXISTS vms_vendor_id;
+              ALTER TABLE manacommunity.food_production_batch DROP COLUMN IF EXISTS vms_vendor_id;
+
+  - changeSet:
+      id: "202612230442-017-v750__fresh_subscription_skip_notice"
+      author: "mana-community-dev"
+      labels: "fresh,delivery,subscriptions,v2.1"
+      context: "default"
+      comment: "Sync from service V750__fresh_subscription_skip_notice.sql"
+      logicalFilePath: "db/changelog/domains/fresh_food/tables/202612230442-fresh-subscriptions-delivery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Mana Fresh: a subscription delivery skipped for low wallet balance or no stock used to be
+              -- logged only. Keep the last skip on the subscription so the app can show it.
+              ALTER TABLE fresh_subscription
+                  ADD COLUMN IF NOT EXISTS last_skipped_on DATE,
+                  ADD COLUMN IF NOT EXISTS last_skip_reason VARCHAR(40);
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              ALTER TABLE fresh_subscription DROP COLUMN IF EXISTS last_skipped_on;
+              ALTER TABLE fresh_subscription DROP COLUMN IF EXISTS last_skip_reason;

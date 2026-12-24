@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280101-finops-schema"
+      author: "mana-community-dev"
+      labels: "finops,schema,v1.0"
+      context: "default"
+      comment: "Create finops schema for storage lifecycle telemetry and telecom cost router"
+      logicalFilePath: "db/changelog/domains/finops/schema/202611280101-finops-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'finops'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS finops;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS finops CASCADE;

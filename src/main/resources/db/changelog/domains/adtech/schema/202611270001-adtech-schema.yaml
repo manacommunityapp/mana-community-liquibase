@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611270001-adtech-schema"
+      author: "mana-community-dev"
+      labels: "adtech,schema,v1.0"
+      context: "default"
+      comment: "Create adtech schema for hyperlocal ad serving and sample vouchers"
+      logicalFilePath: "db/changelog/domains/adtech/schema/202611270001-adtech-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'adtech'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS adtech;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS adtech CASCADE;

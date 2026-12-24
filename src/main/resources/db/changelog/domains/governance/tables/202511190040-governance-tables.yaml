@@ -1,0 +1,1135 @@
+databaseChangeLog:
+  # ─────────────────────────────────────────────────────────────────────────
+  #  Domain: Governance (Meetings, Agendas, RSVPs, Proposals, Ballots,
+  #                      Resolutions, Vault Documents)
+  #  Source: V295__governance_tables.sql
+  # ─────────────────────────────────────────────────────────────────────────
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  1. Table: community_meeting
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-meeting"
+      author: "mana-community-dev"
+      labels: "governance,meetings,tables,v2.0"
+      context: "default"
+      comment: "Create community_meeting table for AGM, EGM, and committee meetings"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_meeting
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_meeting
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_community_meeting
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: type
+                  type: VARCHAR(20)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: meeting_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: meeting_time
+                  type: TIME
+              - column:
+                  name: location
+                  type: TEXT
+              - column:
+                  name: meeting_link
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "UPCOMING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: quorum_required
+                  type: INTEGER
+                  defaultValueNumeric: 50
+              - column:
+                  name: annual_report_url
+                  type: TEXT
+              - column:
+                  name: minutes_url
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: updated_by
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_meeting
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_community_meeting_community
+        - createIndex:
+            indexName: idx_community_meeting_community
+            schemaName: manacommunity
+            tableName: community_meeting
+            columns:
+              - column:
+                  name: community_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_meeting
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  2. Table: meeting_agenda_item
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-meeting-agenda-item"
+      author: "mana-community-dev"
+      labels: "governance,meetings,tables,v2.0"
+      context: "default"
+      comment: "Create meeting_agenda_item table for agenda scheduling"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: meeting_agenda_item
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: meeting_agenda_item
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_meeting_agenda_item
+                    nullable: false
+              - column:
+                  name: meeting_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: item_order
+                  type: INTEGER
+                  defaultValueNumeric: 1
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: presenter
+                  type: TEXT
+              - column:
+                  name: duration
+                  type: TEXT
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "PENDING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: attachment_name
+                  type: TEXT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: meeting_agenda_item
+            baseColumnNames: meeting_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_meeting
+            referencedColumnNames: id
+            constraintName: fk_meeting_agenda_item_meeting
+            onDelete: CASCADE
+        - createIndex:
+            indexName: idx_meeting_agenda_item_meeting
+            schemaName: manacommunity
+            tableName: meeting_agenda_item
+            columns:
+              - column:
+                  name: meeting_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: meeting_agenda_item
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  3. Table: meeting_rsvp
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-meeting-rsvp"
+      author: "mana-community-dev"
+      labels: "governance,meetings,tables,v2.0"
+      context: "default"
+      comment: "Create meeting_rsvp table for member attendance and proxy nomination"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: meeting_rsvp
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: meeting_rsvp
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_meeting_rsvp
+                    nullable: false
+              - column:
+                  name: meeting_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: mode
+                  type: VARCHAR(20)
+                  defaultValue: "PHYSICAL"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: proxy_nominee
+                  type: TEXT
+              - column:
+                  name: confirmed_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: meeting_rsvp
+            baseColumnNames: meeting_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_meeting
+            referencedColumnNames: id
+            constraintName: fk_meeting_rsvp_meeting
+            onDelete: CASCADE
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: meeting_rsvp
+            columnNames: meeting_id, user_id
+            constraintName: uq_meeting_rsvp_meeting_user
+        - createIndex:
+            indexName: idx_meeting_rsvp_meeting
+            schemaName: manacommunity
+            tableName: meeting_rsvp
+            columns:
+              - column:
+                  name: meeting_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: meeting_rsvp
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  4. Table: community_proposal
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-proposal"
+      author: "mana-community-dev"
+      labels: "governance,proposals,tables,v2.0"
+      context: "default"
+      comment: "Create community_proposal table for resident initiative lifecycle"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_proposal
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_proposal
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_community_proposal
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: submitted_by_user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: category
+                  type: VARCHAR(30)
+                  defaultValue: "AMENITIES"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: type
+                  type: VARCHAR(30)
+                  defaultValue: "PROPOSAL"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: estimated_cost
+                  type: TEXT
+              - column:
+                  name: support_threshold
+                  type: INTEGER
+                  defaultValueNumeric: 50
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "SUBMITTED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: committee_notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: updated_by
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_proposal
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_community_proposal_community
+        - createIndex:
+            indexName: idx_community_proposal_community
+            schemaName: manacommunity
+            tableName: community_proposal
+            columns:
+              - column:
+                  name: community_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_proposal
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  5. Table: community_proposal_pros
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-proposal-pros"
+      author: "mana-community-dev"
+      labels: "governance,proposals,tables,v2.0"
+      context: "default"
+      comment: "Create community_proposal_pros table for supporting arguments"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_proposal_pros
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_proposal_pros
+            columns:
+              - column:
+                  name: proposal_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: pro_text
+                  type: TEXT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_proposal_pros
+            baseColumnNames: proposal_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_proposal
+            referencedColumnNames: id
+            constraintName: fk_proposal_pros_proposal
+            onDelete: CASCADE
+        - createIndex:
+            indexName: idx_proposal_pros_proposal
+            schemaName: manacommunity
+            tableName: community_proposal_pros
+            columns:
+              - column:
+                  name: proposal_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_proposal_pros
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  6. Table: community_proposal_cons
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-proposal-cons"
+      author: "mana-community-dev"
+      labels: "governance,proposals,tables,v2.0"
+      context: "default"
+      comment: "Create community_proposal_cons table for counter arguments"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_proposal_cons
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_proposal_cons
+            columns:
+              - column:
+                  name: proposal_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: con_text
+                  type: TEXT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_proposal_cons
+            baseColumnNames: proposal_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_proposal
+            referencedColumnNames: id
+            constraintName: fk_proposal_cons_proposal
+            onDelete: CASCADE
+        - createIndex:
+            indexName: idx_proposal_cons_proposal
+            schemaName: manacommunity
+            tableName: community_proposal_cons
+            columns:
+              - column:
+                  name: proposal_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_proposal_cons
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  7. Table: proposal_support
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-proposal-support"
+      author: "mana-community-dev"
+      labels: "governance,proposals,tables,v2.0"
+      context: "default"
+      comment: "Create proposal_support table for resident endorsement tracking"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: proposal_support
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: proposal_support
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_proposal_support
+                    nullable: false
+              - column:
+                  name: proposal_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: supported_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: proposal_support
+            baseColumnNames: proposal_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_proposal
+            referencedColumnNames: id
+            constraintName: fk_proposal_support_proposal
+            onDelete: CASCADE
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: proposal_support
+            columnNames: proposal_id, user_id
+            constraintName: uq_proposal_support_proposal_user
+        - createIndex:
+            indexName: idx_proposal_support_proposal
+            schemaName: manacommunity
+            tableName: proposal_support
+            columns:
+              - column:
+                  name: proposal_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: proposal_support
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  8. Table: community_ballot
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-ballot"
+      author: "mana-community-dev"
+      labels: "governance,voting,tables,v2.0"
+      context: "default"
+      comment: "Create community_ballot table for formal voting and referendum"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_ballot
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_ballot
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_community_ballot
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: category
+                  type: TEXT
+              - column:
+                  name: description
+                  type: TEXT
+              - column:
+                  name: resolution_motion_text
+                  type: TEXT
+              - column:
+                  name: start_date
+                  type: TIMESTAMP
+              - column:
+                  name: end_date
+                  type: TIMESTAMP
+              - column:
+                  name: total_eligible_voters
+                  type: INTEGER
+                  defaultValueNumeric: 100
+              - column:
+                  name: min_quorum_percentage
+                  type: INTEGER
+                  defaultValueNumeric: 50
+              - column:
+                  name: status
+                  type: VARCHAR(20)
+                  defaultValue: "UPCOMING"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: updated_by
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_ballot
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_community_ballot_community
+        - createIndex:
+            indexName: idx_community_ballot_community
+            schemaName: manacommunity
+            tableName: community_ballot
+            columns:
+              - column:
+                  name: community_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_ballot
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  9. Table: ballot_option
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-ballot-option"
+      author: "mana-community-dev"
+      labels: "governance,voting,tables,v2.0"
+      context: "default"
+      comment: "Create ballot_option table for ballot choice definitions"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: ballot_option
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: ballot_option
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ballot_option
+                    nullable: false
+              - column:
+                  name: ballot_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: text
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: description
+                  type: TEXT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: ballot_option
+            baseColumnNames: ballot_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_ballot
+            referencedColumnNames: id
+            constraintName: fk_ballot_option_ballot
+            onDelete: CASCADE
+        - createIndex:
+            indexName: idx_ballot_option_ballot
+            schemaName: manacommunity
+            tableName: ballot_option
+            columns:
+              - column:
+                  name: ballot_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: ballot_option
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  10. Table: ballot_vote
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-ballot-vote"
+      author: "mana-community-dev"
+      labels: "governance,voting,tables,v2.0"
+      context: "default"
+      comment: "Create ballot_vote table for verifiable voting records"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: ballot_vote
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: ballot_vote
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_ballot_vote
+                    nullable: false
+              - column:
+                  name: ballot_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: option_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: user_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: receipt_hash
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: voted_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: ballot_vote
+            baseColumnNames: ballot_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_ballot
+            referencedColumnNames: id
+            constraintName: fk_ballot_vote_ballot
+            onDelete: CASCADE
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: ballot_vote
+            baseColumnNames: option_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: ballot_option
+            referencedColumnNames: id
+            constraintName: fk_ballot_vote_option
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: ballot_vote
+            columnNames: ballot_id, user_id
+            constraintName: uq_ballot_vote_ballot_user
+        - createIndex:
+            indexName: idx_ballot_vote_ballot
+            schemaName: manacommunity
+            tableName: ballot_vote
+            columns:
+              - column:
+                  name: ballot_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: ballot_vote
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  11. Table: community_resolution
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-resolution"
+      author: "mana-community-dev"
+      labels: "governance,resolutions,tables,v2.0"
+      context: "default"
+      comment: "Create community_resolution table for official passed resolutions"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_resolution
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_resolution
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_community_resolution
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resolution_number
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: meeting_reference
+                  type: TEXT
+              - column:
+                  name: passed_date
+                  type: DATE
+              - column:
+                  name: category
+                  type: TEXT
+              - column:
+                  name: approved_budget
+                  type: TEXT
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "PASSED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: for_votes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: against_votes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: abstained_votes
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: presiding_officer
+                  type: TEXT
+              - column:
+                  name: legal_binding_statement
+                  type: TEXT
+              - column:
+                  name: document_url
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: updated_by
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_resolution
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_community_resolution_community
+        - createIndex:
+            indexName: idx_community_resolution_community
+            schemaName: manacommunity
+            tableName: community_resolution
+            columns:
+              - column:
+                  name: community_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_resolution
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  12. Table: community_resolution_provisions
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-community-resolution-provisions"
+      author: "mana-community-dev"
+      labels: "governance,resolutions,tables,v2.0"
+      context: "default"
+      comment: "Create community_resolution_provisions table for operative clauses"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_resolution_provisions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_resolution_provisions
+            columns:
+              - column:
+                  name: resolution_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: provision_text
+                  type: TEXT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: community_resolution_provisions
+            baseColumnNames: resolution_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community_resolution
+            referencedColumnNames: id
+            constraintName: fk_resolution_provisions_resolution
+            onDelete: CASCADE
+        - createIndex:
+            indexName: idx_resolution_provisions_resolution
+            schemaName: manacommunity
+            tableName: community_resolution_provisions
+            columns:
+              - column:
+                  name: resolution_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_resolution_provisions
+            cascadeConstraints: true
+
+  # ─────────────────────────────────────────────────────────────────────────
+  #  13. Table: governance_vault_document
+  # ─────────────────────────────────────────────────────────────────────────
+  - changeSet:
+      id: "202511190040-create-governance-vault-document"
+      author: "mana-community-dev"
+      labels: "governance,vault,tables,v2.0"
+      context: "default"
+      comment: "Create governance_vault_document table for compliance document store"
+      logicalFilePath: "db/changelog/domains/governance/tables/202511190040-governance-tables.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+        - not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: governance_vault_document
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: governance_vault_document
+            columns:
+              - column:
+                  name: id
+                  type: BIGINT
+                  autoIncrement: true
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_governance_vault_document
+                    nullable: false
+              - column:
+                  name: community_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: title
+                  type: TEXT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: category
+                  type: VARCHAR(20)
+                  defaultValue: "MINUTES"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: file_size
+                  type: TEXT
+              - column:
+                  name: file_format
+                  type: TEXT
+              - column:
+                  name: document_url
+                  type: TEXT
+              - column:
+                  name: is_confidential
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: resolution_ref
+                  type: TEXT
+              - column:
+                  name: digital_seal_verified
+                  type: BOOLEAN
+                  defaultValueBoolean: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_by
+                  type: BIGINT
+              - column:
+                  name: updated_by
+                  type: BIGINT
+        - addForeignKeyConstraint:
+            baseTableSchemaName: manacommunity
+            baseTableName: governance_vault_document
+            baseColumnNames: community_id
+            referencedTableSchemaName: manacommunity
+            referencedTableName: community
+            referencedColumnNames: id
+            constraintName: fk_governance_vault_document_community
+        - createIndex:
+            indexName: idx_governance_vault_document_community
+            schemaName: manacommunity
+            tableName: governance_vault_document
+            columns:
+              - column:
+                  name: community_id
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: governance_vault_document
+            cascadeConstraints: true

@@ -1,0 +1,548 @@
+databaseChangeLog:
+
+  # ── Table: sports_coach ───────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120007-create-sports-coach"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_coach table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_coach
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_coach
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_coach
+              - column:
+                  name: community_id
+                  type: BIGINT
+              - column:
+                  name: vendor_id
+                  type: BIGINT
+              - column:
+                  name: name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: bio
+                  type: TEXT
+              - column:
+                  name: phone
+                  type: VARCHAR(30)
+              - column:
+                  name: email
+                  type: VARCHAR(100)
+              - column:
+                  name: avatar_url
+                  type: VARCHAR(500)
+              - column:
+                  name: experience_years
+                  type: INTEGER
+                  defaultValueNumeric: 1
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sports
+                  type: TEXT
+                  defaultValue: "[]"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: certifications
+                  type: TEXT
+                  defaultValue: "[]"
+              - column:
+                  name: hourly_rate
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 500.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rating
+                  type: NUMERIC(3,2)
+                  defaultValueNumeric: 5.0
+              - column:
+                  name: review_count
+                  type: INTEGER
+                  defaultValueNumeric: 0
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_coach
+
+  - changeSet:
+      id: "202511120007-idx-sports-coach-vendor"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_sports_coach_vendor"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_sports_coach_vendor
+      changes:
+        - createIndex:
+            indexName: idx_sports_coach_vendor
+            schemaName: manacommunity
+            tableName: sports_coach
+            columns:
+              - column:
+                  name: vendor_id
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_coach
+            indexName: idx_sports_coach_vendor
+
+  # ── Table: sports_batch ───────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120007-create-sports-batch"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_batch table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_batch
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_batch
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_batch
+              - column:
+                  name: coach_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_sports_batch_coach
+                    references: manacommunity.sports_coach(id)
+              - column:
+                  name: venue_id
+                  type: BIGINT
+                  constraints:
+                    foreignKeyName: fk_sports_batch_venue
+                    references: manacommunity.sports_venue(id)
+                    deleteCascade: true
+              - column:
+                  name: name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sport
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: skill_level
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: age_group
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: schedule_days
+                  type: TEXT
+                  defaultValue: "[]"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: max_capacity
+                  type: INTEGER
+                  defaultValueNumeric: 15
+                  constraints:
+                    nullable: false
+              - column:
+                  name: current_enrolled
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: monthly_fee
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_date
+                  type: DATE
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_batch
+
+  - changeSet:
+      id: "202511120007-idx-sports-batch-venue"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_sports_batch_venue"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_sports_batch_venue
+      changes:
+        - createIndex:
+            indexName: idx_sports_batch_venue
+            schemaName: manacommunity
+            tableName: sports_batch
+            columns:
+              - column:
+                  name: venue_id
+              - column:
+                  name: is_active
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_batch
+            indexName: idx_sports_batch_venue
+
+  # ── Table: sports_batch_enrollment ────────────────────────────────────────
+  - changeSet:
+      id: "202511120007-create-sports-batch-enrollment"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_batch_enrollment table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_batch_enrollment
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_batch_enrollment
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_batch_enrollment
+              - column:
+                  name: batch_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_batch_enrollment_batch
+                    references: manacommunity.sports_batch(id)
+                    deleteCascade: true
+              - column:
+                  name: student_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: student_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: parent_name
+                  type: VARCHAR(150)
+              - column:
+                  name: parent_phone
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: flat_no
+                  type: VARCHAR(50)
+              - column:
+                  name: community_name
+                  type: VARCHAR(150)
+              - column:
+                  name: joined_date
+                  type: DATE
+                  defaultValueComputed: CURRENT_DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "ACTIVE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: fee_paid_until
+                  type: DATE
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_batch_enrollment
+            columnNames: batch_id, student_id
+            constraintName: uq_batch_student
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_batch_enrollment
+
+  - changeSet:
+      id: "202511120007-idx-batch-enrollment-student"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_batch_enrollment_student"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_batch_enrollment_student
+      changes:
+        - createIndex:
+            indexName: idx_batch_enrollment_student
+            schemaName: manacommunity
+            tableName: sports_batch_enrollment
+            columns:
+              - column:
+                  name: student_id
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_batch_enrollment
+            indexName: idx_batch_enrollment_student
+
+  # ── Table: sports_official ────────────────────────────────────────────────
+  - changeSet:
+      id: "202511120007-create-sports-official"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_official table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_official
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_official
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_official
+              - column:
+                  name: name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: sport
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: official_role
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: badge_level
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: daily_rate
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 1500.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: hourly_rate
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 300.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: matches_officiated
+                  type: INTEGER
+                  defaultValueNumeric: 0
+                  constraints:
+                    nullable: false
+              - column:
+                  name: rating
+                  type: NUMERIC(3,2)
+                  defaultValueNumeric: 5.0
+              - column:
+                  name: phone
+                  type: VARCHAR(30)
+              - column:
+                  name: email
+                  type: VARCHAR(100)
+              - column:
+                  name: avatar_url
+                  type: VARCHAR(500)
+              - column:
+                  name: is_available
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_official
+
+  - changeSet:
+      id: "202511120007-idx-official-sport-role"
+      author: "mana-community-dev"
+      labels: "sports,academy,coach,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_official_sport_role"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120007-sports-coach-batch.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_official_sport_role
+      changes:
+        - createIndex:
+            indexName: idx_official_sport_role
+            schemaName: manacommunity
+            tableName: sports_official
+            columns:
+              - column:
+                  name: sport
+              - column:
+                  name: official_role
+              - column:
+                  name: is_available
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_official
+            indexName: idx_official_sport_role

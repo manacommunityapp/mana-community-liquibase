@@ -1,0 +1,22 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202611280501-recovery-schema"
+      author: "mana-community-dev"
+      labels: "recovery,schema,v1.0"
+      context: "default"
+      comment: "Create recovery schema for AIMD production backfills and surgical RFID PITR recovery"
+      logicalFilePath: "db/changelog/domains/recovery/schema/202611280501-recovery-schema.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - sqlCheck:
+                expectedResult: 1
+                sql: SELECT count(*) FROM information_schema.schemata WHERE schema_name = 'recovery'
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS recovery;
+      rollback:
+        - sql:
+            sql: DROP SCHEMA IF EXISTS recovery CASCADE;

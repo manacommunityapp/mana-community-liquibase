@@ -1,0 +1,397 @@
+databaseChangeLog:
+
+  # ── Table: sports_court_slot ──────────────────────────────────────────────
+  - changeSet:
+      id: "202511120006-create-sports-court-slot"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_court_slot table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_court_slot
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_court_slot
+              - column:
+                  name: court_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_court_slot_court
+                    references: manacommunity.sports_court(id)
+                    deleteCascade: true
+              - column:
+                  name: slot_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: status
+                  type: VARCHAR(30)
+                  defaultValue: "AVAILABLE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: held_until
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: held_by_user_id
+                  type: BIGINT
+              - column:
+                  name: price
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resident_price
+                  type: NUMERIC(10,2)
+                  defaultValueNumeric: 0.00
+                  constraints:
+                    nullable: false
+              - column:
+                  name: is_active
+                  type: BOOLEAN
+                  defaultValueBoolean: true
+                  constraints:
+                    nullable: false
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            columnNames: court_id, slot_date, start_time
+            constraintName: uq_court_slot_time
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_court_slot
+
+  - changeSet:
+      id: "202511120006-idx-court-slot-lookup"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_court_slot_lookup"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_court_slot_lookup
+      changes:
+        - createIndex:
+            indexName: idx_court_slot_lookup
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            columns:
+              - column:
+                  name: court_id
+              - column:
+                  name: slot_date
+              - column:
+                  name: status
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            indexName: idx_court_slot_lookup
+
+  - changeSet:
+      id: "202511120006-idx-court-slot-held-expiry"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_court_slot_held_expiry"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_court_slot_held_expiry
+      changes:
+        - createIndex:
+            indexName: idx_court_slot_held_expiry
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            columns:
+              - column:
+                  name: status
+              - column:
+                  name: held_until
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_court_slot
+            indexName: idx_court_slot_held_expiry
+
+  # ── Table: sports_vendor_booking ──────────────────────────────────────────
+  - changeSet:
+      id: "202511120006-create-sports-vendor-booking"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create sports_vendor_booking table in schema manacommunity"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: sports_vendor_booking
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            columns:
+              - column:
+                  name: id
+                  type: BIGSERIAL
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: pk_sports_vendor_booking
+              - column:
+                  name: booking_number
+                  type: VARCHAR(50)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_vendor_booking_number
+              - column:
+                  name: venue_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_vendor_booking_venue
+                    references: manacommunity.sports_venue(id)
+              - column:
+                  name: court_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_vendor_booking_court
+                    references: manacommunity.sports_court(id)
+              - column:
+                  name: slot_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+                    foreignKeyName: fk_vendor_booking_slot
+                    references: manacommunity.sports_court_slot(id)
+              - column:
+                  name: resident_id
+                  type: BIGINT
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resident_name
+                  type: VARCHAR(150)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resident_phone
+                  type: VARCHAR(30)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: resident_flat
+                  type: VARCHAR(50)
+              - column:
+                  name: community_name
+                  type: VARCHAR(150)
+              - column:
+                  name: booking_date
+                  type: DATE
+                  constraints:
+                    nullable: false
+              - column:
+                  name: start_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: end_time
+                  type: VARCHAR(10)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: total_amount
+                  type: NUMERIC(10,2)
+                  constraints:
+                    nullable: false
+              - column:
+                  name: payment_status
+                  type: VARCHAR(30)
+                  defaultValue: "PAID"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: booking_status
+                  type: VARCHAR(30)
+                  defaultValue: "CONFIRMED"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: qr_code_token
+                  type: VARCHAR(255)
+                  constraints:
+                    nullable: false
+                    unique: true
+                    uniqueConstraintName: uq_vendor_booking_qr_token
+              - column:
+                  name: checked_in_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+              - column:
+                  name: checked_in_by_user_id
+                  type: BIGINT
+              - column:
+                  name: notes
+                  type: TEXT
+              - column:
+                  name: created_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+              - column:
+                  name: updated_at
+                  type: TIMESTAMP WITHOUT TIME ZONE
+                  defaultValueComputed: CURRENT_TIMESTAMP
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+
+  - changeSet:
+      id: "202511120006-idx-vendor-booking-resident"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_vendor_booking_resident"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_vendor_booking_resident
+      changes:
+        - createIndex:
+            indexName: idx_vendor_booking_resident
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            columns:
+              - column:
+                  name: resident_id
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            indexName: idx_vendor_booking_resident
+
+  - changeSet:
+      id: "202511120006-idx-vendor-booking-venue"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_vendor_booking_venue"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_vendor_booking_venue
+      changes:
+        - createIndex:
+            indexName: idx_vendor_booking_venue
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            columns:
+              - column:
+                  name: venue_id
+              - column:
+                  name: booking_date
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            indexName: idx_vendor_booking_venue
+
+  - changeSet:
+      id: "202511120006-idx-vendor-booking-qr"
+      author: "mana-community-dev"
+      labels: "sports,court-slots,vendor-portal,v2.0"
+      context: "default"
+      comment: "Create index idx_vendor_booking_qr"
+      logicalFilePath: "db/changelog/domains/sports/tables/202511120006-sports-court-slots.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - indexExists:
+                schemaName: manacommunity
+                indexName: idx_vendor_booking_qr
+      changes:
+        - createIndex:
+            indexName: idx_vendor_booking_qr
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            columns:
+              - column:
+                  name: qr_code_token
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: sports_vendor_booking
+            indexName: idx_vendor_booking_qr

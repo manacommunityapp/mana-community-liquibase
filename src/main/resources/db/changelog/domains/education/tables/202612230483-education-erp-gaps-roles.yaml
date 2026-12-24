@@ -1,0 +1,1236 @@
+databaseChangeLog:
+  # Education Discipline, PTM, Library/Hostel/Transport, Admissions, Houses, Templates & RBAC (V711-V720)
+
+  - changeSet:
+      id: "202612230483-001-v711__education_discipline_register"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V711__education_discipline_register.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P0 gap 1: Discipline & behaviour register (Vikku "Discipline" module parity).
+              --   education_discipline_incidents  - one row per reported incident for a student
+              --   education_discipline_followups  - counselling / parent meeting / warning / suspension actions raised against an incident
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_discipline_incidents (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  reported_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  incident_date DATE NOT NULL DEFAULT CURRENT_DATE,
+                  category VARCHAR(40) NOT NULL DEFAULT 'GENERAL',
+                  severity VARCHAR(12) NOT NULL DEFAULT 'MINOR' CHECK (severity IN ('MINOR','MAJOR','CRITICAL')),
+                  title VARCHAR(180) NOT NULL,
+                  description VARCHAR(2000) NOT NULL,
+                  action_taken VARCHAR(1000),
+                  status VARCHAR(16) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','UNDER_REVIEW','ACTION_TAKEN','CLOSED')),
+                  parent_visible BOOLEAN NOT NULL DEFAULT FALSE,
+                  closed_at TIMESTAMPTZ,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_disc_inc_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_disc_inc_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT uq_edu_disc_inc_scope UNIQUE (id, institution_id, community_id)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_edu_disc_inc_student
+                  ON manacommunity.education_discipline_incidents (institution_id, community_id, student_id, incident_date DESC);
+              CREATE INDEX IF NOT EXISTS idx_edu_disc_inc_status
+                  ON manacommunity.education_discipline_incidents (institution_id, community_id, status, incident_date DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_discipline_followups (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  incident_id BIGINT NOT NULL,
+                  followup_type VARCHAR(20) NOT NULL
+                      CHECK (followup_type IN ('COUNSELLING','PARENT_MEETING','WARNING','DETENTION','SUSPENSION','OTHER')),
+                  due_date DATE,
+                  completed_at TIMESTAMPTZ,
+                  notes VARCHAR(1000),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_disc_fu_incident FOREIGN KEY (incident_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_discipline_incidents(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_edu_disc_fu_incident
+                  ON manacommunity.education_discipline_followups (institution_id, community_id, incident_id);
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_discipline_incidents', 'education_discipline_followups'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_discipline_followups CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_discipline_incidents CASCADE;
+
+  - changeSet:
+      id: "202612230483-002-v712__education_ptm_and_ticket_workflow"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V712__education_ptm_and_ticket_workflow.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P0 gap 2: Parent-teacher meetings + complaint (support ticket) workflow with SLA / escalation.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_ptm_slots (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  teacher_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  section_id BIGINT,
+                  slot_date DATE NOT NULL,
+                  starts_at TIME NOT NULL,
+                  ends_at TIME NOT NULL,
+                  mode VARCHAR(12) NOT NULL DEFAULT 'IN_PERSON' CHECK (mode IN ('IN_PERSON','ONLINE')),
+                  location VARCHAR(200),
+                  meeting_link VARCHAR(500),
+                  status VARCHAR(12) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN','BOOKED','CANCELLED','COMPLETED')),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT ck_edu_ptm_slot_time CHECK (ends_at > starts_at),
+                  CONSTRAINT fk_edu_ptm_slot_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_ptm_slot_section FOREIGN KEY (section_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_sections(id, institution_id, community_id),
+                  CONSTRAINT uq_edu_ptm_slot_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT uq_edu_ptm_slot_teacher_time UNIQUE (institution_id, teacher_user_id, slot_date, starts_at)
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_edu_ptm_slot_open
+                  ON manacommunity.education_ptm_slots (institution_id, community_id, slot_date, status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_ptm_bookings (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  slot_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  guardian_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  agenda VARCHAR(500),
+                  status VARCHAR(12) NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED','CANCELLED','COMPLETED','NO_SHOW')),
+                  outcome_notes VARCHAR(1000),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_ptm_booking_slot FOREIGN KEY (slot_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_ptm_slots(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_ptm_booking_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              -- A slot can hold only one live booking: this is the double-booking guard.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_edu_ptm_booking_one_active
+                  ON manacommunity.education_ptm_bookings (slot_id) WHERE status IN ('BOOKED','COMPLETED','NO_SHOW');
+              CREATE INDEX IF NOT EXISTS idx_edu_ptm_booking_guardian
+                  ON manacommunity.education_ptm_bookings (institution_id, community_id, guardian_user_id, created_at DESC);
+
+              -- Complaint workflow additions on the existing helpdesk table.
+              ALTER TABLE manacommunity.education_support_tickets
+                  ADD COLUMN IF NOT EXISTS assignee_user_id BIGINT REFERENCES manacommunity.app_user(id),
+                  ADD COLUMN IF NOT EXISTS student_id BIGINT,
+                  ADD COLUMN IF NOT EXISTS due_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS first_response_at TIMESTAMPTZ,
+                  ADD COLUMN IF NOT EXISTS escalated_at TIMESTAMPTZ;
+
+              CREATE INDEX IF NOT EXISTS idx_edu_ticket_sla
+                  ON manacommunity.education_support_tickets (institution_id, community_id, due_at)
+                  WHERE status IN ('OPEN','IN_PROGRESS') AND escalated_at IS NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_ticket_comments (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  ticket_id BIGINT NOT NULL REFERENCES manacommunity.education_support_tickets(id) ON DELETE CASCADE,
+                  author_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  body VARCHAR(1500) NOT NULL,
+                  internal_note BOOLEAN NOT NULL DEFAULT FALSE,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_ticket_comment_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE INDEX IF NOT EXISTS idx_edu_ticket_comment_ticket
+                  ON manacommunity.education_ticket_comments (ticket_id, created_at);
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_ptm_slots', 'education_ptm_bookings', 'education_ticket_comments'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_ticket_comments CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_ptm_bookings CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_ptm_slots CASCADE;
+              DROP INDEX IF EXISTS idx_edu_ticket_sla;
+              ALTER TABLE manacommunity.education_support_tickets DROP COLUMN IF EXISTS assignee_user_id;
+              ALTER TABLE manacommunity.education_support_tickets DROP COLUMN IF EXISTS student_id;
+              ALTER TABLE manacommunity.education_support_tickets DROP COLUMN IF EXISTS due_at;
+              ALTER TABLE manacommunity.education_support_tickets DROP COLUMN IF EXISTS first_response_at;
+              ALTER TABLE manacommunity.education_support_tickets DROP COLUMN IF EXISTS escalated_at;
+
+  - changeSet:
+      id: "202612230483-003-v713__education_attendance_correction_requests"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V713__education_attendance_correction_requests.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P0 gap 4: attendance correction request -> approver -> applied change (with the existing audit row).
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_attendance_correction_requests (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  attendance_record_id BIGINT NOT NULL REFERENCES manacommunity.education_attendance_records(id) ON DELETE CASCADE,
+                  student_id BIGINT NOT NULL,
+                  timetable_entry_id BIGINT,
+                  attendance_date DATE NOT NULL,
+                  current_status VARCHAR(16) NOT NULL,
+                  requested_status VARCHAR(16) NOT NULL CHECK (requested_status IN ('PRESENT','ABSENT','LATE','EXCUSED')),
+                  reason VARCHAR(500) NOT NULL,
+                  requested_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  status VARCHAR(12) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','APPROVED','REJECTED','CANCELLED')),
+                  decided_by BIGINT REFERENCES manacommunity.app_user(id),
+                  decided_at TIMESTAMPTZ,
+                  decision_note VARCHAR(500),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_att_corr_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_att_corr_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              -- Only one open request per attendance record.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_edu_att_corr_one_pending
+                  ON manacommunity.education_attendance_correction_requests (attendance_record_id) WHERE status = 'PENDING';
+              CREATE INDEX IF NOT EXISTS idx_edu_att_corr_inbox
+                  ON manacommunity.education_attendance_correction_requests (institution_id, community_id, status, created_at DESC);
+
+              ALTER TABLE manacommunity.education_attendance_correction_requests ENABLE ROW LEVEL SECURITY;
+              ALTER TABLE manacommunity.education_attendance_correction_requests FORCE ROW LEVEL SECURITY;
+              DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.education_attendance_correction_requests;
+              CREATE POLICY tenant_community_isolation_policy ON manacommunity.education_attendance_correction_requests
+                  USING (community_id = manacommunity.current_tenant_community_id())
+                  WITH CHECK (community_id = manacommunity.current_tenant_community_id());
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_attendance_correction_requests CASCADE;
+
+  - changeSet:
+      id: "202612230483-004-v714__education_library_hostel_transport_gaps"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V714__education_library_hostel_transport_gaps.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P1 gaps (Vikku parity): library reservations + fines, hostel roll call + mess menu,
+              -- transport vehicle maintenance + fuel logs.
+
+              -- ---------------------------------------------------------------- Library
+              CREATE TABLE IF NOT EXISTS manacommunity.education_library_settings (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  fine_per_day NUMERIC(8,2) NOT NULL DEFAULT 1 CHECK (fine_per_day >= 0),
+                  grace_days INTEGER NOT NULL DEFAULT 0 CHECK (grace_days >= 0),
+                  max_fine_per_loan NUMERIC(10,2) CHECK (max_fine_per_loan IS NULL OR max_fine_per_loan >= 0),
+                  reservation_hold_days INTEGER NOT NULL DEFAULT 3 CHECK (reservation_hold_days > 0),
+                  updated_by BIGINT REFERENCES manacommunity.app_user(id),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_lib_settings_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT uq_edu_lib_settings_inst UNIQUE (institution_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_library_reservations (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  book_id BIGINT NOT NULL REFERENCES manacommunity.education_library_books(id),
+                  student_id BIGINT NOT NULL,
+                  status VARCHAR(12) NOT NULL DEFAULT 'QUEUED' CHECK (status IN ('QUEUED','READY','FULFILLED','CANCELLED','EXPIRED')),
+                  queued_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  ready_at TIMESTAMPTZ,
+                  hold_until DATE,
+                  fulfilled_loan_id BIGINT REFERENCES manacommunity.education_library_loans(id),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  CONSTRAINT fk_edu_lib_res_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_edu_lib_res_active
+                  ON manacommunity.education_library_reservations (book_id, student_id) WHERE status IN ('QUEUED','READY');
+              CREATE INDEX IF NOT EXISTS idx_edu_lib_res_queue
+                  ON manacommunity.education_library_reservations (book_id, status, queued_at);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_library_fines (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  loan_id BIGINT NOT NULL REFERENCES manacommunity.education_library_loans(id),
+                  student_id BIGINT NOT NULL,
+                  days_overdue INTEGER NOT NULL CHECK (days_overdue > 0),
+                  amount NUMERIC(10,2) NOT NULL CHECK (amount >= 0),
+                  status VARCHAR(10) NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING','PAID','WAIVED')),
+                  settled_at TIMESTAMPTZ,
+                  settled_by BIGINT REFERENCES manacommunity.app_user(id),
+                  note VARCHAR(300),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_lib_fine_loan UNIQUE (loan_id),
+                  CONSTRAINT fk_edu_lib_fine_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_lib_fine_student ON manacommunity.education_library_fines (institution_id, community_id, student_id, status);
+
+              -- ---------------------------------------------------------------- Hostel
+              CREATE TABLE IF NOT EXISTS manacommunity.education_hostel_roll_calls (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  allocation_id BIGINT NOT NULL REFERENCES manacommunity.education_hostel_allocations(id) ON DELETE CASCADE,
+                  student_id BIGINT NOT NULL,
+                  call_date DATE NOT NULL,
+                  session VARCHAR(10) NOT NULL CHECK (session IN ('MORNING','EVENING','NIGHT')),
+                  status VARCHAR(10) NOT NULL CHECK (status IN ('PRESENT','ABSENT','ON_LEAVE')),
+                  note VARCHAR(300),
+                  marked_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  marked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_hostel_roll UNIQUE (allocation_id, call_date, session),
+                  CONSTRAINT fk_edu_hostel_roll_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_hostel_roll_day ON manacommunity.education_hostel_roll_calls (institution_id, community_id, call_date, session);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_hostel_mess_menu (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  menu_date DATE NOT NULL,
+                  meal VARCHAR(10) NOT NULL CHECK (meal IN ('BREAKFAST','LUNCH','SNACKS','DINNER')),
+                  items VARCHAR(500) NOT NULL,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_mess_menu UNIQUE (institution_id, menu_date, meal),
+                  CONSTRAINT fk_edu_mess_menu_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              -- ---------------------------------------------------------------- Transport
+              CREATE TABLE IF NOT EXISTS manacommunity.education_transport_maintenance (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  vehicle_id BIGINT NOT NULL REFERENCES manacommunity.education_transport_vehicles(id) ON DELETE CASCADE,
+                  service_date DATE NOT NULL,
+                  kind VARCHAR(12) NOT NULL CHECK (kind IN ('SERVICE','REPAIR','INSPECTION','INSURANCE','FITNESS','TYRES','OTHER')),
+                  description VARCHAR(500),
+                  cost NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (cost >= 0),
+                  odometer_km INTEGER CHECK (odometer_km IS NULL OR odometer_km >= 0),
+                  vendor_name VARCHAR(160),
+                  next_due_date DATE,
+                  recorded_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_tr_maint_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_tr_maint_vehicle ON manacommunity.education_transport_maintenance (institution_id, community_id, vehicle_id, service_date DESC);
+              CREATE INDEX IF NOT EXISTS idx_edu_tr_maint_due ON manacommunity.education_transport_maintenance (institution_id, community_id, next_due_date) WHERE next_due_date IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_transport_fuel_logs (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  vehicle_id BIGINT NOT NULL REFERENCES manacommunity.education_transport_vehicles(id) ON DELETE CASCADE,
+                  fill_date DATE NOT NULL,
+                  liters NUMERIC(8,2) NOT NULL CHECK (liters > 0),
+                  amount NUMERIC(12,2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+                  odometer_km INTEGER CHECK (odometer_km IS NULL OR odometer_km >= 0),
+                  station VARCHAR(160),
+                  recorded_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_tr_fuel_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_tr_fuel_vehicle ON manacommunity.education_transport_fuel_logs (institution_id, community_id, vehicle_id, fill_date DESC);
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY[
+                      'education_library_settings', 'education_library_reservations', 'education_library_fines',
+                      'education_hostel_roll_calls', 'education_hostel_mess_menu',
+                      'education_transport_maintenance', 'education_transport_fuel_logs'
+                  ] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_transport_fuel_logs CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_transport_maintenance CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_hostel_mess_menu CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_hostel_roll_calls CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_library_fines CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_library_reservations CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_library_settings CASCADE;
+
+  - changeSet:
+      id: "202612230483-005-v715__education_health_and_admissions_gaps"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V715__education_health_and_admissions_gaps.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P1 gaps (Vikku parity): nurse visits + health check-ups, admission tests/interviews,
+              -- admission document checklist and enquiry follow-up log.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_nurse_visits (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  visit_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  reason VARCHAR(300) NOT NULL,
+                  is_injury BOOLEAN NOT NULL DEFAULT FALSE,
+                  treatment VARCHAR(600),
+                  outcome VARCHAR(20) NOT NULL DEFAULT 'RETURNED_TO_CLASS'
+                      CHECK (outcome IN ('RETURNED_TO_CLASS','RESTED','PARENT_NOTIFIED','SENT_HOME','REFERRED')),
+                  parent_notified BOOLEAN NOT NULL DEFAULT FALSE,
+                  attended_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_nurse_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_nurse_student ON manacommunity.education_nurse_visits (institution_id, community_id, student_id, visit_at DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_health_checkups (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  checkup_date DATE NOT NULL,
+                  checkup_type VARCHAR(14) NOT NULL DEFAULT 'ANNUAL'
+                      CHECK (checkup_type IN ('ANNUAL','DENTAL','VISION','HEARING','VACCINATION','OTHER')),
+                  height_cm NUMERIC(5,1) CHECK (height_cm IS NULL OR height_cm > 0),
+                  weight_kg NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
+                  findings VARCHAR(600),
+                  next_due_date DATE,
+                  recorded_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_checkup_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_checkup_student ON manacommunity.education_health_checkups (institution_id, community_id, student_id, checkup_date DESC);
+              CREATE INDEX IF NOT EXISTS idx_edu_checkup_due ON manacommunity.education_health_checkups (institution_id, community_id, next_due_date) WHERE next_due_date IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_admission_tests (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  enquiry_id BIGINT NOT NULL REFERENCES manacommunity.education_admission_enquiries(id) ON DELETE CASCADE,
+                  kind VARCHAR(14) NOT NULL CHECK (kind IN ('ENTRANCE_TEST','INTERVIEW')),
+                  scheduled_at TIMESTAMPTZ NOT NULL,
+                  venue VARCHAR(200),
+                  status VARCHAR(12) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','COMPLETED','NO_SHOW','CANCELLED')),
+                  score NUMERIC(6,2) CHECK (score IS NULL OR score >= 0),
+                  max_score NUMERIC(6,2) CHECK (max_score IS NULL OR max_score > 0),
+                  result VARCHAR(10) CHECK (result IS NULL OR result IN ('PASS','FAIL','WAITLIST')),
+                  notes VARCHAR(1000),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT ck_edu_adm_test_score CHECK (score IS NULL OR max_score IS NULL OR score <= max_score),
+                  CONSTRAINT fk_edu_adm_test_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_adm_test_enquiry ON manacommunity.education_admission_tests (institution_id, community_id, enquiry_id, scheduled_at);
+              CREATE INDEX IF NOT EXISTS idx_edu_adm_test_upcoming ON manacommunity.education_admission_tests (institution_id, community_id, scheduled_at) WHERE status = 'SCHEDULED';
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_admission_documents (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  enquiry_id BIGINT NOT NULL REFERENCES manacommunity.education_admission_enquiries(id) ON DELETE CASCADE,
+                  doc_type VARCHAR(60) NOT NULL,
+                  status VARCHAR(10) NOT NULL DEFAULT 'REQUIRED' CHECK (status IN ('REQUIRED','RECEIVED','VERIFIED','REJECTED')),
+                  note VARCHAR(300),
+                  updated_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_adm_doc UNIQUE (enquiry_id, doc_type),
+                  CONSTRAINT fk_edu_adm_doc_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_admission_followups (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  enquiry_id BIGINT NOT NULL REFERENCES manacommunity.education_admission_enquiries(id) ON DELETE CASCADE,
+                  due_on DATE NOT NULL,
+                  note VARCHAR(500),
+                  completed_at TIMESTAMPTZ,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_adm_fu_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_adm_fu_due ON manacommunity.education_admission_followups (institution_id, community_id, due_on) WHERE completed_at IS NULL;
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY[
+                      'education_nurse_visits', 'education_health_checkups', 'education_admission_tests',
+                      'education_admission_documents', 'education_admission_followups'
+                  ] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_admission_followups CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_admission_documents CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_admission_tests CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_health_checkups CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_nurse_visits CASCADE;
+
+  - changeSet:
+      id: "202612230483-006-v716__education_procurement_and_assets"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V716__education_procurement_and_assets.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P1 gaps (Vikku parity): vendors, purchase requests with approval, asset register and asset maintenance.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_vendors (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(160) NOT NULL,
+                  contact_name VARCHAR(120),
+                  phone VARCHAR(30),
+                  email VARCHAR(180),
+                  gst_number VARCHAR(20),
+                  address VARCHAR(300),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_vendor_name UNIQUE (institution_id, name),
+                  CONSTRAINT uq_edu_vendor_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_vendor_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_purchase_requests (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  request_no VARCHAR(40) NOT NULL,
+                  title VARCHAR(200) NOT NULL,
+                  vendor_id BIGINT,
+                  status VARCHAR(12) NOT NULL DEFAULT 'DRAFT'
+                      CHECK (status IN ('DRAFT','SUBMITTED','APPROVED','REJECTED','ORDERED','RECEIVED','CANCELLED')),
+                  needed_by DATE,
+                  justification VARCHAR(600),
+                  total_estimate NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (total_estimate >= 0),
+                  requested_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  decided_by BIGINT REFERENCES manacommunity.app_user(id),
+                  decided_at TIMESTAMPTZ,
+                  decision_note VARCHAR(500),
+                  ordered_at TIMESTAMPTZ,
+                  received_at TIMESTAMPTZ,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_pr_no UNIQUE (institution_id, request_no),
+                  CONSTRAINT uq_edu_pr_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_pr_vendor FOREIGN KEY (vendor_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_vendors(id, institution_id, community_id),
+                  CONSTRAINT fk_edu_pr_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_pr_status ON manacommunity.education_purchase_requests (institution_id, community_id, status, created_at DESC);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_purchase_request_lines (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  request_id BIGINT NOT NULL,
+                  inventory_item_id BIGINT REFERENCES manacommunity.education_campus_inventory(id),
+                  description VARCHAR(240) NOT NULL,
+                  quantity NUMERIC(14,3) NOT NULL CHECK (quantity > 0),
+                  unit_price NUMERIC(14,2) NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+                  received_quantity NUMERIC(14,3) NOT NULL DEFAULT 0 CHECK (received_quantity >= 0),
+                  CONSTRAINT fk_edu_pr_line_request FOREIGN KEY (request_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_purchase_requests(id, institution_id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_pr_line_request ON manacommunity.education_purchase_request_lines (request_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_assets (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  branch_id BIGINT,
+                  asset_tag VARCHAR(60) NOT NULL,
+                  name VARCHAR(180) NOT NULL,
+                  category VARCHAR(100),
+                  location VARCHAR(160),
+                  purchase_date DATE,
+                  purchase_cost NUMERIC(14,2) CHECK (purchase_cost IS NULL OR purchase_cost >= 0),
+                  vendor_id BIGINT,
+                  warranty_until DATE,
+                  status VARCHAR(18) NOT NULL DEFAULT 'IN_USE' CHECK (status IN ('IN_USE','IN_STORE','UNDER_MAINTENANCE','RETIRED')),
+                  assigned_to_user_id BIGINT REFERENCES manacommunity.app_user(id),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_asset_tag UNIQUE (institution_id, asset_tag),
+                  CONSTRAINT uq_edu_asset_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_asset_vendor FOREIGN KEY (vendor_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_vendors(id, institution_id, community_id),
+                  CONSTRAINT fk_edu_asset_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_asset_status ON manacommunity.education_assets (institution_id, community_id, status);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_asset_maintenance (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  asset_id BIGINT NOT NULL,
+                  kind VARCHAR(12) NOT NULL DEFAULT 'PREVENTIVE' CHECK (kind IN ('PREVENTIVE','REPAIR','CALIBRATION','OTHER')),
+                  scheduled_on DATE NOT NULL,
+                  completed_on DATE,
+                  status VARCHAR(10) NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','COMPLETED','CANCELLED')),
+                  cost NUMERIC(12,2) CHECK (cost IS NULL OR cost >= 0),
+                  vendor_id BIGINT,
+                  description VARCHAR(500),
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_asset_maint_asset FOREIGN KEY (asset_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_assets(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_asset_maint_vendor FOREIGN KEY (vendor_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_vendors(id, institution_id, community_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_asset_maint_due ON manacommunity.education_asset_maintenance (institution_id, community_id, scheduled_on) WHERE status = 'SCHEDULED';
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY[
+                      'education_vendors', 'education_purchase_requests', 'education_purchase_request_lines',
+                      'education_assets', 'education_asset_maintenance'
+                  ] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_asset_maintenance CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_assets CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_purchase_request_lines CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_purchase_requests CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_vendors CASCADE;
+
+  - changeSet:
+      id: "202612230483-007-v717__education_houses_and_points"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V717__education_houses_and_points.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P2 gap (Vikku parity): house system with an append-only points ledger and leaderboard.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_houses (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  name VARCHAR(80) NOT NULL,
+                  color VARCHAR(7) CHECK (color IS NULL OR color ~ '^#[0-9A-Fa-f]{6}$'),
+                  motto VARCHAR(200),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_house_name UNIQUE (institution_id, name),
+                  CONSTRAINT uq_edu_house_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_house_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_house_members (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  house_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  academic_year_id BIGINT NOT NULL,
+                  assigned_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_house_member_year UNIQUE (student_id, academic_year_id),
+                  CONSTRAINT fk_edu_house_member_house FOREIGN KEY (house_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_houses(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_house_member_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_house_member_year FOREIGN KEY (academic_year_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_academic_years(id, institution_id, community_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_house_member_house ON manacommunity.education_house_members (institution_id, community_id, house_id, academic_year_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_house_point_categories (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  code VARCHAR(30) NOT NULL,
+                  name VARCHAR(80) NOT NULL,
+                  default_points INTEGER NOT NULL DEFAULT 5 CHECK (default_points <> 0),
+                  allow_negative BOOLEAN NOT NULL DEFAULT FALSE,
+                  daily_teacher_cap INTEGER CHECK (daily_teacher_cap IS NULL OR daily_teacher_cap > 0),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  CONSTRAINT uq_edu_house_cat_code UNIQUE (institution_id, code),
+                  CONSTRAINT uq_edu_house_cat_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_house_cat_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              -- Append-only ledger: a mistake is corrected by a reversal row, never by editing or deleting.
+              CREATE TABLE IF NOT EXISTS manacommunity.education_house_points (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  house_id BIGINT NOT NULL,
+                  student_id BIGINT,
+                  academic_year_id BIGINT NOT NULL,
+                  category_id BIGINT NOT NULL,
+                  points INTEGER NOT NULL CHECK (points <> 0),
+                  reason VARCHAR(300) NOT NULL,
+                  source_type VARCHAR(12) NOT NULL DEFAULT 'MANUAL'
+                      CHECK (source_type IN ('MANUAL','SPORTS','EVENT','EXAM','ATTENDANCE','DISCIPLINE','REVERSAL')),
+                  source_id BIGINT,
+                  reverses_id BIGINT REFERENCES manacommunity.education_house_points(id),
+                  awarded_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  awarded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT ck_edu_house_pt_reversal CHECK ((source_type = 'REVERSAL') = (reverses_id IS NOT NULL)),
+                  CONSTRAINT fk_edu_house_pt_house FOREIGN KEY (house_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_houses(id, institution_id, community_id),
+                  CONSTRAINT fk_edu_house_pt_cat FOREIGN KEY (category_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_house_point_categories(id, institution_id, community_id),
+                  CONSTRAINT fk_edu_house_pt_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id)
+              );
+              -- One reversal per entry, and an automated source can award the same student only once.
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_edu_house_pt_one_reversal ON manacommunity.education_house_points (reverses_id) WHERE reverses_id IS NOT NULL;
+              CREATE UNIQUE INDEX IF NOT EXISTS uq_edu_house_pt_source ON manacommunity.education_house_points (institution_id, source_type, source_id, student_id)
+                  WHERE source_id IS NOT NULL AND source_type <> 'REVERSAL';
+              CREATE INDEX IF NOT EXISTS idx_edu_house_pt_board ON manacommunity.education_house_points (institution_id, community_id, academic_year_id, house_id);
+              CREATE INDEX IF NOT EXISTS idx_edu_house_pt_student ON manacommunity.education_house_points (institution_id, community_id, student_id, awarded_at DESC);
+
+              CREATE OR REPLACE FUNCTION manacommunity.education_house_points_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+              BEGIN
+                  RAISE EXCEPTION 'education_house_points is append-only; add a reversal entry instead';
+              END $$;
+              DROP TRIGGER IF EXISTS trg_edu_house_points_immutable ON manacommunity.education_house_points;
+              CREATE TRIGGER trg_edu_house_points_immutable BEFORE UPDATE OR DELETE ON manacommunity.education_house_points
+                  FOR EACH ROW EXECUTE FUNCTION manacommunity.education_house_points_immutable();
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_houses', 'education_house_members', 'education_house_point_categories', 'education_house_points'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_house_points CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_house_point_categories CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_house_members CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_houses CASCADE;
+
+  - changeSet:
+      id: "202612230483-008-v718__education_document_templates_and_signatures"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V718__education_document_templates_and_signatures.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P2 gap (Vikku parity): document templates, generated documents with tamper-evident signatures, and expiry tracking.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_document_templates (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  code VARCHAR(40) NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  doc_type VARCHAR(24) NOT NULL
+                      CHECK (doc_type IN ('BONAFIDE','TRANSFER_CERTIFICATE','NOC','CHARACTER','FEE_CERTIFICATE','STAFF_LETTER','CUSTOM')),
+                  subject_type VARCHAR(8) NOT NULL CHECK (subject_type IN ('STUDENT','STAFF')),
+                  body TEXT NOT NULL CHECK (char_length(body) BETWEEN 20 AND 8000),
+                  requires_signature BOOLEAN NOT NULL DEFAULT TRUE,
+                  signer_role VARCHAR(20) NOT NULL DEFAULT 'PRINCIPAL',
+                  validity_days INTEGER CHECK (validity_days IS NULL OR validity_days > 0),
+                  version INTEGER NOT NULL DEFAULT 1,
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_doc_tpl_code UNIQUE (institution_id, code),
+                  CONSTRAINT uq_edu_doc_tpl_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_doc_tpl_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_generated_documents (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  template_id BIGINT NOT NULL,
+                  template_version INTEGER NOT NULL,
+                  doc_number VARCHAR(40) NOT NULL,
+                  doc_type VARCHAR(24) NOT NULL,
+                  title VARCHAR(160) NOT NULL,
+                  subject_type VARCHAR(8) NOT NULL CHECK (subject_type IN ('STUDENT','STAFF')),
+                  student_id BIGINT,
+                  staff_user_id BIGINT REFERENCES manacommunity.app_user(id),
+                  rendered_text TEXT NOT NULL,
+                  data_snapshot JSONB NOT NULL DEFAULT '{}'::jsonb,
+                  content_hash CHAR(64) NOT NULL,
+                  verification_token CHAR(48) NOT NULL,
+                  status VARCHAR(18) NOT NULL DEFAULT 'PENDING_SIGNATURE'
+                      CHECK (status IN ('PENDING_SIGNATURE','ISSUED','REVOKED')),
+                  issued_on DATE,
+                  expires_on DATE,
+                  expiry_notified_at TIMESTAMPTZ,
+                  generated_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  revoked_by BIGINT REFERENCES manacommunity.app_user(id),
+                  revoked_at TIMESTAMPTZ,
+                  revoke_reason VARCHAR(300),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT ck_edu_gen_doc_subject CHECK (
+                      (subject_type = 'STUDENT' AND student_id IS NOT NULL AND staff_user_id IS NULL)
+                      OR (subject_type = 'STAFF' AND staff_user_id IS NOT NULL AND student_id IS NULL)),
+                  CONSTRAINT uq_edu_gen_doc_number UNIQUE (institution_id, doc_number),
+                  CONSTRAINT uq_edu_gen_doc_token UNIQUE (verification_token),
+                  CONSTRAINT uq_edu_gen_doc_scope UNIQUE (id, institution_id, community_id),
+                  CONSTRAINT fk_edu_gen_doc_template FOREIGN KEY (template_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_document_templates(id, institution_id, community_id),
+                  CONSTRAINT fk_edu_gen_doc_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id)
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_gen_doc_student ON manacommunity.education_generated_documents (institution_id, community_id, student_id, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_edu_gen_doc_status ON manacommunity.education_generated_documents (institution_id, community_id, status, created_at DESC);
+              CREATE INDEX IF NOT EXISTS idx_edu_gen_doc_expiry ON manacommunity.education_generated_documents (institution_id, community_id, expires_on)
+                  WHERE status = 'ISSUED' AND expires_on IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_document_signatures (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  document_id BIGINT NOT NULL,
+                  signer_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  signer_role VARCHAR(20) NOT NULL,
+                  signer_name VARCHAR(160) NOT NULL,
+                  method VARCHAR(12) NOT NULL DEFAULT 'ACCOUNT_ACK' CHECK (method IN ('ACCOUNT_ACK')),
+                  signature_hash CHAR(64) NOT NULL,
+                  signed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_doc_sig UNIQUE (document_id, signer_user_id),
+                  CONSTRAINT fk_edu_doc_sig_doc FOREIGN KEY (document_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_generated_documents(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              -- Expiry tracking for documents uploaded against a student record.
+              ALTER TABLE manacommunity.education_student_documents
+                  ADD COLUMN IF NOT EXISTS expires_on DATE,
+                  ADD COLUMN IF NOT EXISTS expiry_notified_at TIMESTAMPTZ;
+              CREATE INDEX IF NOT EXISTS idx_edu_student_doc_expiry ON manacommunity.education_student_documents (institution_id, community_id, expires_on) WHERE expires_on IS NOT NULL;
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_document_templates', 'education_generated_documents', 'education_document_signatures'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+
+              -- Public verification looks a document up by its unguessable token without a tenant context, returning only minimal fields.
+              CREATE OR REPLACE FUNCTION manacommunity.education_verify_document(p_token TEXT)
+              RETURNS TABLE (doc_number VARCHAR, title VARCHAR, doc_type VARCHAR, status VARCHAR, issued_on DATE, expires_on DATE,
+                             institution_name VARCHAR, holder_name TEXT, content_hash CHAR, signatures BIGINT)
+              LANGUAGE sql STABLE SECURITY DEFINER SET search_path = manacommunity, pg_catalog AS $$
+                  SELECT d.doc_number, d.title, d.doc_type, d.status, d.issued_on, d.expires_on, i.name,
+                         CASE WHEN d.subject_type = 'STUDENT'
+                              THEN (SELECT s.given_name || ' ' || COALESCE(LEFT(s.family_name, 1) || '.', '') FROM manacommunity.education_students s WHERE s.id = d.student_id)
+                              ELSE (SELECT split_part(COALESCE(u.full_name, 'Staff'), ' ', 1) FROM manacommunity.app_user u WHERE u.id = d.staff_user_id) END,
+                         d.content_hash,
+                         (SELECT COUNT(*) FROM manacommunity.education_document_signatures sg WHERE sg.document_id = d.id)
+                  FROM manacommunity.education_generated_documents d
+                  JOIN manacommunity.education_institutions i ON i.id = d.institution_id AND i.community_id = d.community_id
+                  WHERE d.verification_token = p_token
+              $$;
+              GRANT EXECUTE ON FUNCTION manacommunity.education_verify_document(TEXT) TO PUBLIC;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_document_signatures CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_generated_documents CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_document_templates CASCADE;
+              DROP INDEX IF EXISTS idx_edu_student_doc_expiry;
+              ALTER TABLE manacommunity.education_student_documents DROP COLUMN IF EXISTS expires_on;
+              ALTER TABLE manacommunity.education_student_documents DROP COLUMN IF EXISTS expiry_notified_at;
+
+  - changeSet:
+      id: "202612230483-009-v719__education_hr_bridge"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V719__education_hr_bridge.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P2 gap (Vikku parity): bridge education institutions to the platform HRM module instead of duplicating recruitment,
+              -- appraisal and offboarding. One institution links to one HR organisation of the same community; staff link to HR employees.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_hr_links (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  hr_organization_id BIGINT NOT NULL,
+                  linked_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  linked_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT uq_edu_hr_link_inst UNIQUE (institution_id),
+                  CONSTRAINT uq_edu_hr_link_org UNIQUE (hr_organization_id),
+                  CONSTRAINT fk_edu_hr_link_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_staff_links (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  hr_employee_id BIGINT NOT NULL,
+                  provisioned_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  offboarding_started_at TIMESTAMPTZ,
+                  CONSTRAINT uq_edu_staff_link_user UNIQUE (institution_id, user_id),
+                  CONSTRAINT uq_edu_staff_link_employee UNIQUE (hr_employee_id),
+                  CONSTRAINT fk_edu_staff_link_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_hr_links', 'education_staff_links'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+
+              -- Public careers list for a verified institution's microsite: open postings only, no salary and no applicant data.
+              CREATE OR REPLACE FUNCTION manacommunity.education_public_vacancies(p_code VARCHAR)
+              RETURNS TABLE (posting_id BIGINT, title VARCHAR, department VARCHAR, location VARCHAR, employment_type VARCHAR,
+                             description TEXT, requirements TEXT, openings INT, posted_date DATE, closing_date DATE)
+              LANGUAGE sql STABLE SECURITY DEFINER SET search_path = manacommunity, pg_catalog AS $$
+                  SELECT p.id, p.title, p.department, p.location, p.employment_type, p.description, p.requirements, p.openings, p.posted_date, p.closing_date
+                  FROM manacommunity.education_institutions i
+                  JOIN manacommunity.education_hr_links l ON l.institution_id = i.id AND l.community_id = i.community_id
+                  JOIN manacommunity.hr_job_postings p ON p.organization_id = l.hr_organization_id
+                  WHERE i.code = p_code AND i.status = 'VERIFIED' AND p.status = 'OPEN'
+                    AND (p.closing_date IS NULL OR p.closing_date >= CURRENT_DATE)
+                  ORDER BY p.posted_date DESC NULLS LAST, p.id DESC
+              $$;
+              GRANT EXECUTE ON FUNCTION manacommunity.education_public_vacancies(VARCHAR) TO PUBLIC;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_staff_links CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_hr_links CASCADE;
+
+  - changeSet:
+      id: "202612230483-010-v720__education_roles_permissions_and_campus_scope"
+      author: "mana-community-dev"
+      labels: "education,erp,v2.1"
+      context: "default"
+      comment: "Sync from service V720__education_roles_permissions_and_campus_scope.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612230483-education-erp-gaps-roles.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              -- Education P3 gap (Vikku parity): granular roles via a per-institution permission matrix, several roles per member,
+              -- campus (branch) scope for members, class teachers, and an audit trail of access changes.
+              -- The role and permission catalogues live in code (EducationRole / EducationPermission); the database holds each institution's matrix.
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_permission_matrix (
+                  institution_id BIGINT PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  seeded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_matrix_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_role_permissions (
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  role_code VARCHAR(30) NOT NULL,
+                  permission VARCHAR(40) NOT NULL,
+                  PRIMARY KEY (institution_id, role_code, permission),
+                  CONSTRAINT fk_edu_role_perm_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              -- Roles held in addition to the single primary role stored on the member row.
+              CREATE TABLE IF NOT EXISTS manacommunity.education_member_roles (
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  role_code VARCHAR(30) NOT NULL,
+                  assigned_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  PRIMARY KEY (institution_id, user_id, role_code),
+                  CONSTRAINT fk_edu_member_role_member FOREIGN KEY (institution_id, user_id)
+                      REFERENCES manacommunity.education_institution_members(institution_id, user_id) ON DELETE CASCADE
+              );
+
+              -- A member with no rows here works at every campus; with rows, only at those.
+              CREATE TABLE IF NOT EXISTS manacommunity.education_member_branches (
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  user_id BIGINT NOT NULL,
+                  branch_id BIGINT NOT NULL,
+                  PRIMARY KEY (institution_id, user_id, branch_id),
+                  CONSTRAINT fk_edu_member_branch_member FOREIGN KEY (institution_id, user_id)
+                      REFERENCES manacommunity.education_institution_members(institution_id, user_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_member_branch_branch FOREIGN KEY (branch_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_branches(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              ALTER TABLE manacommunity.education_sections
+                  ADD COLUMN IF NOT EXISTS class_teacher_user_id BIGINT REFERENCES manacommunity.app_user(id);
+              CREATE INDEX IF NOT EXISTS idx_edu_section_class_teacher ON manacommunity.education_sections (institution_id, community_id, class_teacher_user_id)
+                  WHERE class_teacher_user_id IS NOT NULL;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_role_audit (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  actor_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  target_user_id BIGINT,
+                  action VARCHAR(24) NOT NULL CHECK (action IN ('ROLES_CHANGED','MATRIX_CHANGED','MATRIX_RESET','CAMPUS_SCOPE_CHANGED','CLASS_TEACHER_CHANGED')),
+                  detail JSONB NOT NULL DEFAULT '{}'::jsonb,
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_role_audit_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+              CREATE INDEX IF NOT EXISTS idx_edu_role_audit_inst ON manacommunity.education_role_audit (institution_id, community_id, created_at DESC);
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY['education_permission_matrix', 'education_role_permissions', 'education_member_roles', 'education_member_branches', 'education_role_audit'] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_role_audit CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_member_branches CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_member_roles CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_role_permissions CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_permission_matrix CASCADE;
+              DROP INDEX IF EXISTS idx_edu_section_class_teacher;
+              ALTER TABLE manacommunity.education_sections DROP COLUMN IF EXISTS class_teacher_user_id;

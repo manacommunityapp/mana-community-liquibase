@@ -1,0 +1,1494 @@
+databaseChangeLog:
+  # Core Baseline Entity Tables (202612230201-core-community-users.yaml)
+
+  - changeSet:
+      id: "202612230201-user_connections"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.user_connections (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: user_connections
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: user_connections
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_user_connections"
+              - column:
+                  name: "requester_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "addressee_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "origin_community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "retain_on_move_out"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: user_connections
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-flat_inspections"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.flat_inspections (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: flat_inspections
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: flat_inspections
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_flat_inspections"
+              - column:
+                  name: "floor_number"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "inspector_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "inspector_role"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "buyer_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "buyer_phone"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "scheduled_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "started_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "completed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "duration_minutes"
+                  type: "BIGINT"
+              - column:
+                  name: "total_snags_found"
+                  type: "INTEGER"
+              - column:
+                  name: "critical_snags_open"
+                  type: "INTEGER"
+              - column:
+                  name: "major_snags_open"
+                  type: "INTEGER"
+              - column:
+                  name: "minor_snags_open"
+                  type: "INTEGER"
+              - column:
+                  name: "buyer_sign_off_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "buyer_signature_url"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "inspection_report_url"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: flat_inspections
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-community"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.community (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_community"
+              - column:
+                  name: "organization_id"
+                  type: "BIGINT"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "type"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "city"
+                  type: "VARCHAR(60)"
+              - column:
+                  name: "state"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "area"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "subtype"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "invite_code"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "service_zone_id"
+                  type: "BIGINT"
+              - column:
+                  name: "sector_id"
+                  type: "BIGINT"
+              - column:
+                  name: "latitude"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "longitude"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-community_branding"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.community_branding (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_branding
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_branding
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_community_branding"
+              - column:
+                  name: "community"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "logo_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "primary_color"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "secondary_color"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "font_family"
+                  type: "VARCHAR(120)"
+              - column:
+                  name: "button_style"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "banner_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "facebook_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "instagram_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "website_url"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "support_email"
+                  type: "VARCHAR(160)"
+              - column:
+                  name: "support_phone"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_branding
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-community_group"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.community_group (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_group
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_group
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_community_group"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "name"
+                  type: "VARCHAR(200)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "slug"
+                  type: "VARCHAR(200)"
+              - column:
+                  name: "description"
+                  type: "TEXT"
+              - column:
+                  name: "cover_image_url"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "icon_url"
+                  type: "VARCHAR(1000)"
+              - column:
+                  name: "group_type"
+                  type: "VARCHAR(30)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "category"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "member_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "post_count"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "requires_approval"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "allow_member_posts"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "rules"
+                  type: "TEXT"
+              - column:
+                  name: "tags"
+                  type: "VARCHAR(500)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_group
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-community_leader"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.community_leader (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_leader
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_leader
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_community_leader"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "designation"
+                  type: "VARCHAR(60)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "committee"
+                  type: "VARCHAR(60)"
+              - column:
+                  name: "contact_phone"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(120)"
+              - column:
+                  name: "display_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_leader
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-community_module"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.community_module (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: community_module
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: community_module
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_community_module"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "module_key"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "module_label"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_enabled"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: community_module
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-contact"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.contact (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: contact
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: contact
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_contact"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "title"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_number"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "email"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: contact
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-organizations"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.organizations (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: organizations
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: organizations
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_organizations"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(120)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "code"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "business_registration_no"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "contact_email"
+                  type: "VARCHAR(120)"
+              - column:
+                  name: "contact_phone"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "tier"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: organizations
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-roles"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.roles (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: roles
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: roles
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_roles"
+              - column:
+                  name: "name"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "community"
+                  type: "VARCHAR(255)"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: roles
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-role_permissions"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.role_permissions (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: role_permissions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: role_permissions
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_role_permissions"
+              - column:
+                  name: "role"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "role_id"
+                  type: "BIGINT"
+              - column:
+                  name: "permission_key"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: role_permissions
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-tenant_resource_quota"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.tenant_resource_quota (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: tenant_resource_quota
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: tenant_resource_quota
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_tenant_resource_quota"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "resource_type"
+                  type: "VARCHAR(40)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "max_concurrent_queries"
+                  type: "INTEGER"
+              - column:
+                  name: "max_rows_per_export"
+                  type: "INTEGER"
+              - column:
+                  name: "rate_limit_per_minute"
+                  type: "INTEGER"
+              - column:
+                  name: "priority_weight"
+                  type: "INTEGER"
+              - column:
+                  name: "burst_tokens"
+                  type: "INTEGER"
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: tenant_resource_quota
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-user_society_role"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.user_society_role (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: user_society_role
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: user_society_role
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_user_society_role"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "role_type"
+                  type: "VARCHAR(40)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "flat_no"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "is_primary"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notes"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: user_society_role
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-tenant_documents"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.tenant_documents (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: tenant_documents
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: tenant_documents
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_tenant_documents"
+              - column:
+                  name: "tenant_record_id"
+                  type: "BIGINT"
+              - column:
+                  name: "document_type"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "original_file_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "encrypted_storage_path"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "watermarked_preview_path"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "encryption_key_ref"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "verification_status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "ocr_extracted_data"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "ocr_confidence_score"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "ocr_processed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "verifier_remarks"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "verified_by"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "verified_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "document_expiry_date"
+                  type: "DATE"
+              - column:
+                  name: "expiry_reminder_sent"
+                  type: "BOOLEAN"
+              - column:
+                  name: "expiry_reminder_date"
+                  type: "DATE"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: tenant_documents
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-tenant_records"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.tenant_records (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: tenant_records
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: tenant_records
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_tenant_records"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "flat_number"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "tower_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "tenant_name"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "tenant_phone"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "tenant_email"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "owner_id"
+                  type: "BIGINT"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "move_in_date"
+                  type: "DATE"
+              - column:
+                  name: "move_out_date"
+                  type: "DATE"
+              - column:
+                  name: "lease_start_date"
+                  type: "DATE"
+              - column:
+                  name: "lease_end_date"
+                  type: "DATE"
+              - column:
+                  name: "app_access_active"
+                  type: "BOOLEAN"
+              - column:
+                  name: "active_rfid_tags"
+                  type: "INTEGER"
+              - column:
+                  name: "linked_daily_helps"
+                  type: "INTEGER"
+              - column:
+                  name: "pending_dues"
+                  type: "DOUBLE PRECISION"
+              - column:
+                  name: "kyc_status"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "move_in_slot_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "move_out_slot_id"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_by"
+                  type: "BIGINT"
+              - column:
+                  name: "updated_by"
+                  type: "BIGINT"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: tenant_records
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-app_user"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.app_user (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: app_user
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: app_user
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_app_user"
+              - column:
+                  name: "organization_id"
+                  type: "BIGINT"
+              - column:
+                  name: "full_name"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "email"
+                  type: "VARCHAR(120)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "phone"
+                  type: "VARCHAR(15)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "password_hash"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "date_of_birth"
+                  type: "DATE"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "gender"
+                  type: "VARCHAR(10)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "profile_pic_url"
+                  type: "TEXT"
+              - column:
+                  name: "role"
+                  type: "VARCHAR(255)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "role_id"
+                  type: "BIGINT"
+              - column:
+                  name: "role_changed_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "role_changed_by"
+                  type: "BIGINT"
+              - column:
+                  name: "kyc_status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "govt_id_type"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "govt_id_number"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "flat_no"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "block"
+                  type: "VARCHAR(20)"
+              - column:
+                  name: "employee_id"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "tower"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "resident_type"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "occupancy_status"
+                  type: "VARCHAR(30)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "notify_email"
+                  type: "BOOLEAN"
+              - column:
+                  name: "notify_sms"
+                  type: "BOOLEAN"
+              - column:
+                  name: "notify_whatsapp"
+                  type: "BOOLEAN"
+              - column:
+                  name: "notify_push"
+                  type: "BOOLEAN"
+              - column:
+                  name: "failed_login_attempts"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "locked_until"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "token_invalidated_before"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: app_user
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-menu_items"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.menu_items (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: menu_items
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: menu_items
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_menu_items"
+              - column:
+                  name: "menu_key"
+                  type: "VARCHAR(50)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "label"
+                  type: "VARCHAR(100)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "icon"
+                  type: "VARCHAR(50)"
+              - column:
+                  name: "route_path"
+                  type: "VARCHAR(255)"
+              - column:
+                  name: "parent_id"
+                  type: "BIGINT"
+              - column:
+                  name: "sort_order"
+                  type: "INTEGER"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "is_active"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "permission_key"
+                  type: "VARCHAR(100)"
+              - column:
+                  name: "community_id"
+                  type: "BIGINT"
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: menu_items
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-menu_role_permission"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.menu_role_permission (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: menu_role_permission
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: menu_role_permission
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_menu_role_permission"
+              - column:
+                  name: "role_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "menu_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "can_view"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "can_add"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "can_update"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "can_delete"
+                  type: "BOOLEAN"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "created_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "updated_at"
+                  type: "TIMESTAMP"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: menu_role_permission
+            cascadeConstraints: true
+
+  - changeSet:
+      id: "202612230201-user_sessions"
+      author: "mana-community-dev"
+      labels: "core,baseline,v2.0"
+      context: "default"
+      comment: "Baseline entity table manacommunity.user_sessions (from V592)"
+      logicalFilePath: "db/changelog/domains/core_baseline/tables/202612230201-core-community-users.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: user_sessions
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: user_sessions
+            columns:
+              - column:
+                  name: "id"
+                  type: "BIGSERIAL"
+                  constraints:
+                    primaryKey: true
+                    primaryKeyName: "pk_user_sessions"
+              - column:
+                  name: "user_id"
+                  type: "BIGINT"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "session_id"
+                  type: "VARCHAR(64)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "ip_address"
+                  type: "VARCHAR(64)"
+              - column:
+                  name: "user_agent"
+                  type: "VARCHAR(400)"
+              - column:
+                  name: "device"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "browser"
+                  type: "VARCHAR(40)"
+              - column:
+                  name: "login_at"
+                  type: "TIMESTAMP"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "last_activity_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "logout_at"
+                  type: "TIMESTAMP"
+              - column:
+                  name: "status"
+                  type: "VARCHAR(20)"
+                  constraints:
+                    nullable: false
+              - column:
+                  name: "correlation_id"
+                  type: "VARCHAR(64)"
+      rollback:
+        - dropTable:
+            schemaName: manacommunity
+            tableName: user_sessions
+            cascadeConstraints: true
