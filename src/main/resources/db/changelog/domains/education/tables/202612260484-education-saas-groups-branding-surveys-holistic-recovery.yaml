@@ -1,0 +1,232 @@
+databaseChangeLog:
+  # Education Enterprise SaaS, Groups/Trusts, Platform Module Catalog, White-Label Branding, Surveys, Holistic Progress, Undo/Recovery & CCTV (V777)
+
+  - changeSet:
+      id: "202612260484-001-v777__education_saas_groups_branding_surveys_holistic_recovery"
+      author: "mana-community-dev"
+      labels: "education,erp,saas,v2.2"
+      context: "default"
+      comment: "Sync from service V777__education_saas_groups_branding_surveys_holistic_recovery.sql"
+      logicalFilePath: "db/changelog/domains/education/tables/202612260484-education-saas-groups-branding-surveys-holistic-recovery.yaml"
+      runInTransaction: false
+      preConditions:
+        - onFail: MARK_RAN
+          onError: CONTINUE
+      changes:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_groups (
+                  id BIGSERIAL PRIMARY KEY,
+                  code VARCHAR(64) NOT NULL UNIQUE,
+                  name VARCHAR(180) NOT NULL,
+                  group_type VARCHAR(32) NOT NULL DEFAULT 'SCHOOL_CHAIN'
+                      CHECK (group_type IN ('SCHOOL_CHAIN', 'EDUCATIONAL_TRUST', 'UNIVERSITY_SYSTEM', 'FRANCHISE_NETWORK')),
+                  headquarters_city VARCHAR(120),
+                  contact_name VARCHAR(140),
+                  contact_email VARCHAR(180),
+                  contact_phone VARCHAR(40),
+                  status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'SUSPENDED', 'ARCHIVED')),
+                  created_by BIGINT REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_group_members (
+                  id BIGSERIAL PRIMARY KEY,
+                  group_id BIGINT NOT NULL REFERENCES manacommunity.education_groups(id) ON DELETE CASCADE,
+                  user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id) ON DELETE CASCADE,
+                  role VARCHAR(32) NOT NULL DEFAULT 'GROUP_ADMIN'
+                      CHECK (role IN ('GROUP_OWNER', 'GROUP_ADMIN', 'GROUP_FINANCE', 'GROUP_AUDITOR')),
+                  status VARCHAR(24) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE')),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  UNIQUE (group_id, user_id)
+              );
+
+              ALTER TABLE manacommunity.education_institutions
+                  ADD COLUMN IF NOT EXISTS group_id BIGINT REFERENCES manacommunity.education_groups(id);
+
+              CREATE INDEX IF NOT EXISTS idx_edu_institutions_group_id ON manacommunity.education_institutions(group_id);
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_platform_module_catalog (
+                  module_code VARCHAR(48) PRIMARY KEY,
+                  display_name VARCHAR(120) NOT NULL,
+                  category VARCHAR(48) NOT NULL,
+                  description TEXT,
+                  platform_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+                  default_tier VARCHAR(32) NOT NULL DEFAULT 'STANDARD',
+                  updated_by BIGINT REFERENCES manacommunity.app_user(id),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_institution_branding (
+                  institution_id BIGINT PRIMARY KEY,
+                  community_id BIGINT NOT NULL,
+                  custom_domain VARCHAR(255) UNIQUE,
+                  domain_verified BOOLEAN NOT NULL DEFAULT FALSE,
+                  tagline VARCHAR(240),
+                  about_text TEXT,
+                  logo_url VARCHAR(500),
+                  banner_url VARCHAR(500),
+                  primary_color VARCHAR(24) NOT NULL DEFAULT '#047857',
+                  accent_color VARCHAR(24) NOT NULL DEFAULT '#0f172a',
+                  facilities_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                  highlights_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                  admissions_open BOOLEAN NOT NULL DEFAULT TRUE,
+                  admissions_cta_text VARCHAR(160) DEFAULT 'Apply for Admission',
+                  contact_email VARCHAR(180),
+                  contact_phone VARCHAR(40),
+                  address TEXT,
+                  social_links_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                  updated_by BIGINT REFERENCES manacommunity.app_user(id),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_branding_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_surveys (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  title VARCHAR(200) NOT NULL,
+                  description TEXT,
+                  audience VARCHAR(24) NOT NULL DEFAULT 'ALL' CHECK (audience IN ('ALL', 'PARENTS', 'STUDENTS', 'STAFF')),
+                  questions_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+                  anonymous BOOLEAN NOT NULL DEFAULT FALSE,
+                  status VARCHAR(24) NOT NULL DEFAULT 'OPEN' CHECK (status IN ('DRAFT', 'OPEN', 'CLOSED')),
+                  closes_at TIMESTAMPTZ,
+                  created_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_survey_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT uq_edu_survey_scope UNIQUE (id, institution_id, community_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_survey_responses (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  survey_id BIGINT NOT NULL,
+                  respondent_user_id BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  respondent_role VARCHAR(32) NOT NULL DEFAULT 'PARENT',
+                  answers_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                  rating INT CHECK (rating IS NULL OR (rating >= 1 AND rating <= 5)),
+                  comments TEXT,
+                  submitted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_survey_resp_survey FOREIGN KEY (survey_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_surveys(id, institution_id, community_id) ON DELETE CASCADE,
+                  UNIQUE (survey_id, respondent_user_id)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_holistic_rubrics (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  domain VARCHAR(48) NOT NULL CHECK (domain IN ('COGNITIVE', 'SOCIO_EMOTIONAL', 'PHYSICAL', 'ARTS_CREATIVE', 'ETHICS_CITIZENSHIP', 'LIFE_SKILLS')),
+                  competency_code VARCHAR(40) NOT NULL,
+                  title VARCHAR(180) NOT NULL,
+                  description TEXT,
+                  scale_levels_json JSONB NOT NULL DEFAULT '["BEGINNER","DEVELOPING","PROFICIENT","EXEMPLARY"]'::jsonb,
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by BIGINT REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_rubric_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT uq_edu_rubric_scope UNIQUE (id, institution_id, community_id),
+                  UNIQUE (institution_id, competency_code)
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_holistic_assessments (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  student_id BIGINT NOT NULL,
+                  rubric_id BIGINT NOT NULL,
+                  academic_year_id BIGINT,
+                  term_label VARCHAR(64) NOT NULL DEFAULT 'TERM_1',
+                  assessor_type VARCHAR(24) NOT NULL DEFAULT 'TEACHER' CHECK (assessor_type IN ('TEACHER', 'SELF', 'PEER', 'PARENT')),
+                  proficiency_level VARCHAR(32) NOT NULL,
+                  score_numeric NUMERIC(5,2),
+                  remarks TEXT,
+                  assessed_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  assessed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_holistic_student FOREIGN KEY (student_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_students(id, institution_id, community_id) ON DELETE CASCADE,
+                  CONSTRAINT fk_edu_holistic_rubric FOREIGN KEY (rubric_id, institution_id, community_id)
+                      REFERENCES manacommunity.education_holistic_rubrics(id, institution_id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_recovery_bin (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  entity_type VARCHAR(64) NOT NULL,
+                  entity_id VARCHAR(64) NOT NULL,
+                  display_label VARCHAR(200) NOT NULL,
+                  reason VARCHAR(400),
+                  snapshot_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+                  status VARCHAR(24) NOT NULL DEFAULT 'ARCHIVED' CHECK (status IN ('ARCHIVED', 'RESTORED', 'PURGED')),
+                  deleted_by BIGINT NOT NULL REFERENCES manacommunity.app_user(id),
+                  deleted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  restored_by BIGINT REFERENCES manacommunity.app_user(id),
+                  restored_at TIMESTAMPTZ,
+                  CONSTRAINT fk_edu_recovery_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              CREATE TABLE IF NOT EXISTS manacommunity.education_cctv_links (
+                  id BIGSERIAL PRIMARY KEY,
+                  institution_id BIGINT NOT NULL,
+                  community_id BIGINT NOT NULL,
+                  branch_id BIGINT,
+                  camera_code VARCHAR(80) NOT NULL,
+                  zone_label VARCHAR(160) NOT NULL,
+                  stream_path VARCHAR(300),
+                  access_level VARCHAR(24) NOT NULL DEFAULT 'ADMIN_ONLY' CHECK (access_level IN ('ADMIN_ONLY', 'STAFF', 'GUARDIAN_LIMITED')),
+                  active BOOLEAN NOT NULL DEFAULT TRUE,
+                  created_by BIGINT REFERENCES manacommunity.app_user(id),
+                  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                  CONSTRAINT fk_edu_cctv_inst FOREIGN KEY (institution_id, community_id)
+                      REFERENCES manacommunity.education_institutions(id, community_id) ON DELETE CASCADE
+              );
+
+              DO $$
+              DECLARE tbl TEXT;
+              BEGIN
+                  FOREACH tbl IN ARRAY ARRAY[
+                      'education_institution_branding',
+                      'education_surveys',
+                      'education_survey_responses',
+                      'education_holistic_rubrics',
+                      'education_holistic_assessments',
+                      'education_recovery_bin',
+                      'education_cctv_links'
+                  ] LOOP
+                      EXECUTE format('ALTER TABLE manacommunity.%I ENABLE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('ALTER TABLE manacommunity.%I FORCE ROW LEVEL SECURITY', tbl);
+                      EXECUTE format('DROP POLICY IF EXISTS tenant_community_isolation_policy ON manacommunity.%I', tbl);
+                      EXECUTE format(
+                          'CREATE POLICY tenant_community_isolation_policy ON manacommunity.%I '
+                          || 'USING (community_id = manacommunity.current_tenant_community_id()) '
+                          || 'WITH CHECK (community_id = manacommunity.current_tenant_community_id())',
+                          tbl);
+                  END LOOP;
+              END $$;
+      rollback:
+        - sql:
+            splitStatements: false
+            sql: |
+              SET search_path TO manacommunity, public;
+              DROP TABLE IF EXISTS manacommunity.education_cctv_links CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_recovery_bin CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_holistic_assessments CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_holistic_rubrics CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_survey_responses CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_surveys CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_institution_branding CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_platform_module_catalog CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_group_members CASCADE;
+              DROP TABLE IF EXISTS manacommunity.education_groups CASCADE;
