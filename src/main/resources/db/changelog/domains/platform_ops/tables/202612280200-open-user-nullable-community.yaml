@@ -1,0 +1,91 @@
+databaseChangeLog:
+  # Open User Platform: allow personal (non-community) records on tables that
+  # are strictly owner-scoped via user_id / payer_user_id / created_by_user_id.
+  # Verified 2026-12-28: none of these three tables carry a
+  # tenant_community_isolation_policy RLS rule in Liquibase.
+  # Application-layer guards stay enforced until personal-scope service flows
+  # (e.g. platform-level gateway enablement in UnifiedPaymentOrderService) ship.
+
+  - changeSet:
+      id: "202612280200-bbps-bill-fetch-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,payments,bbps"
+      comment: "Allow standalone personal BBPS bill fetches (owner-scoped via user_id)"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: bbps_bill_fetch
+            - columnExists:
+                schemaName: manacommunity
+                tableName: bbps_bill_fetch
+                columnName: community_id
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: bbps_bill_fetch
+            columnName: community_id
+            columnDataType: BIGINT
+
+  - changeSet:
+      id: "202612280201-payment-order-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,payments"
+      comment: "Allow standalone personal payment orders (owner-scoped via payer_user_id)"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: payment_order
+            - columnExists:
+                schemaName: manacommunity
+                tableName: payment_order
+                columnName: community_id
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: payment_order
+            columnName: community_id
+            columnDataType: BIGINT
+
+  - changeSet:
+      id: "202612280202-social-circle-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,social-circles,phase4"
+      comment: "Allow standalone personal circles (owner-scoped via created_by_user_id)"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: social_circle
+            - columnExists:
+                schemaName: manacommunity
+                tableName: social_circle
+                columnName: community_id
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle
+            columnName: community_id
+            columnDataType: BIGINT
