@@ -17,3 +17,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/platform_ops/tables/202612270200-analytics-reports-and-summaries.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612270300-open-user-platform-foundations.yaml
+      relativeToChangelogFile: false

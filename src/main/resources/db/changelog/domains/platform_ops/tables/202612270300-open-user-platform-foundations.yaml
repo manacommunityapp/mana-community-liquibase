@@ -1,0 +1,115 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612270300-user-address"
+      author: "mana-open-platform"
+      labels: "open-platform,user-address,phase2,phase7"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: user_address
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: user_address
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: user_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: label, type: VARCHAR(40), defaultValue: "HOME", constraints: { nullable: false } }
+              - column: { name: address_type, type: VARCHAR(32), defaultValue: "INDEPENDENT_HOUSE", constraints: { nullable: false } }
+              - column: { name: address_line1, type: VARCHAR(255), constraints: { nullable: false } }
+              - column: { name: address_line2, type: VARCHAR(255) }
+              - column: { name: landmark, type: VARCHAR(150) }
+              - column: { name: area, type: VARCHAR(120) }
+              - column: { name: city, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: state, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: pincode, type: VARCHAR(12), constraints: { nullable: false } }
+              - column: { name: latitude, type: "DECIMAL(10,7)" }
+              - column: { name: longitude, type: "DECIMAL(10,7)" }
+              - column: { name: is_default, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: user_address
+            indexName: idx_user_address_user_default
+            columns:
+              - column: { name: user_id }
+              - column: { name: is_default, descending: true }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: user_address
+            indexName: idx_user_address_pincode
+            columns:
+              - column: { name: pincode }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: user_address }
+
+  - changeSet:
+      id: "202612270301-open-play-external-policy"
+      author: "mana-open-platform"
+      labels: "open-platform,sports,phase5"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: open_play_session
+            - not:
+                - columnExists:
+                    schemaName: manacommunity
+                    tableName: open_play_session
+                    columnName: allow_external_players
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: open_play_session
+            columns:
+              - column: { name: allow_external_players, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: max_external_players, type: INTEGER }
+              - column: { name: entry_fee_inr, type: "DECIMAL(10,2)" }
+      rollback:
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_session, columnName: entry_fee_inr }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_session, columnName: max_external_players }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_session, columnName: allow_external_players }
+
+  - changeSet:
+      id: "202612270302-resource-access-policy"
+      author: "mana-open-platform"
+      labels: "open-platform,policy,phase7,phase8"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: resource_access_policy
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: resource_access_policy
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: resource_type, type: VARCHAR(48), constraints: { nullable: false } }
+              - column: { name: resource_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: owner_community_id, type: BIGINT }
+              - column: { name: visibility_tier, type: VARCHAR(32), defaultValue: "COMMUNITY_ONLY", constraints: { nullable: false } }
+              - column: { name: allow_external, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: max_external, type: INTEGER }
+              - column: { name: allowed_cities, type: TEXT }
+              - column: { name: allowed_pincodes, type: TEXT }
+              - column: { name: updated_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: resource_access_policy
+            columnNames: "resource_type, resource_id"
+            constraintName: uq_resource_access_policy_ref
+        - createIndex:
+            schemaName: manacommunity
+            tableName: resource_access_policy
+            indexName: idx_resource_access_policy_visibility
+            columns:
+              - column: { name: visibility_tier }
+              - column: { name: resource_type }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: resource_access_policy }
