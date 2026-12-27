@@ -1,0 +1,71 @@
+databaseChangeLog:
+  # Open User Platform Phase 4: allow standalone personal circles without a
+  # residential community across child membership, invitation, and join-request
+  # tables. Ownership and authorization remain strictly enforced by user_id,
+  # invited_user_id, invited_by_user_id, and circle_id.
+
+  - changeSet:
+      id: "202612280300-social-circle-member-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,social-circles,phase4"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: social_circle_member }
+            - columnExists: { schemaName: manacommunity, tableName: social_circle_member, columnName: community_id }
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_member
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_member
+            columnName: community_id
+            columnDataType: BIGINT
+
+  - changeSet:
+      id: "202612280301-social-circle-invitation-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,social-circles,phase4"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: social_circle_invitation }
+            - columnExists: { schemaName: manacommunity, tableName: social_circle_invitation, columnName: community_id }
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_invitation
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_invitation
+            columnName: community_id
+            columnDataType: BIGINT
+
+  - changeSet:
+      id: "202612280302-social-circle-join-request-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,social-circles,phase4"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: social_circle_join_request }
+            - columnExists: { schemaName: manacommunity, tableName: social_circle_join_request, columnName: community_id }
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_join_request
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: social_circle_join_request
+            columnName: community_id
+            columnDataType: BIGINT

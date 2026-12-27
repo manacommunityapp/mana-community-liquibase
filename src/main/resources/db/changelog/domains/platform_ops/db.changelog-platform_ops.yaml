@@ -23,3 +23,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/platform_ops/tables/202612280200-open-user-nullable-community.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612280300-social-circle-children-nullable-community.yaml
+      relativeToChangelogFile: false
