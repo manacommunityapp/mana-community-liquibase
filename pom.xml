@@ -172,9 +172,9 @@
                 <activeByDefault>true</activeByDefault>
             </activation>
             <properties>
-        <db.url>jdbc:postgresql://localhost:5432/postgres?currentSchema=manacommunity</db.url>
-                <db.username>postgres</db.username>
-                <db.password>mana@community@8008</db.password>
+                <db.url>jdbc:postgresql://${LOCAL_DB_HOST:localhost}:${LOCAL_DB_PORT:5432}/${LOCAL_DB_NAME:postgres}?currentSchema=manacommunity</db.url>
+                <db.username>${LOCAL_DB_USER:postgres}</db.username>
+                <db.password>${LOCAL_DB_PASSWORD:changeme}</db.password>
                 <db.default.schema>manacommunity</db.default.schema>
                 <db.liquibase.contexts>default,local,dev</db.liquibase.contexts>
             </properties>
