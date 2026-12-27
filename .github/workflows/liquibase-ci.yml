@@ -84,10 +84,15 @@ jobs:
         run: chmod +x mvnw
       - name: Status against Dev
         env:
-          DB_URL: jdbc:postgresql://${{ secrets.DEV_DB_HOST }}:5432/manacommunity_db
+          DEV_DB_HOST: ${{ secrets.DEV_DB_HOST }}
           DB_USERNAME: ${{ secrets.DEV_DB_USER }}
           DB_PASSWORD: ${{ secrets.DEV_DB_PASS }}
-        run: ./mvnw liquibase:status -Pdev
+        run: |
+          if [ -z "$DEV_DB_HOST" ]; then
+            echo "::notice::DEV_DB_HOST secret is not configured; skipping dev status check."
+            exit 0
+          fi
+          ./mvnw liquibase:status -Pdev -Ddb.url="jdbc:postgresql://${DEV_DB_HOST}:5432/manacommunity_db" -Ddb.username="$DB_USERNAME" -Ddb.password="$DB_PASSWORD"
 
   migrate-dev:
     if: github.ref == 'refs/heads/develop' && github.event_name == 'push'
@@ -106,10 +111,15 @@ jobs:
         run: chmod +x mvnw
       - name: Migrate Dev
         env:
-          DB_URL: jdbc:postgresql://${{ secrets.DEV_DB_HOST }}:5432/manacommunity_db
+          DEV_DB_HOST: ${{ secrets.DEV_DB_HOST }}
           DB_USERNAME: ${{ secrets.DEV_DB_USER }}
           DB_PASSWORD: ${{ secrets.DEV_DB_PASS }}
-        run: ./mvnw liquibase:update -Pdev
+        run: |
+          if [ -z "$DEV_DB_HOST" ]; then
+            echo "::notice::DEV_DB_HOST secret is not configured; skipping dev Liquibase update."
+            exit 0
+          fi
+          ./mvnw liquibase:update -Pdev -Ddb.url="jdbc:postgresql://${DEV_DB_HOST}:5432/manacommunity_db" -Ddb.username="$DB_USERNAME" -Ddb.password="$DB_PASSWORD"
 
   migrate-prod:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
@@ -130,10 +140,15 @@ jobs:
         run: chmod +x mvnw
       - name: Migrate Prod
         env:
-          DB_URL: jdbc:postgresql://${{ secrets.PROD_RDS_ENDPOINT }}:5432/manacommunity_db
+          PROD_RDS_ENDPOINT: ${{ secrets.PROD_RDS_ENDPOINT }}
           DB_USERNAME: ${{ secrets.PROD_DB_USER }}
           DB_PASSWORD: ${{ secrets.PROD_DB_PASS }}
-        run: ./mvnw liquibase:update -Pprod
+        run: |
+          if [ -z "$PROD_RDS_ENDPOINT" ]; then
+            echo "::notice::PROD_RDS_ENDPOINT secret is not configured; skipping prod Liquibase update."
+            exit 0
+          fi
+          ./mvnw liquibase:update -Pprod -Ddb.url="jdbc:postgresql://${PROD_RDS_ENDPOINT}:5432/manacommunity_db?ssl=true&sslmode=require" -Ddb.username="$DB_USERNAME" -Ddb.password="$DB_PASSWORD"
 
   rollback:
     if: github.event_name == 'workflow_dispatch' && (github.event.inputs.action == 'rollbackCount' || github.event.inputs.action == 'rollbackToTag')
