@@ -1,0 +1,104 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612270200-analytics-schema"
+      author: "mana-platform"
+      labels: "analytics,reporting,v1"
+      changes:
+        - sql:
+            sql: CREATE SCHEMA IF NOT EXISTS analytics;
+      rollback:
+        - sql:
+            sql: SELECT 1;
+
+  - changeSet:
+      id: "202612270201-analytics-metric-definition"
+      author: "mana-platform"
+      labels: "analytics,reporting,v1"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: analytics
+                tableName: metric_definition
+      changes:
+        - createTable:
+            schemaName: analytics
+            tableName: metric_definition
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: metric_key, type: VARCHAR(120), constraints: { nullable: false, unique: true } }
+              - column: { name: module_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: label, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: unit, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: definition, type: TEXT }
+              - column: { name: owner_team, type: VARCHAR(120) }
+              - column: { name: active, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: updated_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+      rollback:
+        - dropTable: { schemaName: analytics, tableName: metric_definition }
+
+  - changeSet:
+      id: "202612270202-analytics-reports-and-exports"
+      author: "mana-platform"
+      labels: "analytics,reporting,v1"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: analytics
+                tableName: saved_report
+      changes:
+        - createTable:
+            schemaName: analytics
+            tableName: saved_report
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: community_id, type: BIGINT }
+              - column: { name: name, type: VARCHAR(200), constraints: { nullable: false } }
+              - column: { name: module_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: page_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: filters_json, type: TEXT }
+              - column: { name: created_by, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - createTable:
+            schemaName: analytics
+            tableName: report_schedule
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: saved_report_id, type: BIGINT, constraints: { nullable: false } }
+              - column: { name: community_id, type: BIGINT }
+              - column: { name: frequency, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: format, type: VARCHAR(16), defaultValue: "CSV", constraints: { nullable: false } }
+              - column: { name: recipients_csv, type: TEXT }
+              - column: { name: enabled, type: BOOLEAN, defaultValueBoolean: true, constraints: { nullable: false } }
+              - column: { name: last_run_at, type: TIMESTAMPTZ }
+              - column: { name: next_run_at, type: TIMESTAMPTZ }
+              - column: { name: created_by, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: created_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - createTable:
+            schemaName: analytics
+            tableName: export_history
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: community_id, type: BIGINT }
+              - column: { name: module_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: page_key, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: format, type: VARCHAR(16), constraints: { nullable: false } }
+              - column: { name: row_count, type: INT, defaultValueNumeric: 0, constraints: { nullable: false } }
+              - column: { name: exported_by, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: exported_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - createTable:
+            schemaName: analytics
+            tableName: refresh_history
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: target_name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: duration_ms, type: BIGINT }
+              - column: { name: error_message, type: TEXT }
+              - column: { name: refreshed_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+      rollback:
+        - dropTable: { schemaName: analytics, tableName: refresh_history }
+        - dropTable: { schemaName: analytics, tableName: export_history }
+        - dropTable: { schemaName: analytics, tableName: report_schedule }
+        - dropTable: { schemaName: analytics, tableName: saved_report }

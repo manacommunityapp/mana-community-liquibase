@@ -1,0 +1,144 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612270100-platform-job-execution"
+      author: "mana-platform"
+      labels: "platform,governance,control-center"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: platform_job_execution
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_job_execution
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: job_name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: cron_expression, type: VARCHAR(80) }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: duration_ms, type: BIGINT }
+              - column: { name: idempotent, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: triggered_by, type: VARCHAR(120), defaultValue: "SCHEDULER" }
+              - column: { name: error_message, type: TEXT }
+              - column: { name: started_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: finished_at, type: TIMESTAMPTZ }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: platform_job_execution
+            indexName: idx_platform_job_exec_started
+            columns:
+              - column: { name: job_name }
+              - column: { name: started_at, descending: true }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: platform_job_execution }
+
+  - changeSet:
+      id: "202612270101-platform-change-request"
+      author: "mana-platform"
+      labels: "platform,governance,control-center"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: platform_change_request
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_change_request
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: request_type, type: VARCHAR(64), constraints: { nullable: false } }
+              - column: { name: target_key, type: VARCHAR(180), constraints: { nullable: false } }
+              - column: { name: summary, type: VARCHAR(400), constraints: { nullable: false } }
+              - column: { name: payload_json, type: TEXT }
+              - column: { name: status, type: VARCHAR(24), defaultValue: "PENDING", constraints: { nullable: false } }
+              - column: { name: requested_by, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: requested_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: reviewed_by, type: VARCHAR(160) }
+              - column: { name: reviewed_at, type: TIMESTAMPTZ }
+              - column: { name: review_note, type: VARCHAR(400) }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: platform_change_request
+            indexName: idx_platform_change_req_status
+            columns:
+              - column: { name: status }
+              - column: { name: requested_at, descending: true }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: platform_change_request }
+
+  - changeSet:
+      id: "202612270102-platform-backup-and-restore"
+      author: "mana-platform"
+      labels: "platform,governance,recovery"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: platform_backup_history
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_backup_history
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: backup_type, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: target_name, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: size_bytes, type: BIGINT }
+              - column: { name: storage_ref, type: VARCHAR(300) }
+              - column: { name: pitr_window_start, type: TIMESTAMPTZ }
+              - column: { name: pitr_window_end, type: TIMESTAMPTZ }
+              - column: { name: started_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+              - column: { name: finished_at, type: TIMESTAMPTZ }
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_restore_test_history
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: backup_id, type: BIGINT }
+              - column: { name: environment, type: VARCHAR(40), constraints: { nullable: false } }
+              - column: { name: status, type: VARCHAR(32), constraints: { nullable: false } }
+              - column: { name: measured_rto_seconds, type: INT }
+              - column: { name: measured_rpo_seconds, type: INT }
+              - column: { name: verified_by, type: VARCHAR(160) }
+              - column: { name: notes, type: TEXT }
+              - column: { name: tested_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: platform_restore_test_history }
+        - dropTable: { schemaName: manacommunity, tableName: platform_backup_history }
+
+  - changeSet:
+      id: "202612270103-platform-privileged-action-audit"
+      author: "mana-platform"
+      labels: "platform,governance,security"
+      preConditions:
+        - onFail: MARK_RAN
+          not:
+            - tableExists:
+                schemaName: manacommunity
+                tableName: platform_privileged_action_audit
+      changes:
+        - createTable:
+            schemaName: manacommunity
+            tableName: platform_privileged_action_audit
+            columns:
+              - column: { name: id, type: BIGSERIAL, constraints: { primaryKey: true, nullable: false } }
+              - column: { name: actor, type: VARCHAR(160), constraints: { nullable: false } }
+              - column: { name: action, type: VARCHAR(100), constraints: { nullable: false } }
+              - column: { name: target_type, type: VARCHAR(80), constraints: { nullable: false } }
+              - column: { name: target_id, type: VARCHAR(160) }
+              - column: { name: details_json, type: TEXT }
+              - column: { name: created_at, type: TIMESTAMPTZ, defaultValueComputed: CURRENT_TIMESTAMP, constraints: { nullable: false } }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: platform_privileged_action_audit
+            indexName: idx_platform_priv_audit_created
+            columns:
+              - column: { name: created_at, descending: true }
+      rollback:
+        - dropTable: { schemaName: manacommunity, tableName: platform_privileged_action_audit }
