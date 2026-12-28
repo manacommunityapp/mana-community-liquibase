@@ -1,0 +1,35 @@
+databaseChangeLog:
+  # Open User Platform Phase 5: payment reservation holds for paid external
+  # Open Play slots (hold_expires_at, payment_order_id).
+
+  - changeSet:
+      id: "202612280700-open-play-payment-holds"
+      author: "mana-open-platform"
+      labels: "open-platform,sports,phase5,payments"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: open_play_participant }
+            - not:
+                - columnExists: { schemaName: manacommunity, tableName: open_play_participant, columnName: hold_expires_at }
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            columns:
+              - column: { name: hold_expires_at, type: TIMESTAMPTZ }
+              - column: { name: payment_order_id, type: BIGINT }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            indexName: idx_opp_hold_expires
+            columns:
+              - column: { name: status }
+              - column: { name: hold_expires_at }
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            indexName: idx_opp_hold_expires
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: payment_order_id }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: hold_expires_at }
