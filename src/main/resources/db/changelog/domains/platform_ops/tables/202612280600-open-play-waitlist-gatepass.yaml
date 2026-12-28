@@ -1,0 +1,52 @@
+databaseChangeLog:
+  # Open User Platform Phase 5: waitlist queue and time-limited single-use gate
+  # entry pass fields for external Open Play players. Existing rows stay valid
+  # with status = 'JOINED'.
+
+  - changeSet:
+      id: "202612280600-open-play-waitlist-gatepass"
+      author: "mana-open-platform"
+      labels: "open-platform,sports,phase5"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: open_play_participant }
+            - not:
+                - columnExists: { schemaName: manacommunity, tableName: open_play_participant, columnName: status }
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            columns:
+              - column: { name: status, type: VARCHAR(24), defaultValue: "JOINED", constraints: { nullable: false } }
+              - column: { name: is_external, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: waitlist_position, type: INTEGER }
+              - column: { name: gate_pass_code, type: VARCHAR(48) }
+              - column: { name: gate_pass_expires_at, type: TIMESTAMPTZ }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            indexName: idx_opp_session_status_pos
+            columns:
+              - column: { name: session_id }
+              - column: { name: status }
+              - column: { name: waitlist_position }
+        - addUniqueConstraint:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            columnNames: gate_pass_code
+            constraintName: uq_opp_gate_pass_code
+      rollback:
+        - dropUniqueConstraint:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            constraintName: uq_opp_gate_pass_code
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: open_play_participant
+            indexName: idx_opp_session_status_pos
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: gate_pass_expires_at }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: gate_pass_code }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: waitlist_position }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: is_external }
+        - dropColumn: { schemaName: manacommunity, tableName: open_play_participant, columnName: status }

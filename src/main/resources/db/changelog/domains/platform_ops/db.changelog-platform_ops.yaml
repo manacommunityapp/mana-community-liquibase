@@ -32,3 +32,6 @@ databaseChangeLog:
   - include:
       file: db/changelog/domains/platform_ops/tables/202612280500-search-index-geo-columns.yaml
       relativeToChangelogFile: false
+  - include:
+      file: db/changelog/domains/platform_ops/tables/202612280600-open-play-waitlist-gatepass.yaml
+      relativeToChangelogFile: false
