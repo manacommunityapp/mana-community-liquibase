@@ -1,0 +1,42 @@
+databaseChangeLog:
+  # Open User Platform Phase 3: explicit city/area/lat/lng columns on search_index
+  # so Mana Explore location and nearby-radius queries use indexed columns rather
+  # than free-text scans alone. All columns remain nullable for legacy rows.
+
+  - changeSet:
+      id: "202612280500-search-index-geo-columns"
+      author: "mana-open-platform"
+      labels: "open-platform,search,seo,phase3"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: search_index }
+            - not:
+                - columnExists: { schemaName: manacommunity, tableName: search_index, columnName: city }
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: search_index
+            columns:
+              - column: { name: city, type: VARCHAR(100) }
+              - column: { name: area, type: VARCHAR(120) }
+              - column: { name: latitude, type: "DECIMAL(10,7)" }
+              - column: { name: longitude, type: "DECIMAL(10,7)" }
+        - createIndex:
+            schemaName: manacommunity
+            tableName: search_index
+            indexName: idx_search_index_public_city_area
+            columns:
+              - column: { name: visibility }
+              - column: { name: is_active }
+              - column: { name: city }
+              - column: { name: area }
+      rollback:
+        - dropIndex:
+            schemaName: manacommunity
+            tableName: search_index
+            indexName: idx_search_index_public_city_area
+        - dropColumn: { schemaName: manacommunity, tableName: search_index, columnName: longitude }
+        - dropColumn: { schemaName: manacommunity, tableName: search_index, columnName: latitude }
+        - dropColumn: { schemaName: manacommunity, tableName: search_index, columnName: area }
+        - dropColumn: { schemaName: manacommunity, tableName: search_index, columnName: city }
