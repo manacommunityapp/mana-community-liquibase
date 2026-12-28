@@ -1,0 +1,27 @@
+databaseChangeLog:
+  # Open User Platform Phase 7: allow standalone non-resident Mana Fresh and
+  # marketplace orders (independent houses, villas, offices, hostels, pickup)
+  # without requiring a residential community_id. Every order remains strictly
+  # owner-scoped via buyer_id BIGINT NOT NULL.
+
+  - changeSet:
+      id: "202612280400-commerce-order-nullable-community"
+      author: "mana-open-platform"
+      labels: "open-platform,fresh,commerce,phase7"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: commerce_order }
+            - columnExists: { schemaName: manacommunity, tableName: commerce_order, columnName: community_id }
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: commerce_order
+            columnName: community_id
+            columnDataType: BIGINT
+      rollback:
+        - addNotNullConstraint:
+            schemaName: manacommunity
+            tableName: commerce_order
+            columnName: community_id
+            columnDataType: BIGINT
