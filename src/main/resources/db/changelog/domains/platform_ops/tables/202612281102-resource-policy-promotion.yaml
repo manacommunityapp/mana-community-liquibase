@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612281102-resource-policy-promotion"
+      author: "mana-open-platform"
+      labels: "open-platform,analytics,phase9"
+      preConditions:
+        - onFail: MARK_RAN
+          and:
+            - tableExists: { schemaName: manacommunity, tableName: resource_access_policy }
+            - not:
+                - columnExists: { schemaName: manacommunity, tableName: resource_access_policy, columnName: is_promoted }
+      changes:
+        - addColumn:
+            schemaName: manacommunity
+            tableName: resource_access_policy
+            columns:
+              - column: { name: is_promoted, type: BOOLEAN, defaultValueBoolean: false, constraints: { nullable: false } }
+              - column: { name: promotion_tier, type: VARCHAR(24) }
+      rollback:
+        - dropColumn: { schemaName: manacommunity, tableName: resource_access_policy, columnName: promotion_tier }
+        - dropColumn: { schemaName: manacommunity, tableName: resource_access_policy, columnName: is_promoted }

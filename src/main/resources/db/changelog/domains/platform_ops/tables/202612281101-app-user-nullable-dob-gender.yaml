@@ -1,0 +1,21 @@
+databaseChangeLog:
+  - changeSet:
+      id: "202612281101-app-user-nullable-dob-gender"
+      author: "mana-open-platform"
+      labels: "open-platform,identity,phase1"
+      preConditions:
+        - onFail: MARK_RAN
+          tableExists: { schemaName: manacommunity, tableName: app_user }
+      changes:
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: app_user
+            columnName: date_of_birth
+            columnDataType: DATE
+        - dropNotNullConstraint:
+            schemaName: manacommunity
+            tableName: app_user
+            columnName: gender
+            columnDataType: VARCHAR(10)
+      rollback:
+        - sql: "SELECT 1;"
