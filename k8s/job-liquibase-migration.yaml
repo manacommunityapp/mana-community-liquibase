@@ -17,9 +17,20 @@ spec:
         app: liquibase-migration
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
       initContainers:
         - name: wait-for-db
           image: busybox:1.31
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           command: ['sh', '-c', 'until nc -z -v -w30 $(RDS_ENDPOINT) 5432; do echo "Waiting for db"; sleep 2; done;']
           env:
             - name: RDS_ENDPOINT
@@ -31,6 +42,12 @@ spec:
         - name: liquibase-migration
           image: "your-ecr-repo/mana-community-liquibase:latest"
           imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           resources:
             requests:
               cpu: 250m
@@ -43,3 +60,9 @@ spec:
                 name: liquibase-config
             - secretRef:
                 name: liquibase-secrets
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
